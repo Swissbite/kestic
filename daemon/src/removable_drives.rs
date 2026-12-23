@@ -8,11 +8,11 @@ use crate::dbus_api::{DestinationAvailabilityDto, RemovableDriveDto};
 use crate::monitors::{MonitorBusConfig, connect_target_bus, name_has_owner};
 use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::mount::MountInspector;
+use kestic_core::model::{Destination, DestinationKind, SourceKind};
+use kestic_core::mount::{MountInspector, detect_source_with};
 use kestic_core::removable::{
     MountedRemovableDrive, RemovableMountResolution, deepest_matching_drive,
-    resolve_removable_destination_mount, strip_mount_relative_path,
+    is_legacy_removable_mount_path, resolve_removable_destination_mount, strip_mount_relative_path,
 };
 use kestic_i18n::codes::EjectOutcome;
 use std::collections::HashMap;
@@ -257,6 +257,47 @@ fn detect_removable_metadata_from_drives(
     }
 }
 
+/// Whether a local destination without `fs_uuid` (`RemovableMountResolution::NotTrackedByUuid`) is
+/// definitively an unmounted removable drive rather than a mounted internal/network filesystem:
+/// - Persisted `dest.is_removable == true`: UDisks2 `mounted_drives` is authoritative when
+///   available — no covering mounted removable drive means disconnected.
+/// - Legacy `/media` / `/run/media/<user>` path with `dest.is_removable == false`: canonicalize
+///   first (so symlinks escaping to internal storage pass through) and mark disconnected only when
+///   no UDisks2 removable drive covers it and `/proc/self/mountinfo` is non-empty and resolves the
+///   canonical path to the root filesystem (`SourceKind::Folder`) rather than a mounted volume
+///   (`SourceKind::Drive`, such as an internal NVMe/SATA disk or CIFS/NFS share).
+fn is_unmounted_untracked_removable(
+    dest: &Destination,
+    path: &Path,
+    mounted_drives: Option<&[MountedRemovableDrive]>,
+    mount_inspector: &dyn MountInspector,
+) -> bool {
+    let Some(drives) = mounted_drives else {
+        return false;
+    };
+    let canonical_path = canonicalize_local_path(path);
+    let canonical_drives = canonical_mounted_drives(drives);
+    if deepest_matching_drive(&canonical_path, &canonical_drives).is_some() {
+        return false;
+    }
+    if dest.is_removable {
+        return true;
+    }
+    if !is_legacy_removable_mount_path(&canonical_path) {
+        return false;
+    }
+    let has_mountinfo = mount_inspector
+        .read_mountinfo()
+        .is_ok_and(|raw| !raw.trim().is_empty());
+    if !has_mountinfo {
+        return false;
+    }
+    !matches!(
+        detect_source_with(&canonical_path, None, mount_inspector).kind,
+        SourceKind::Drive
+    )
+}
+
 /// Probes a single local destination against optional UDisks2 drive snapshots and mountinfo.
 pub(crate) fn probe_local_destination(
     dest: &Destination,
@@ -323,27 +364,22 @@ pub(crate) fn probe_local_destination(
             refreshed_label: None,
         },
         RemovableMountResolution::NotTrackedByUuid => {
-            if is_removable
-                && let Some(drives) = mounted_drives
-                && let DestinationKind::Local { path } = &dest.kind
+            if let DestinationKind::Local { path } = &dest.kind
+                && is_unmounted_untracked_removable(dest, path, mounted_drives, mount_inspector)
             {
-                let canonical_path = canonicalize_local_path(path);
-                let canonical_drives = canonical_mounted_drives(drives);
-                if deepest_matching_drive(&canonical_path, &canonical_drives).is_none() {
-                    return LocalDestinationProbe {
-                        availability: DestinationAvailabilityDto {
-                            destination_id: dest.id.as_str().to_string(),
-                            reachable: false,
-                            detail: Some("removable drive not connected".to_string()),
-                            checked_at_unix: now_unix,
-                        },
-                        is_removable: true,
-                        connected: false,
-                        uuid_mismatch: None,
-                        shifted_path: None,
-                        refreshed_label: None,
-                    };
-                }
+                return LocalDestinationProbe {
+                    availability: DestinationAvailabilityDto {
+                        destination_id: dest.id.as_str().to_string(),
+                        reachable: false,
+                        detail: Some("removable drive not connected".to_string()),
+                        checked_at_unix: now_unix,
+                    },
+                    is_removable: true,
+                    connected: false,
+                    uuid_mismatch: None,
+                    shifted_path: None,
+                    refreshed_label: None,
+                };
             }
             let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
             let reachable = res.is_ok();
@@ -717,7 +753,7 @@ pub(crate) fn eject_removable_destination(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestic_core::mount::FakeMountInspector;
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
     use std::os::unix::fs::symlink;
 
     /// AC-M9-706-1: `detect_removable_metadata_from_drives` resolves symlinks so a symlink onto a
@@ -782,6 +818,52 @@ mod tests {
         assert!(
             !probe.connected && !probe.availability.reachable,
             "unmounted removable destination without fs_uuid must remain disconnected: {probe:?}"
+        );
+    }
+
+    /// AC-M9-706-1: a non-removable internal disk or network share mounted under `/media/...`
+    /// (`dest.is_removable == false, fs_uuid == None`) is not falsely marked
+    /// `"removable drive not connected"` when UDisks2 lists no removable drives, while an
+    /// unmounted legacy `/media/...` path residing on `/` is marked disconnected.
+    #[test]
+    fn ac_m9_706_1_probe_local_destination_keeps_non_removable_media_mounts_reachable() {
+        let mountinfo = "\
+20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+35 20 259:3 / /media/alice/InternalSSD rw,relatime - ext4 /dev/nvme0n1p3 rw\n";
+        let inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo.to_string(),
+            ..Default::default()
+        });
+
+        let internal_ssd = Destination::new(
+            "InternalSSD",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/InternalSSD/repo"),
+            },
+        )
+        .expect("destination");
+        assert!(!internal_ssd.is_removable);
+        let probe_mounted =
+            probe_local_destination(&internal_ssd, Some(&[]), &inspector, 1_700_000_000);
+        assert_ne!(
+            probe_mounted.availability.detail.as_deref(),
+            Some("removable drive not connected"),
+            "mounted internal disk under /media must not be treated as unplugged USB: {probe_mounted:?}"
+        );
+
+        let unmounted_legacy = Destination::new(
+            "LegacyUnmounted",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UnmountedUsb/repo"),
+            },
+        )
+        .expect("destination");
+        let probe_unmounted =
+            probe_local_destination(&unmounted_legacy, Some(&[]), &inspector, 1_700_000_000);
+        assert_eq!(
+            probe_unmounted.availability.detail.as_deref(),
+            Some("removable drive not connected"),
+            "unmounted legacy /media path on root fs must report disconnected: {probe_unmounted:?}"
         );
     }
 }
