@@ -843,9 +843,35 @@ pub struct UnseenKitError {
 }
 
 /// Whether the key created for `original` may still be recorded: the destination exists and
-/// points at the same repository as when the flow started.
+/// points at the same repository as when the flow started (including a removable local
+/// destination whose mountpoint shifted while keeping the same non-empty `fs_uuid` and
+/// `mount_relative_path`).
 pub fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
-    current.is_some_and(|d| d.kind == original.kind)
+    current.is_some_and(|d| {
+        if d.kind == original.kind {
+            return true;
+        }
+        if matches!(
+            (&d.kind, &original.kind),
+            (DestinationKind::Local { .. }, DestinationKind::Local { .. })
+        ) && let (Some(orig_uuid), Some(curr_uuid)) = (
+            original
+                .fs_uuid
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty()),
+            d.fs_uuid
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty()),
+        ) && let (Some(orig_rel), Some(curr_rel)) = (
+            original.mount_relative_path.as_ref(),
+            d.mount_relative_path.as_ref(),
+        ) {
+            return orig_uuid == curr_uuid && orig_rel == curr_rel;
+        }
+        false
+    })
 }
 
 /// Refuses a kit request made for another kit than the recorded one.

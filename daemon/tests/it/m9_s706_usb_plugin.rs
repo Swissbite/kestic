@@ -8,7 +8,7 @@
 
 use crate::common;
 
-use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
+use common::fakes::{FakeLogindHandle, FakeUDisks2Filesystem, FakeUDisks2Handle};
 use common::m3::{
     M3Rig, StdFakes, backup_summary, daemon_paths, latest_variant, settle, wait_for_notifications,
     wait_for_state, write_incompressible_dataset,
@@ -1312,6 +1312,100 @@ fn ac_m9_706_3_meta_run_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
             );
             wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
 
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-706-2 & AC-M3-09-3 (#771-1.5): `PrepareForSleep(true)` during an `OnConnect` backup,
+/// followed by USB unmount and `PrepareForSleep(false)`, clears `sleep_interrupted_backups` and
+/// leaves no `Pending` (`DestinationUnreachable`) run.
+#[test]
+fn ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run() {
+    run_isolated_test(
+        "ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run",
+        "KESTIC_M9_706_SLEEP_UNPLUG_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let logind = FakeLogindHandle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S706SL", T0, |_| {});
+
+            let mount_dir = root.join(&rig.sub).join("media").join("SleepUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-sleep-unplug", "SleepUSB", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "UsbSleep", &repo_dir);
+            let backup_id = add_backup_for(
+                &rig,
+                "OnConnectSleep",
+                &src_dir,
+                &dest_id,
+                Schedule::OnConnect {
+                    min_interval_hours: 1,
+                },
+                None,
+            );
+
+            // Start the OnConnect backup and hold it while emitting PrepareForSleep(true).
+            rig.wrapper.hold("backup");
+            let _run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "OnConnect backup running",
+                |s| backup_summary(s, &backup_id).active_run.is_some(),
+            );
+            rig.wrapper
+                .wait_for('S', "backup", 1, Duration::from_secs(5));
+
+            logind.emit_prepare_for_sleep(true);
+            rig.wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "interrupted by sleep",
+                |s| {
+                    let b = backup_summary(s, &backup_id);
+                    b.active_run.is_none()
+                        && b.last_run
+                            .as_ref()
+                            .is_some_and(|r| r.status() == RunStatus::Interrupted)
+                },
+            );
+
+            // Unplug USB drive while asleep, then wake up.
+            unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unplugged while asleep");
+            logind.emit_prepare_for_sleep(false);
+            // Allow wake handler and at least two scheduler ticks to run.
+            std::thread::sleep(Duration::from_millis(2200));
+
+            let state = rig.daemon.client.get_state().expect("GetState after wake");
+            assert!(
+                !dest_summary(&state, &dest_id).availability.reachable,
+                "USB destination remains disconnected after wake"
+            );
+            let has_pending = state
+                .recent_runs
+                .iter()
+                .any(|r| r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Pending);
+            assert!(
+                !has_pending,
+                "unplugged OnConnect backup after sleep must not be forced into Pending: {:?}",
+                state.recent_runs
+            );
+            assert!(
+                backup_summary(&state, &backup_id)
+                    .pending_primary_code
+                    .is_none(),
+                "unplugged OnConnect backup must have no pending_primary_code: {:?}",
+                backup_summary(&state, &backup_id)
+            );
             rig.daemon.stop();
         },
     );

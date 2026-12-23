@@ -12,9 +12,13 @@ use super::destination::availability::{
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error, parse_destination_id,
-    run_error_detail,
+    run_error_detail, service_error_kind,
 };
 use super::maintenance::run_standalone_prune_step;
+use super::removable::{
+    maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
+    trigger_pending_removable_reprobe,
+};
 use super::restore::runner::start_pending_restores;
 use super::run::supervision::{
     RunSupervision, SupervisionConfig, finish_run_with_status, write_run_log_best_effort,
@@ -27,6 +31,7 @@ use super::state::{
 use crate::dbus_api::ForeignCleanupPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
+use crate::removable_drives::RemovableDirGuard;
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::preflight_check_with_restic;
 use kestic_core::maintenance::detect_stale_locks;
@@ -73,7 +78,7 @@ pub(crate) fn get_foreign_cleanup_inventory_unlocked(
     destination_id: &str,
 ) -> Result<ForeignCleanupInventory, KesticServiceErr> {
     let d_id = parse_destination_id(destination_id)?;
-    let (dest, backups, deps) = {
+    let (mut dest, backups, deps) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -83,6 +88,8 @@ pub(crate) fn get_foreign_cleanup_inventory_unlocked(
         (dest, guard.config.backups.clone(), guard.restic_deps())
     };
     let mut run_lease = ResticBinaryGate::global().read();
+    let _dir_guard =
+        probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
     let resolved = resolve_restic_recording_probe(shared, &deps)?;
     run_lease.bind(&resolved.binary);
     let runtime = deps.runtime(&resolved);
@@ -110,7 +117,7 @@ pub(crate) fn start_foreign_cleanup_preview_async(
         ));
     }
 
-    let (dest, backups, deps, preview_id, cancel) = {
+    let (mut dest, backups, deps, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -152,17 +159,24 @@ pub(crate) fn start_foreign_cleanup_preview_async(
     let shared_worker = Arc::clone(shared);
     let preview_id_worker = preview_id.clone();
     thread::spawn(move || {
-        let outcome = run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
-            execute_foreign_cleanup_preview(
-                &dest,
-                &backups,
-                &foreign_ids,
-                &orphaned_ids,
-                runtime,
-                Some(&cancel),
-                &[],
-            )
-        });
+        let outcome = match probe_and_apply_removable_if_tracked(
+            &shared_worker,
+            &mut dest,
+            deps.clock.now_unix_secs(),
+        ) {
+            Ok(_dir_guard) => run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
+                execute_foreign_cleanup_preview(
+                    &dest,
+                    &backups,
+                    &foreign_ids,
+                    &orphaned_ids,
+                    runtime,
+                    Some(&cancel),
+                    &[],
+                )
+            }),
+            Err(err) => Err((false, service_error_kind(&err), err.to_string())),
+        };
         let mut guard = shared_worker.lock_unpoisoned();
         let now = guard.clock.now_utc();
         if let Some(slot) = guard
@@ -417,10 +431,29 @@ pub(crate) fn execute_foreign_cleanup_async(
         Err(err) => {
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
             return Err(err);
         }
     };
     run_lease.bind(&resolved.binary);
+    let dir_guard = match probe_and_apply_removable_if_tracked(
+        shared,
+        &mut ctx.dest,
+        ctx.deps.clock.now_unix_secs(),
+    ) {
+        Ok(g) => g,
+        Err(err) => {
+            {
+                let mut guard = shared.lock_unpoisoned();
+                guard.release_claim(&d_id, &mut ctx.claim_guard);
+                guard.push_state();
+            }
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
+            return Err(err);
+        }
+    };
     let preflight_res = preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved));
 
     let launch_res = {
@@ -450,8 +483,10 @@ pub(crate) fn execute_foreign_cleanup_async(
     } = match launch_res {
         Ok(ok) => ok,
         Err(err) => {
+            drop(dir_guard);
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
             return Err(err);
         }
     };
@@ -467,6 +502,7 @@ pub(crate) fn execute_foreign_cleanup_async(
         cancel,
         host_key_failure,
         bus,
+        dir_guard: Some(dir_guard),
     };
     thread::spawn(move || {
         let _lease = run_lease;
@@ -486,6 +522,7 @@ struct CleanupWorkerArgs {
     cancel: CancelHandle,
     host_key_failure: Option<(ErrorKind, String)>,
     bus: Option<Connection>,
+    dir_guard: Option<RemovableDirGuard>,
 }
 
 struct CleanupExecOutcome {
@@ -643,10 +680,9 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     let secret_strs = secret_strs(&secrets_owned);
     let mut supervision = RunSupervision::start(&args.ctx.supervision, &dest.name, &args.cancel);
 
-    let dir_guard = crate::removable_drives::RemovableDirGuard::open(dest);
     let mut run = args.run.clone();
     let out = run_cleanup_steps(&args, &runtime, &secret_strs, &mut run);
-    drop(dir_guard);
+    args.dir_guard = None;
     supervision.stop_cancel_watcher();
 
     let interruption = args
@@ -715,6 +751,12 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         let _ = guard.upsert_run_cached(&run, &secret_strs);
         guard.claims.active_runs.remove(run.id());
         guard.release_claim(&dest.id, &mut args.ctx.claim_guard);
+        if status != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&dest.id);
+        }
         let state_dto = guard.push_tray_state();
         let notif_settings = guard.config.notifications.clone();
         (state_dto, notif_settings)
@@ -730,4 +772,6 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
 
     start_pending_restores(&args.shared_worker, &dest.id);
     drain_queued_backups_async(&args.shared_worker);
+    maybe_emit_removable_safe_notice(&args.shared_worker, &dest.id);
+    trigger_pending_removable_reprobe(&args.shared_worker, &dest.id);
 }

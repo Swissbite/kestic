@@ -227,14 +227,17 @@ impl DestinationClaims {
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
+            || !self.exclusive_claiming_destinations.is_empty()
             || !self.mounting_destinations.is_empty()
+            || !self.sftp_setups.is_empty()
     }
 
     /// Whether any run, claim, key flow, kit test, metadata dispatch, restore, scheduled dispatch,
-    /// or destination connection is active (binary-replacement re-exec check).
+    /// SFTP setup, or destination connection is active (binary-replacement re-exec check).
     pub(in crate::service) fn has_any_active_work(&self) -> bool {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
+            || !self.exclusive_claiming_destinations.is_empty()
             || !self.key_flow_destinations.is_empty()
             || !self.kit_testing_destinations.is_empty()
             || !self.meta_dispatching.is_empty()
@@ -243,6 +246,7 @@ impl DestinationClaims {
             || !self.connecting_dest_ids.is_empty()
             || !self.mounted_destinations.is_empty()
             || !self.mounting_destinations.is_empty()
+            || !self.sftp_setups.is_empty()
     }
 
     /// Refuses while a restore on `dest_id` starts, waits, or runs.

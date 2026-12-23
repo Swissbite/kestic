@@ -17,11 +17,12 @@
 
 use crate::common;
 
+use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
 use common::m3::{
-    LockableSecretStore, M3Daemon, M3DaemonOpts, StdFakes, assert_dbus_error_name, latest_variant,
-    restic_variants_latest, spawn_m3_daemon,
+    LockableSecretStore, M3Daemon, M3DaemonOpts, M3Rig, StdFakes, assert_dbus_error_name,
+    latest_variant, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
-use common::run_isolated_test;
+use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::clock::FakeClock;
 use kestic_core::config::save_config;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
@@ -32,7 +33,9 @@ use kestic_core::model::{
 use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::proxy::{Kestic1Proxy, StatusChangedStream};
-use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError};
+use kestic_daemon::dbus_api::{
+    BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticDbusError,
+};
 use kestic_i18n::codes::{OverallStatusKind, ServiceErrorCode, TestRecoveryKitStatus};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_markerless_secret, strong_password};
@@ -1193,6 +1196,262 @@ fn ac_m9_478_4_reminder_setting_and_calm_overall_status() {
                 "kit test reminder must send no desktop notifications: {notifs:?}"
             );
             daemon.stop();
+        },
+    );
+}
+
+fn wait_for_status_not_busy(
+    daemon: &M3Daemon,
+    signals: &KesticSignalCollector,
+    since_count: usize,
+    dest_id: &DestinationId,
+    label: &str,
+) {
+    wait_until_within(Duration::from_secs(10), label, || {
+        signals
+            .snapshot()
+            .into_iter()
+            .skip(since_count)
+            .any(|sig| matches!(sig, CapturedKesticSignal::StatusChanged(_)))
+    });
+    let state = daemon
+        .client
+        .get_state()
+        .expect("GetState after StatusChanged");
+    let dest = state
+        .destinations
+        .iter()
+        .find(|d| &d.destination.id == dest_id)
+        .expect("dest in GetState");
+    assert!(!dest.busy, "{label}: GetState must report busy == false");
+}
+
+/// AC-M9-478-2 (#771-0.2): `TestRecoveryKit` emits `StatusChanged` with `busy == false` on
+/// `Matched`, `WrongPassword`, `OtherKey`, and `Error` so the GUI never stays stuck busy.
+#[test]
+fn ac_m9_478_test_recovery_kit_publishes_not_busy_on_all_outcomes() {
+    run_isolated_test(
+        "ac_m9_478_test_recovery_kit_publishes_not_busy_on_all_outcomes",
+        "KESTIC_M9_478_BUSY_SIGNAL_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let work = root.join("sig");
+            fs::create_dir_all(&work).expect("work");
+            let repo = work.join("repo");
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            let _copied = copy_template_repo_with_passwords(&variant.bin, &repo, &daily_pw, None);
+
+            let store = Arc::new(LockableSecretStore::new(false));
+            let clock = Arc::new(FakeClock::new(T0));
+            let bus = variant.bus_name("M9_478_SIG");
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "sig",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let dest = local_dest("LocalSig", &repo);
+            store
+                .set_secret(
+                    &dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(daily_pw.clone()),
+                )
+                .expect("store daily");
+            let mut cfg = load_config(&daemon.config_path).expect("load cfg");
+            cfg.destinations.push(dest.clone());
+            save_config(&daemon.config_path, &cfg).expect("save cfg");
+            daemon.stop();
+
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "sig",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            daemon
+                .client
+                .activate_recovery_kit(dest.id.as_str(), &kit_pw, true, "")
+                .expect("activate kit");
+
+            let signals =
+                KesticSignalCollector::start(&bus, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
+
+            let before = signals.snapshot().len();
+            let res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect("Matched");
+            assert_eq!(res.status, TestRecoveryKitStatus::Matched);
+            wait_for_status_not_busy(
+                &daemon,
+                &signals,
+                before,
+                &dest.id,
+                "StatusChanged after Matched",
+            );
+
+            let before = signals.snapshot().len();
+            let res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), "wrong-kit-pass-02")
+                .expect("WrongPassword");
+            assert_eq!(res.status, TestRecoveryKitStatus::WrongPassword);
+            wait_for_status_not_busy(
+                &daemon,
+                &signals,
+                before,
+                &dest.id,
+                "StatusChanged after WrongPassword",
+            );
+
+            let before = signals.snapshot().len();
+            let res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &daily_pw)
+                .expect("OtherKey");
+            assert_eq!(res.status, TestRecoveryKitStatus::OtherKey);
+            wait_for_status_not_busy(
+                &daemon,
+                &signals,
+                before,
+                &dest.id,
+                "StatusChanged after OtherKey",
+            );
+
+            let before = signals.snapshot().len();
+            let repo_cfg = repo.join("config");
+            let repo_cfg_bak = repo.join("config.bak");
+            fs::rename(&repo_cfg, &repo_cfg_bak).expect("hide repo config");
+            let res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect("Error");
+            fs::rename(&repo_cfg_bak, &repo_cfg).expect("restore repo config");
+            assert_eq!(res.status, TestRecoveryKitStatus::Error);
+            wait_for_status_not_busy(
+                &daemon,
+                &signals,
+                before,
+                &dest.id,
+                "StatusChanged after Error",
+            );
+
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-706-3 (#771-1.4): `TestRecoveryKit` across a USB mountpoint shift probes and follows
+/// the shifted path and persists `recovery_kit_last_tested_at_unix`.
+#[test]
+fn ac_m9_706_3_test_recovery_kit_across_mountpoint_shift_persists_tested_at() {
+    run_isolated_test(
+        "ac_m9_706_3_test_recovery_kit_across_mountpoint_shift_persists_tested_at",
+        "KESTIC_M9_706_3_KIT_SHIFT_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9KITSH", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_a = root.join(&rig.sub).join("media").join("ShiftA");
+            let mount_b = root.join(&rig.sub).join("media").join("ShiftB");
+            let repo_a = mount_a.join("kestic-repo");
+            let repo_b = mount_b.join("kestic-repo");
+            fs::create_dir_all(&repo_a).expect("mkdir repo_a");
+
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdb1".to_string(),
+                label: "ShiftDrive".to_string(),
+                uuid: "uuid-kit-shift-14".to_string(),
+                mount_points: vec![mount_a.to_string_lossy().into_owned()],
+                drive_name: "drive_sdb1".to_string(),
+                size_bytes: 64 * 1024 * 1024 * 1024,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            let dest = Destination::new(
+                "UsbKit",
+                DestinationKind::Local {
+                    path: repo_a.clone(),
+                },
+            )
+            .expect("dest");
+            let dest_id = DestinationId::parse(
+                rig.daemon
+                    .client
+                    .add_destination(&dest, "init", &daily_pw, &BackendSecrets::default())
+                    .expect("AddDestination"),
+            )
+            .expect("dest id");
+            rig.daemon
+                .client
+                .activate_recovery_kit(dest_id.as_str(), &kit_pw, true, "")
+                .expect("ActivateRecoveryKit");
+
+            // Shift the mountpoint without calling RefreshAvailability first so
+            // TestRecoveryKit itself must probe and follow the shift.
+            fs::create_dir_all(&mount_b).expect("mkdir mount_b");
+            fs::rename(&repo_a, &repo_b).expect("move repo to shifted mount");
+            udisks.unmount_filesystem("sdb1");
+            udisks.mount_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdb1".to_string(),
+                label: "ShiftDrive".to_string(),
+                uuid: "uuid-kit-shift-14".to_string(),
+                mount_points: vec![mount_b.to_string_lossy().into_owned()],
+                drive_name: "drive_sdb1".to_string(),
+                size_bytes: 64 * 1024 * 1024 * 1024,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+
+            let res = rig
+                .daemon
+                .client
+                .test_recovery_kit(dest_id.as_str(), &kit_pw)
+                .expect("TestRecoveryKit across shift");
+            assert_eq!(res.status, TestRecoveryKitStatus::Matched);
+            assert_eq!(
+                res.tested_at_unix,
+                Some(T0.unix_timestamp()),
+                "TestRecoveryKit across mountpoint shift must persist recovery_kit_tested_at"
+            );
+
+            let state = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(10),
+                "tested_at persisted",
+                |s| {
+                    s.destinations
+                        .iter()
+                        .find(|d| d.destination.id == dest_id)
+                        .is_some_and(|d| {
+                            d.recovery_kit_last_tested_at_unix == Some(T0.unix_timestamp())
+                                && !d.busy
+                        })
+                },
+            );
+            let summary = state
+                .destinations
+                .iter()
+                .find(|d| d.destination.id == dest_id)
+                .expect("dest summary");
+            assert_eq!(
+                summary.destination.kind,
+                DestinationKind::Local { path: repo_b },
+                "shifted mountpoint persisted on destination"
+            );
         },
     );
 }

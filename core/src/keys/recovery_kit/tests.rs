@@ -1405,3 +1405,72 @@ fn ac_m9_478_1_c_rejects_non_utf8_and_oversized_bytes() {
         Ok(())
     );
 }
+
+/// AC-M9-706-3 (#771-1.4): `kit_still_applies` matches removable local destinations across a
+/// mountpoint shift when both carry the same non-empty `fs_uuid` and the same `Some`
+/// `mount_relative_path`, and rejects differing subpaths, missing subpaths, empty UUIDs, or
+/// non-local destination edits.
+#[test]
+fn ac_m9_706_3_kit_still_applies_matches_shifted_removable_by_uuid_and_relative_path() {
+    let mut original = crate::model::Destination::new(
+        "USB",
+        DestinationKind::Local {
+            path: "/media/user/Drive/kestic-repo".into(),
+        },
+    )
+    .expect("dest");
+    original.is_removable = true;
+    original.fs_uuid = Some("uuid-shift-1".to_owned());
+    original.mount_relative_path = Some(PathBuf::from("kestic-repo"));
+
+    let mut shifted = original.clone();
+    shifted.kind = DestinationKind::Local {
+        path: "/media/user/Drive1/kestic-repo".into(),
+    };
+    assert!(
+        kit_still_applies(&original, Some(&shifted)),
+        "(a) shifted mountpoint with equal non-empty fs_uuid and equal mount_relative_path matches"
+    );
+
+    let mut diff_subpath = shifted.clone();
+    diff_subpath.mount_relative_path = Some(PathBuf::from("other-repo"));
+    assert!(
+        !kit_still_applies(&original, Some(&diff_subpath)),
+        "(b) differing mount_relative_path on same fs_uuid does not match"
+    );
+
+    let mut orig_none_rel = original.clone();
+    orig_none_rel.mount_relative_path = None;
+    let mut shifted_none_rel = shifted.clone();
+    shifted_none_rel.mount_relative_path = None;
+    assert!(
+        !kit_still_applies(&orig_none_rel, Some(&shifted_none_rel)),
+        "(c) missing mount_relative_path (None == None) must not equate different paths"
+    );
+
+    let mut empty_uuid_orig = original.clone();
+    empty_uuid_orig.fs_uuid = Some("   ".to_owned());
+    let mut empty_uuid_curr = shifted.clone();
+    empty_uuid_curr.fs_uuid = Some("   ".to_owned());
+    assert!(
+        !kit_still_applies(&empty_uuid_orig, Some(&empty_uuid_curr)),
+        "(d) empty/whitespace fs_uuid does not match across path change"
+    );
+
+    let mut diff_uuid = shifted;
+    diff_uuid.fs_uuid = Some("uuid-other".to_owned());
+    assert!(
+        !kit_still_applies(&original, Some(&diff_uuid)),
+        "(e) different fs_uuid does not match"
+    );
+
+    let mut non_local = original.clone();
+    non_local.kind = DestinationKind::Rest {
+        url: "https://example.invalid/repo".to_owned(),
+        username: None,
+    };
+    assert!(
+        !kit_still_applies(&original, Some(&non_local)),
+        "(f) non-local kind does not match local removable destination"
+    );
+}

@@ -23,6 +23,7 @@ use crate::service::error::{
     localized_source_check_reason,
 };
 use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_post_backup_recheck};
+use crate::service::removable::trigger_pending_removable_reprobe;
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
@@ -686,6 +687,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         );
     }
     maybe_emit_removable_safe_notice(&shared_worker, &ctx.dest.id);
+    trigger_pending_removable_reprobe(&shared_worker, &ctx.dest.id);
 }
 
 /// The exit code a run that failed with `err` records: none where the source or the destination

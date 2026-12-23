@@ -413,6 +413,78 @@ async fn call_udisks2_empty_opts(
         .map_err(|e| map_udisks2_error(&e))
 }
 
+/// Target filesystem and backing-drive metadata resolved from UDisks2 for [`eject_destination`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EjectTargetInfo {
+    pub(crate) fs_uuid: Option<String>,
+    pub(crate) mount_points: Vec<PathBuf>,
+    pub(crate) drive_fs_uuids: Vec<String>,
+    pub(crate) drive_mount_points: Vec<PathBuf>,
+}
+
+fn all_mount_points(object: &ObjectInterfaces) -> Vec<PathBuf> {
+    let Some(value) = prop(object, FILESYSTEM_IFACE, "MountPoints").cloned() else {
+        return Vec::new();
+    };
+    Vec::<Vec<u8>>::try_from(value)
+        .ok()
+        .into_iter()
+        .flatten()
+        .map(bytes_to_string)
+        .filter(|mp| !mp.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Inspects UDisks2 for `dest`'s target filesystem and any sibling partitions on the same
+/// physical drive so `EjectDestination` can guard and update all sibling destinations atomically.
+pub(crate) fn inspect_eject_target(
+    dest: &Destination,
+    cfg: &MonitorBusConfig,
+) -> Option<EjectTargetInfo> {
+    block_on(async move {
+        let conn = connect_target_bus(cfg).await.ok()?;
+        if !name_has_owner(&conn, UDISKS2_DEST).await {
+            return None;
+        }
+        let objects = get_managed_objects(&conn).await.ok()?;
+        let (_, block_obj) = find_eject_target(&objects, dest).ok()?;
+        let fs_uuid = {
+            let u = prop_str(block_obj, BLOCK_IFACE, "IdUUID");
+            (!u.is_empty()).then_some(u)
+        };
+        let mount_points = all_mount_points(block_obj);
+        let drive_path = drive_path_of(&objects, block_obj);
+        let mut drive_fs_uuids = Vec::new();
+        let mut drive_mount_points = Vec::new();
+        if let Some(ref dp) = drive_path {
+            for obj in objects.values() {
+                if prop_bool(obj, BLOCK_IFACE, "HintIgnore") {
+                    continue;
+                }
+                if drive_path_of(&objects, obj).as_deref() != Some(dp.as_str()) {
+                    continue;
+                }
+                let u = prop_str(obj, BLOCK_IFACE, "IdUUID");
+                if !u.is_empty() && !drive_fs_uuids.contains(&u) {
+                    drive_fs_uuids.push(u);
+                }
+                for mp in all_mount_points(obj) {
+                    if !drive_mount_points.contains(&mp) {
+                        drive_mount_points.push(mp);
+                    }
+                }
+            }
+        }
+        Some(EjectTargetInfo {
+            fs_uuid,
+            mount_points,
+            drive_fs_uuids,
+            drive_mount_points,
+        })
+    })
+}
+
 /// Outcome of [`eject_removable_destination`], recording whether `Filesystem.Unmount`
 /// succeeded even if a later `Lock` or `PowerOff`/`Eject` step failed.
 pub(crate) struct EjectAttempt {

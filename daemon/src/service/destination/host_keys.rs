@@ -221,8 +221,13 @@ pub(in crate::service) struct SftpSetups {
 }
 
 impl SftpSetups {
+    /// Whether no SFTP destination setup is currently in flight.
+    pub(in crate::service) fn is_empty(&self) -> bool {
+        self.running.is_empty()
+    }
+
     /// Registers `dest` while it is set up; `None` for a destination that is no SFTP one.
-    fn begin(&mut self, dest: &Destination) -> Option<u64> {
+    pub(in crate::service) fn begin(&mut self, dest: &Destination) -> Option<u64> {
         if !matches!(dest.kind, DestinationKind::Sftp { .. }) {
             return None;
         }
@@ -232,7 +237,7 @@ impl SftpSetups {
     }
 
     /// Ends the setup that [`SftpSetups::begin`] returned `token` for.
-    fn end(&mut self, token: Option<u64>) {
+    pub(in crate::service) fn end(&mut self, token: Option<u64>) {
         if let Some(token) = token {
             self.running.remove(&token);
         }
