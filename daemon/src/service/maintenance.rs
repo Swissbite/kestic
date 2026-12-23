@@ -217,6 +217,7 @@ fn run_destination_maintenance_internal(
         Err(err) => {
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
             return Err(err);
         }
     };
@@ -300,6 +301,7 @@ fn run_destination_maintenance_internal(
         Err(err) => {
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
             return Err(err);
         }
     };
@@ -884,6 +886,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
     maybe_emit_removable_safe_notice(shared_worker, &ctx.dest.id);
+    super::removable::trigger_pending_removable_reprobe(shared_worker, &ctx.dest.id);
 }
 
 pub(super) fn notify_maintenance_failed(

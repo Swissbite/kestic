@@ -358,3 +358,48 @@ fn ac_m9_478_3_kit_testing_claims_matrix() {
     );
     assert!(!claims.claim_meta_forget(meta_run.id(), &dest.id, false));
 }
+
+/// AC-M3-11-2 (#771-1.1): `has_in_flight_runs_or_claims()` and `has_any_active_work()` must
+/// both return `true` while `exclusive_claiming_destinations` or `sftp_setups` is non-empty.
+#[test]
+fn ac_771_1_1_claims_include_exclusive_claiming_and_sftp_setups() {
+    let dest = sample_dest();
+    let mut claims = DestinationClaims::default();
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+
+    claims.exclusive_claiming_destinations.insert(dest.id);
+    assert!(
+        claims.has_in_flight_runs_or_claims(),
+        "(a) exclusive_claiming_destinations blocks shutdown/in-flight check"
+    );
+    assert!(
+        claims.has_any_active_work(),
+        "(a) exclusive_claiming_destinations blocks re-exec active-work check"
+    );
+    claims.exclusive_claiming_destinations.clear();
+
+    let sftp_dest = Destination::new(
+        "SFTP",
+        DestinationKind::Sftp {
+            host: "backup.example.test".to_owned(),
+            port: 22,
+            user: "alice".to_owned(),
+            path: "/srv/repo".to_owned(),
+        },
+    )
+    .expect("sftp dest");
+    let token = claims.sftp_setups.begin(&sftp_dest);
+    assert!(token.is_some());
+    assert!(
+        claims.has_in_flight_runs_or_claims(),
+        "(b) sftp_setups blocks shutdown/in-flight check"
+    );
+    assert!(
+        claims.has_any_active_work(),
+        "(b) sftp_setups blocks re-exec active-work check"
+    );
+    claims.sftp_setups.end(token);
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+}

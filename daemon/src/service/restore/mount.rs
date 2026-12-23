@@ -4,7 +4,11 @@
 //! Read-only FUSE mounting via `restic mount` (`MountDestination` / `UnmountDestination`).
 
 use crate::dbus_api::{ActiveMountDto, MountDestinationResultDto};
+use crate::removable_drives::RemovableDirGuard;
 use crate::service::error::{KesticServiceErr, parse_destination_id};
+use crate::service::removable::{
+    maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
+};
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, resolve_restic_recording_probe};
 use kestic_core::model::DestinationId;
@@ -30,6 +34,7 @@ pub(in crate::service) struct ActiveMountEntry {
     pub(in crate::service) mounted_at_unix: i64,
     pub(in crate::service) handle: Box<dyn MountedHandle>,
     pub(in crate::service) dead_reap_busy: bool,
+    pub(in crate::service) _dir_guard: RemovableDirGuard,
 }
 
 impl ActiveMountEntry {
@@ -71,8 +76,14 @@ impl MountingGuard {
 impl Drop for MountingGuard {
     fn drop(&mut self) {
         if self.active {
-            let mut guard = self.shared.lock_unpoisoned();
-            guard.claims.mounting_destinations.remove(&self.dest_id);
+            let stopping = {
+                let mut guard = self.shared.lock_unpoisoned();
+                guard.claims.mounting_destinations.remove(&self.dest_id);
+                guard.stopping()
+            };
+            if !stopping {
+                maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
+            }
         }
     }
 }
@@ -196,6 +207,7 @@ fn try_reuse_or_clear_stale_mount(
             false,
         )?;
         publication.publish();
+        maybe_emit_removable_safe_notice(shared, dest_id);
     }
     Ok(None)
 }
@@ -213,9 +225,9 @@ fn finish_unmount_attempt(
     reinsert_mounted_claim_on_err: bool,
     remove_mounted_claim_on_ok: bool,
 ) -> Result<StatePublication, KesticServiceErr> {
-    let mut guard = shared.lock_unpoisoned();
-    guard.unmounting_mounts.remove(dest_id);
     if let Err(err) = unmount_res {
+        let mut guard = shared.lock_unpoisoned();
+        guard.unmounting_mounts.remove(dest_id);
         if !guard.shutdown_flag.load(Ordering::Acquire) {
             guard.claims.mounting_destinations.remove(dest_id);
             mounting_guard.disarm();
@@ -227,10 +239,11 @@ fn finish_unmount_attempt(
             drop(guard);
             publication.publish();
         } else {
-            // Keep mounting_destinations held until unmount_for_shutdown() completes so daemon
-            // shutdown does not exit before lazy -uz cleanup runs.
+            // Keep mounting_destinations held until unmount_for_shutdown() completes and the
+            // open directory guard is dropped so daemon shutdown does not exit early.
             drop(guard);
             let _ = entry.handle.unmount_for_shutdown();
+            drop(entry);
             shared
                 .lock_unpoisoned()
                 .claims
@@ -240,6 +253,10 @@ fn finish_unmount_attempt(
         }
         return Err(map_mount_error(err));
     }
+    // Drop entry (closing its open RemovableDirGuard) strictly before releasing claims.
+    drop(entry);
+    let mut guard = shared.lock_unpoisoned();
+    guard.unmounting_mounts.remove(dest_id);
     guard.claims.mounting_destinations.remove(dest_id);
     mounting_guard.disarm();
     if remove_mounted_claim_on_ok {
@@ -262,7 +279,7 @@ pub(crate) fn mount_destination(
         return Ok(reused);
     }
 
-    let (dest, deps, runtime_dir, driver, secret_store, clock, shutdown_flag) = {
+    let (mut dest, deps, runtime_dir, driver, secret_store, clock, shutdown_flag) = {
         let mut guard = shared.lock_unpoisoned();
         if guard.shutdown_flag.load(Ordering::Acquire) {
             return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
@@ -295,6 +312,7 @@ pub(crate) fn mount_destination(
     };
 
     let mut mounting_guard = MountingGuard::new(shared.clone(), dest_id.clone());
+    let dir_guard = probe_and_apply_removable_if_tracked(shared, &mut dest, clock.now_unix_secs())?;
     let mount_point =
         ensure_mount_point(runtime_dir.as_deref(), &dest_id).map_err(map_mount_error)?;
     let resolved = resolve_restic_recording_probe(shared, &deps)?;
@@ -322,6 +340,8 @@ pub(crate) fn mount_destination(
         if guard.shutdown_flag.load(Ordering::Acquire) {
             drop(guard);
             let _ = handle.unmount_for_shutdown();
+            drop(dir_guard);
+            drop(handle);
             shared
                 .lock_unpoisoned()
                 .claims
@@ -344,6 +364,7 @@ pub(crate) fn mount_destination(
             mounted_at_unix: clock.now_utc().unix_timestamp(),
             handle,
             dead_reap_busy: false,
+            _dir_guard: dir_guard,
         };
         guard.active_mounts.insert(dest_id.clone(), entry);
         guard.claims.mounted_destinations.insert(dest_id);
@@ -405,6 +426,7 @@ fn unmount_destination_impl(
     )?;
 
     publication.publish();
+    maybe_emit_removable_safe_notice(shared, &dest_id);
     Ok(())
 }
 
@@ -452,7 +474,7 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
         }
         removed
     };
-    let mut any_reaped = false;
+    let mut reaped_ids = Vec::new();
     for (id, mut entry, mut reap_guard) in dead {
         let already_stopping = shared
             .lock_unpoisoned()
@@ -475,31 +497,35 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
                 guard.active_mounts.insert(id.clone(), entry);
                 guard.claims.mounted_destinations.insert(id);
             } else {
-                guard.claims.mounted_destinations.remove(&id);
                 if !already_stopping {
                     drop(guard);
                     let _ = entry.handle.unmount_for_shutdown();
-                    shared
-                        .lock_unpoisoned()
-                        .claims
-                        .mounting_destinations
-                        .remove(&id);
+                    drop(entry);
+                    let mut guard = shared.lock_unpoisoned();
+                    guard.claims.mounted_destinations.remove(&id);
+                    guard.claims.mounting_destinations.remove(&id);
                 } else {
+                    drop(entry);
+                    guard.claims.mounted_destinations.remove(&id);
                     guard.claims.mounting_destinations.remove(&id);
                 }
                 reap_guard.disarm();
-                any_reaped = true;
+                reaped_ids.push(id);
             }
         } else {
+            drop(entry);
             guard.claims.mounting_destinations.remove(&id);
             reap_guard.disarm();
             guard.claims.mounted_destinations.remove(&id);
-            any_reaped = true;
+            reaped_ids.push(id);
         }
     }
-    if any_reaped {
+    if !reaped_ids.is_empty() {
         let publication = shared.lock_unpoisoned().state_publication();
         publication.publish();
+        for id in &reaped_ids {
+            maybe_emit_removable_safe_notice(shared, id);
+        }
     }
 }
 
@@ -507,7 +533,6 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
 pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>>) {
     let entries: Vec<ActiveMountEntry> = {
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounted_destinations.clear();
         guard
             .active_mounts
             .drain()
@@ -516,7 +541,9 @@ pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>
     };
     for mut entry in entries {
         let _ = entry.handle.unmount_for_shutdown();
+        drop(entry);
     }
+    shared.lock_unpoisoned().claims.mounted_destinations.clear();
 }
 
 /// Removes empty, unmounted orphaned directories under `$XDG_RUNTIME_DIR/kestic/mounts/` at

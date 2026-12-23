@@ -16,6 +16,7 @@ mod foreign_cleanup;
 mod maintenance;
 mod meta;
 mod recovery_kit;
+mod removable;
 mod restic_install;
 mod restic_status;
 mod restore;

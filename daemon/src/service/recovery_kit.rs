@@ -8,8 +8,10 @@
 use super::destination::availability::DestinationClaimGuard;
 use super::destination::connect::clear_offers_for;
 use super::error::KesticServiceErr;
+use super::removable::{maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked};
 use super::state::summary::StatePublication;
 use super::state::{DaemonCore, ResticDeps};
+use crate::removable_drives::RemovableDirGuard;
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::{KeyEntry, KeyList};
@@ -73,7 +75,7 @@ impl KeyFlowMark {
 
 impl Drop for KeyFlowMark {
     fn drop(&mut self) {
-        let (has_pending_restore, has_queued_backups) = {
+        let (has_pending_restore, has_queued_backups, has_pending_safe_notice, pub_state) = {
             let mut guard = self.shared.lock_unpoisoned();
             guard.claims.key_flow_destinations.remove(&self.dest_id);
             let pending_restore = guard
@@ -82,8 +84,21 @@ impl Drop for KeyFlowMark {
                 .iter()
                 .any(|p| p.run.destination_id() == &self.dest_id);
             let queued_backups = !guard.ephemeral.queued_backups.is_empty();
-            (pending_restore, queued_backups)
+            let pending_safe_notice = guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .contains(&self.dest_id);
+            let pub_state = (!guard.stopping()).then(|| guard.state_publication());
+            (
+                pending_restore,
+                queued_backups,
+                pending_safe_notice,
+                pub_state,
+            )
         };
+        if let Some(pub_state) = pub_state {
+            pub_state.publish();
+        }
         if has_pending_restore || has_queued_backups {
             let shared = Arc::clone(&self.shared);
             let dest_id = self.dest_id.clone();
@@ -94,7 +109,10 @@ impl Drop for KeyFlowMark {
                 if has_queued_backups {
                     super::destination::availability::drain_queued_backups_async(&shared);
                 }
+                maybe_emit_removable_safe_notice(&shared, &dest_id);
             });
+        } else if has_pending_safe_notice {
+            maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
         }
     }
 }
@@ -107,11 +125,13 @@ impl DaemonCore {
 }
 
 /// What a key flow on one destination holds while it runs: the destination as it was at the
-/// start, the claim that keeps runs and other key flows off it, and the checked restic binary.
+/// start, the removable directory guard (dropped first so no FD remains open when claims drop),
+/// the claim that keeps runs and other key flows off it, and the checked restic binary.
 pub(in crate::service) struct KeyFlowSession {
     pub(in crate::service) dest: Destination,
     deps: ResticDeps,
     resolved: ResolvedRestic,
+    _dir_guard: RemovableDirGuard,
     _claim: (DestinationClaimGuard, KeyFlowMark),
     _lease: ReadLease<'static>,
 }
@@ -125,7 +145,7 @@ impl KeyFlowSession {
         check: impl FnOnce(&Destination) -> Result<(), KesticServiceErr>,
     ) -> Result<(Self, KeyRuntimeDir), KesticServiceErr> {
         let mut lease = ResticBinaryGate::global().read();
-        let (dest, deps, claim) = {
+        let (mut dest, deps, claim) = {
             let mut guard = shared.lock_unpoisoned();
             let dest = guard
                 .config
@@ -147,6 +167,8 @@ impl KeyFlowSession {
             let claim = (claim, KeyFlowMark::new(&mut guard, shared, id));
             (dest, guard.restic_deps(), claim)
         };
+        let dir_guard =
+            probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
         let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
             .map_err(|e| super::error::map_provider_err(&e))?;
         lease.bind(&resolved.binary);
@@ -157,6 +179,7 @@ impl KeyFlowSession {
             dest,
             deps,
             resolved,
+            _dir_guard: dir_guard,
             _claim: claim,
             _lease: lease,
         };
@@ -739,11 +762,15 @@ impl KitTestMark {
 impl Drop for KitTestMark {
     fn drop(&mut self) {
         if self.armed {
-            self.shared
-                .lock_unpoisoned()
-                .claims
-                .kit_testing_destinations
-                .remove(&self.dest_id);
+            let pub_state = {
+                let mut guard = self.shared.lock_unpoisoned();
+                guard.claims.kit_testing_destinations.remove(&self.dest_id);
+                (!guard.stopping()).then(|| guard.state_publication())
+            };
+            if let Some(pub_state) = pub_state {
+                pub_state.publish();
+            }
+            maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
         }
     }
 }
@@ -773,7 +800,7 @@ pub(crate) fn test_recovery_kit_unlocked(
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
 
     let mut lease = ResticBinaryGate::global().read();
-    let (dest, expected_kit_id, deps, mark) = {
+    let (mut dest, expected_kit_id, deps, mut mark) = {
         let mut guard = shared.lock_unpoisoned();
         if guard.stopping() {
             return Err(KesticServiceErr::Internal(
@@ -801,6 +828,9 @@ pub(crate) fn test_recovery_kit_unlocked(
         (dest, expected_kit_id, guard.restic_deps(), mark)
     };
 
+    // Declared after `mark` so on any early `?` return `dir_guard` drops before `KitTestMark::drop`.
+    let dir_guard =
+        probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| super::error::map_provider_err(&e))?;
     lease.bind(&resolved.binary);
@@ -838,12 +868,18 @@ pub(crate) fn test_recovery_kit_unlocked(
         &passphrase,
     );
     drop(passphrase);
-    let mut mark = mark;
-    let result =
-        finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome, &mut mark);
+    drop(dir_guard);
+    let (dto, publication) =
+        finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome, &mut mark)?;
     drop(mark);
     drop(lease);
-    result
+    // Publish `StatusChanged(busy == false)` strictly before emitting any deferred safe-removal
+    // notice so listeners always observe the idle state first.
+    if let Some(pub_state) = publication {
+        pub_state.publish();
+    }
+    maybe_emit_removable_safe_notice(shared, &dest.id);
+    Ok((dto, None))
 }
 
 fn finish_test_recovery_kit_outcome(
@@ -868,27 +904,26 @@ fn finish_test_recovery_kit_outcome(
             let still_matches = kit_still_applies(dest, current)
                 && current.and_then(Destination::recovery_kit_key)
                     == Some(expected_kit_id.as_str());
-            let (tested_at_unix, publication) = if still_matches {
+            let tested_at_unix = if still_matches {
                 let now = guard.clock.now_utc();
                 let mut ds = guard.load_destination_maintenance_state(&dest.id);
                 ds.recovery_kit_tested_at = Some(now);
                 ds.recovery_kit_tested_key_id = Some(expected_kit_id);
                 match guard.store_destination_maintenance_state(&dest.id, &ds) {
-                    Ok(()) => {
-                        mark.release(&mut guard);
-                        (Some(now.unix_timestamp()), Some(guard.state_publication()))
-                    }
+                    Ok(()) => Some(now.unix_timestamp()),
                     Err(err) => {
                         eprintln!(
                             "kestic-daemon: failed to persist recovery kit test timestamp for {}: {err}",
                             dest.id
                         );
-                        (None, None)
+                        None
                     }
                 }
             } else {
-                (None, None)
+                None
             };
+            mark.release(&mut guard);
+            let publication = (!guard.stopping()).then(|| guard.state_publication());
             (
                 crate::dbus_api::TestRecoveryKitResultDto {
                     status: TestRecoveryKitStatus::Matched,
@@ -900,36 +935,51 @@ fn finish_test_recovery_kit_outcome(
                 publication,
             )
         }
-        TestKitOutcome::OtherKey { matched_key_id } => (
-            crate::dbus_api::TestRecoveryKitResultDto {
-                status: TestRecoveryKitStatus::OtherKey,
-                matched_key_id: Some(matched_key_id.as_str().to_owned()),
-                tested_at_unix: None,
-                error_kind: None,
-                error_detail: None,
-            },
-            None,
-        ),
-        TestKitOutcome::WrongPassword => (
-            crate::dbus_api::TestRecoveryKitResultDto {
-                status: TestRecoveryKitStatus::WrongPassword,
-                matched_key_id: None,
-                tested_at_unix: None,
-                error_kind: None,
-                error_detail: None,
-            },
-            None,
-        ),
-        TestKitOutcome::Error { error_kind, detail } => (
-            crate::dbus_api::TestRecoveryKitResultDto {
-                status: TestRecoveryKitStatus::Error,
-                matched_key_id: None,
-                tested_at_unix: None,
-                error_kind: Some(error_kind),
-                error_detail: Some(detail),
-            },
-            None,
-        ),
+        TestKitOutcome::OtherKey { matched_key_id } => {
+            let mut guard = shared.lock_unpoisoned();
+            mark.release(&mut guard);
+            let publication = (!guard.stopping()).then(|| guard.state_publication());
+            (
+                crate::dbus_api::TestRecoveryKitResultDto {
+                    status: TestRecoveryKitStatus::OtherKey,
+                    matched_key_id: Some(matched_key_id.as_str().to_owned()),
+                    tested_at_unix: None,
+                    error_kind: None,
+                    error_detail: None,
+                },
+                publication,
+            )
+        }
+        TestKitOutcome::WrongPassword => {
+            let mut guard = shared.lock_unpoisoned();
+            mark.release(&mut guard);
+            let publication = (!guard.stopping()).then(|| guard.state_publication());
+            (
+                crate::dbus_api::TestRecoveryKitResultDto {
+                    status: TestRecoveryKitStatus::WrongPassword,
+                    matched_key_id: None,
+                    tested_at_unix: None,
+                    error_kind: None,
+                    error_detail: None,
+                },
+                publication,
+            )
+        }
+        TestKitOutcome::Error { error_kind, detail } => {
+            let mut guard = shared.lock_unpoisoned();
+            mark.release(&mut guard);
+            let publication = (!guard.stopping()).then(|| guard.state_publication());
+            (
+                crate::dbus_api::TestRecoveryKitResultDto {
+                    status: TestRecoveryKitStatus::Error,
+                    matched_key_id: None,
+                    tested_at_unix: None,
+                    error_kind: Some(error_kind),
+                    error_detail: Some(detail),
+                },
+                publication,
+            )
+        }
         TestKitOutcome::RuntimeDir(err) => {
             return Err(key_flow_err(&err.into()));
         }
@@ -1115,6 +1165,130 @@ mod tests {
                 .kit_testing_destinations
                 .contains(&dest.id),
             "dropping armed mark must clear kit_testing_destinations"
+        );
+    }
+
+    /// AC-M9-478-2 (#771-0.2): `finish_test_recovery_kit_outcome` releases `KitTestMark` and
+    /// returns `Some(StatePublication)` with `busy == false` for `WrongPassword`, `OtherKey`,
+    /// `Error`, and `Matched` with `still_matches == false`.
+    #[test]
+    fn ac_m9_478_2_finish_test_recovery_kit_publishes_not_busy_on_non_matched_outcomes() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::keys::list::KeyId;
+        use kestic_core::model::ResticProvider;
+        use kestic_i18n::codes::ErrorKind;
+        use time::macros::datetime;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let now = datetime!(2026-12-22 10:00:00 UTC);
+        let cfg = super::super::state::DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            clock: Arc::new(FakeClock::new(now)),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        core.config.restic_provider = ResticProvider::Custom {
+            path: dir.path().join("restic-missing"),
+        };
+        let mut dest = Destination::new(
+            "Repo",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let kit_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let other_id = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        dest.set_active_recovery_kit(
+            ActiveRecoveryKit {
+                key_id: KeyId::parse(kit_id).expect("key id"),
+                created: Some("2026-12-01T00:00:00Z".to_owned()),
+                owner: None,
+            },
+            None,
+        );
+        core.config.destinations.push(dest.clone());
+        let shared = Arc::new(Mutex::new(core));
+
+        let outcomes = [
+            ("WrongPassword", TestKitOutcome::WrongPassword),
+            (
+                "OtherKey",
+                TestKitOutcome::OtherKey {
+                    matched_key_id: KeyId::parse(other_id).expect("other id"),
+                },
+            ),
+            (
+                "Error",
+                TestKitOutcome::Error {
+                    error_kind: ErrorKind::DestinationUnreachable,
+                    detail: "offline".to_owned(),
+                },
+            ),
+        ];
+        for (label, outcome) in outcomes {
+            let mut mark = {
+                let mut guard = shared.lock_unpoisoned();
+                KitTestMark::new(&mut guard, &shared, &dest.id)
+            };
+            let (_dto, pub_opt) = finish_test_recovery_kit_outcome(
+                &shared,
+                &dest,
+                kit_id.to_owned(),
+                outcome,
+                &mut mark,
+            )
+            .expect("finish outcome");
+            let pub_state = pub_opt.unwrap_or_else(|| {
+                panic!("{label}: must return Some(StatePublication) so StatusChanged fires")
+            });
+            let dest_dto = pub_state
+                .state_dto()
+                .destinations
+                .iter()
+                .find(|d| d.destination.id == dest.id)
+                .expect("dest in published state");
+            assert!(
+                !dest_dto.busy,
+                "{label}: published StatePublication must report busy == false"
+            );
+            assert!(
+                !mark.armed,
+                "{label}: KitTestMark must be disarmed after release"
+            );
+        }
+
+        // `still_matches == false`: destination moved before finish still publishes busy == false.
+        let mut stale_dest = dest.clone();
+        stale_dest.kind = DestinationKind::Local {
+            path: dir.path().join("other-repo"),
+        };
+        let mut mark = {
+            let mut guard = shared.lock_unpoisoned();
+            KitTestMark::new(&mut guard, &shared, &dest.id)
+        };
+        let (dto, pub_opt) = finish_test_recovery_kit_outcome(
+            &shared,
+            &stale_dest,
+            kit_id.to_owned(),
+            TestKitOutcome::Matched {
+                matched_key_id: KeyId::parse(kit_id).expect("kit id"),
+            },
+            &mut mark,
+        )
+        .expect("finish still_matches == false");
+        assert_eq!(dto.tested_at_unix, None);
+        let pub_state = pub_opt.expect("still_matches == false must return StatePublication");
+        let dest_dto = pub_state
+            .state_dto()
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == dest.id)
+            .expect("dest in published state");
+        assert!(
+            !dest_dto.busy,
+            "still_matches == false must publish busy == false"
         );
     }
 }

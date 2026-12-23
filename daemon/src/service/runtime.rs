@@ -32,7 +32,9 @@ use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
+use kestic_core::process::child_registry::ChildRegistry;
 use kestic_core::process::hardening;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::schedule::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::HashMap;
@@ -46,6 +48,54 @@ use zbus::Connection;
 
 /// How long the shutdown waits for replies still under way before it leaves the connection.
 const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
+/// How long re-exec waits for any racing child processes to finish after closing the registry.
+const REEXEC_DRAIN_DEADLINE: Duration = Duration::from_secs(10);
+/// Short reap grace after `SIGKILL` during re-exec drain.
+const REEXEC_REAP_GRACE: Duration = Duration::from_millis(1500);
+const REEXEC_DRAIN_POLL: Duration = Duration::from_millis(25);
+
+/// Whether the daemon has zero active work, zero running restic installations, zero
+/// `ResticBinaryGate` read leases, and zero live registered child processes, so binary-replacement
+/// re-exec will not destroy `kestic-spawner` underneath live children.
+fn can_reexec_now(core: &DaemonCore, registry: &ChildRegistry) -> bool {
+    !core.claims.has_any_active_work()
+        && !core.has_active_restic_install()
+        && ResticBinaryGate::global().readers() == 0
+        && registry.live_count() == 0
+}
+
+/// Closes `registry` and drains any racing child processes before `cmd.exec()` replaces the
+/// daemon process image (destroying `kestic-spawner`).
+fn drain_children_before_reexec(core: &Arc<Mutex<DaemonCore>>, registry: &ChildRegistry) {
+    registry.close();
+    let deadline = Instant::now() + REEXEC_DRAIN_DEADLINE;
+    let mut idle = false;
+    loop {
+        if registry.live_count() == 0
+            && !core.lock_unpoisoned().claims.has_in_flight_runs_or_claims()
+        {
+            idle = true;
+            break;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        thread::sleep(REEXEC_DRAIN_POLL.min(deadline - now));
+    }
+    if !idle {
+        let killed = registry.kill_remaining();
+        eprintln!(
+            "kestic-daemon: child processes remained before re-exec; killed {killed} process(es)"
+        );
+        let reap_end = Instant::now() + REEXEC_REAP_GRACE;
+        while registry.live_count() > 0 && Instant::now() < reap_end {
+            thread::sleep(
+                REEXEC_DRAIN_POLL.min(reap_end.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+}
 
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
@@ -265,8 +315,16 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
         {
             state.last_bin_check = Instant::now();
             if let BinaryStatus::Replaced(reason) = bin_id.check() {
-                let has_in_flight = core.lock_unpoisoned().claims.has_any_active_work();
-                if !has_in_flight {
+                let may_reexec = {
+                    let guard = core.lock_unpoisoned();
+                    if can_reexec_now(&guard, ChildRegistry::global()) {
+                        guard.shutdown_flag.store(true, Ordering::SeqCst);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if may_reexec {
                     eprintln!(
                         "{}: event loop ends: binary replaced ({}), re-executing",
                         crate::log_label(),
@@ -322,6 +380,7 @@ fn shutdown_daemon_and_maybe_reexec(
         // Runs cancelled by shutdown are interrupted, not user-cancelled (no slot handling).
         guard.shutdown_flag.store(true, Ordering::SeqCst);
         guard.cancel_any_active_run();
+        guard.cancel_running_restic_installs();
         guard.drop_pending_restores();
         guard.tray = None;
         guard.conn = None;
@@ -337,10 +396,16 @@ fn shutdown_daemon_and_maybe_reexec(
         );
     }
 
-    // A `SIGTERM` that arrived after the loop ended still wins over the restart.
+    // A `SIGTERM` that arrived after the loop ended — or while draining children — still wins over
+    // the restart.
     if let Some(exe_path) =
         pending_exec_path.filter(|_| !stop_requested(config.stop_signal.as_ref()))
     {
+        drain_children_before_reexec(core, ChildRegistry::global());
+        if stop_requested(config.stop_signal.as_ref()) {
+            eprintln!("kestic-daemon: stopped");
+            return Ok(DaemonOutcome::RanAndStopped);
+        }
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(&exe_path);
         if let Some(args) = &config.binary_watch_args {
@@ -516,21 +581,27 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
-            let eligible_probes: Vec<_> = local_probes
-                .into_iter()
-                .filter(|(snap_dest, _)| {
-                    let expected_seq = prev_seqs.get(&snap_dest.id).copied().unwrap_or(0);
-                    let still_current = guard
-                        .config
-                        .destinations
-                        .iter()
-                        .any(|d| d.id == snap_dest.id && d == snap_dest);
-                    still_current
-                        && !guard.claims.destination_in_use(&snap_dest.id)
-                        && guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq
-                })
-                .map(|(snap_dest, probe)| (snap_dest.id, probe))
-                .collect();
+            let mut eligible_probes = Vec::new();
+            for (snap_dest, probe) in local_probes {
+                let expected_seq = prev_seqs.get(&snap_dest.id).copied().unwrap_or(0);
+                let still_current = guard
+                    .config
+                    .destinations
+                    .iter()
+                    .any(|d| d.id == snap_dest.id && d == &snap_dest);
+                if !still_current {
+                    continue;
+                }
+                if guard.claims.destination_in_use(&snap_dest.id) {
+                    if probe.is_removable {
+                        guard.probes.removable_reprobe_pending.insert(snap_dest.id);
+                    }
+                    continue;
+                }
+                if guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq {
+                    eligible_probes.push((snap_dest.id, probe));
+                }
+            }
             let notices =
                 apply_removable_probe_results(&mut guard, eligible_probes, now, true).notices;
             (
@@ -992,5 +1063,105 @@ mod tests {
             t3,
             &mut last,
         ));
+    }
+
+    /// AC-M3-11-2 (#771-1.1): `can_reexec_now` defers while a registered child is live, while a
+    /// `ResticBinaryGate` read lease is held, or while a restic installation is running, and
+    /// allows re-exec once a finished installation remains only for status retention.
+    #[test]
+    fn ac_771_1_1_reexec_defers_while_live_children_gate_or_installs_active() {
+        use kestic_core::restic::install::InstallProgress;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let registry = ChildRegistry::default();
+        assert!(can_reexec_now(&core, &registry));
+
+        // Active ResticBinaryGate read lease defers re-exec.
+        let gate_lease = ResticBinaryGate::global().read();
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while ResticBinaryGate read lease is held"
+        );
+        drop(gate_lease);
+        assert!(can_reexec_now(&core, &registry));
+
+        // Running restic install defers re-exec; finished entry kept for KEEP_FINISHED does not.
+        let progress = Arc::new(Mutex::new(InstallProgress::new()));
+        core.ephemeral
+            .restic_installs
+            .insert("inst-1".to_owned(), Arc::clone(&progress));
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while restic install is running"
+        );
+        progress.lock_unpoisoned().cancel(core.clock.now_utc());
+        // Still held by a worker Arc clone -> defers until worker drops its Arc.
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while install worker still holds progress Arc"
+        );
+        drop(progress);
+        assert!(
+            can_reexec_now(&core, &registry),
+            "finished restic install retained in map must not permanently block re-exec"
+        );
+
+        // Live child in ChildRegistry defers re-exec until reaped.
+        let fake_restic = dir.path().join("fake-restic.sh");
+        std::fs::write(&fake_restic, "#!/bin/sh\nsleep 5\n").expect("write fake restic");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake_restic, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod fake restic");
+        }
+        let dest = kestic_core::model::Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let cancel = kestic_core::restic::CancelHandle::new();
+        let cancel_bg = cancel.clone();
+        let fake_restic_bg = fake_restic;
+        let clock = Arc::clone(&core.clock);
+        let handle = thread::spawn(move || {
+            let mut spec = kestic_core::restic::ResticCommandSpec::for_destination(
+                fake_restic_bg.clone(),
+                &fake_restic_bg,
+                &dest,
+                vec!["version".to_owned()],
+            );
+            spec.json_output = false;
+            let _ = kestic_core::restic::run_restic(
+                &spec,
+                &dest,
+                None,
+                clock.as_ref(),
+                Some(&cancel_bg),
+                &[],
+                |_| {},
+            );
+        });
+        kestic_test_support::wait::wait_until_within(
+            Duration::from_secs(5),
+            "child registered in ChildRegistry",
+            || ChildRegistry::global().live_count() > 0,
+        );
+        assert!(
+            !can_reexec_now(&core, ChildRegistry::global()),
+            "re-exec must defer while ChildRegistry::global().live_count() > 0"
+        );
+        cancel.cancel();
+        handle.join().expect("join fake restic thread");
+        assert_eq!(ChildRegistry::global().live_count(), 0);
+        assert!(can_reexec_now(&core, ChildRegistry::global()));
     }
 }

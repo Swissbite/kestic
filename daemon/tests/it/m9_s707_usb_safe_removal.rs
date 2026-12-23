@@ -10,17 +10,25 @@ use crate::common;
 use common::fakes::{
     FakeJobViewHandle, FakeLogindHandle, FakeUDisks2Filesystem, FakeUDisks2Handle,
 };
-use common::invoke_notification_action;
 use common::m3::{
     M3Rig, StdFakes, latest_variant, settle, wait_for_notifications, wait_for_run_finished,
     wait_for_state,
 };
 use common::run_isolated_test;
+use common::{KesticSignalCollector, invoke_notification_action};
+use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, KeepCount, RetentionPolicy,
+    RunKind, RunStatus, Schedule, Source, TimeOfDay,
 };
-use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, DestinationSummaryDto};
-use kestic_i18n::codes::{EjectOutcome, OverallStatusKind, ServiceErrorCode};
+use kestic_core::restore::RestoreTarget;
+use kestic_daemon::dbus_api::{
+    BackendSecrets, DaemonStateDto, DestinationSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH,
+    KesticClient, RestoreOverwrite, RestoreRequest, SnapshotQueryRequest,
+};
+use kestic_i18n::codes::{
+    EjectOutcome, OverallStatusKind, ServiceErrorCode, TestRecoveryKitStatus,
+};
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -692,4 +700,616 @@ fn assert_luks_and_sd_eject(rig: &M3Rig, udisks: &FakeUDisks2Handle, root: &Path
         .eject_destination(dest5.as_str())
         .expect("EjectDestination SD");
     assert_eq!(sd_res.outcome, EjectOutcome::Ejected);
+}
+
+/// AC-M9-707-2 (#771-1.2 test 1): when two scheduled backups on the same removable destination
+/// are due, `RemovableBackupFinished` is emitted once and only after both backups finish `Ok`.
+#[test]
+fn ac_m9_707_2_two_due_backups_notify_once_after_both_finish() {
+    run_isolated_test(
+        "ac_m9_707_2_two_due_backups_notify_once_after_both_finish",
+        "KESTIC_M9_707_2_TWO_DUE_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707E", T0, |_| {});
+
+            let mount_dir = root.join(&rig.sub).join("media").join("DriveTwoDue");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src1 = root.join(&rig.sub).join("src1");
+            let src2 = root.join(&rig.sub).join("src2");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-usb-two-due", "TwoDueUSB", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "UsbTwoDue", &repo_dir);
+            let sched = Schedule::Daily {
+                time: TimeOfDay::NOON,
+            };
+            let b1 = add_backup_for(&rig, "DueBk1", &src1, &dest_id, sched.clone());
+            let b2 = add_backup_for(&rig, "DueBk2", &src2, &dest_id, sched);
+
+            // Advance 1 day so both Daily backups become due simultaneously.
+            rig.clock.advance(Duration::from_hours(24));
+
+            wait_for_notifications(
+                &fakes.notif,
+                "RemovableBackupFinished",
+                1,
+                Duration::from_secs(30),
+            );
+            let state = rig.daemon.client.get_state().expect("GetState");
+            assert!(
+                state
+                    .recent_runs
+                    .iter()
+                    .any(|r| r.backup_id() == Some(&b1) && r.status() == RunStatus::Ok),
+                "first due backup must already be Ok when RemovableBackupFinished fires"
+            );
+            assert!(
+                state
+                    .recent_runs
+                    .iter()
+                    .any(|r| r.backup_id() == Some(&b2) && r.status() == RunStatus::Ok),
+                "second due backup must already be Ok when RemovableBackupFinished fires"
+            );
+            settle();
+            let notices: Vec<_> = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .filter(|n| n.event_id.as_deref() == Some("RemovableBackupFinished"))
+                .collect();
+            assert_eq!(
+                notices.len(),
+                1,
+                "two due backups on one removable drive must emit RemovableBackupFinished exactly once: {notices:?}"
+            );
+        },
+    );
+}
+
+/// AC-M9-707-2 (#771-1.2 test 2): with `enable_meta_snapshots: true`, a provoked `MetaWork::Write`
+/// error after an `Ok` backup clears `pending_removable_safe_notice` and sends no notice.
+#[test]
+fn ac_m9_707_2_meta_write_error_suppresses_safe_notice() {
+    run_isolated_test(
+        "ac_m9_707_2_meta_write_error_suppresses_safe_notice",
+        "KESTIC_M9_707_2_META_ERR_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707F", T0, |o| {
+                o.enable_meta_snapshots = true;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("DriveMetaErr");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs(
+                "sdb1",
+                "uuid-usb-meta-err",
+                "MetaErrUSB",
+                &mount_dir,
+            ));
+
+            let dest_id = add_usb_destination(&rig, "UsbMetaErr", &repo_dir);
+            // Fail the initial metadata write on AddBackup so meta stays unwritten (retry-gated).
+            rig.wrapper.fail("backup", 1, "initial meta write failed");
+            fs::create_dir_all(&src_dir).expect("mkdir src");
+            fs::write(src_dir.join("data.txt"), b"hello meta").expect("write data");
+            let mut backup = Backup::new("MetaBk", Source::folder(&src_dir), dest_id.clone())
+                .expect("valid backup");
+            backup.schedule = Schedule::ManualOnly;
+            backup.retention = RetentionPolicy {
+                keep_last: Some(KeepCount::Count(5)),
+                ..RetentionPolicy::default()
+            };
+            let backup_id =
+                BackupId::parse(rig.daemon.client.add_backup(&backup).expect("AddBackup"))
+                    .expect("backup id");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "initial meta error",
+                |s| {
+                    s.recent_runs.iter().any(|r| {
+                        matches!(r.kind(), RunKind::Meta { .. }) && r.status() == RunStatus::Error
+                    }) && !dest_summary(s, &dest_id).busy
+                },
+            );
+            let initial_meta_errors = rig
+                .daemon
+                .client
+                .get_state()
+                .expect("GetState")
+                .recent_runs
+                .iter()
+                .filter(|r| {
+                    matches!(r.kind(), RunKind::Meta { .. }) && r.status() == RunStatus::Error
+                })
+                .count();
+
+            // Allow the regular backup to succeed, hold on `forget`, then arm backup failure so
+            // the follow-up `MetaWork::Write` fails.
+            rig.wrapper.clear_fail("backup");
+            rig.wrapper.hold("forget");
+            fakes.notif.clear();
+            let run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup");
+            rig.wrapper
+                .wait_for('S', "forget", 1, Duration::from_secs(15));
+            rig.wrapper.fail("backup", 1, "provoked meta write error");
+            rig.wrapper.release("forget");
+
+            let run = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            assert_eq!(run.status(), RunStatus::Ok);
+
+            // Wait for the provoked follow-up MetaWork::Write to fail.
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "follow-up meta write failed",
+                |s| {
+                    let meta_errs = s
+                        .recent_runs
+                        .iter()
+                        .filter(|r| {
+                            matches!(r.kind(), RunKind::Meta { .. })
+                                && r.status() == RunStatus::Error
+                        })
+                        .count();
+                    meta_errs > initial_meta_errors && !dest_summary(s, &dest_id).busy
+                },
+            );
+            settle();
+            let safe_notices: Vec<_> = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .filter(|n| n.event_id.as_deref() == Some("RemovableBackupFinished"))
+                .collect();
+            assert!(
+                safe_notices.is_empty(),
+                "provoked MetaWork::Write error must suppress RemovableBackupFinished: {safe_notices:?}"
+            );
+        },
+    );
+}
+
+/// AC-M9-707-2 (#771-1.2 test 3): when a backup finishes `Ok` while `TestRecoveryKit` is active
+/// on the same removable destination, `RemovableBackupFinished` is deferred until the kit test
+/// finishes and then emitted after the open directory handle is dropped.
+#[test]
+fn ac_m9_707_2_ok_backup_during_kit_test_notifies_after_kit_test() {
+    run_isolated_test(
+        "ac_m9_707_2_ok_backup_during_kit_test_notifies_after_kit_test",
+        "KESTIC_M9_707_2_KIT_DEFER_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707G", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("DriveKitDefer");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs(
+                "sdb1",
+                "uuid-usb-kit-defer",
+                "KitDeferUSB",
+                &mount_dir,
+            ));
+
+            let dest_id = add_usb_destination(&rig, "UsbKitDefer", &repo_dir);
+            let backup_id =
+                add_backup_for(&rig, "KitDeferBk", &src_dir, &dest_id, Schedule::ManualOnly);
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            rig.daemon
+                .client
+                .activate_recovery_kit(dest_id.as_str(), &kit_pw, true, "")
+                .expect("ActivateRecoveryKit");
+
+            // Hold TestRecoveryKit at `restic key list`.
+            rig.wrapper.hold("key");
+            let bus = rig.daemon.bus_name.clone();
+            let dest_id_str = dest_id.as_str().to_string();
+            let kit_thread = std::thread::spawn(move || {
+                let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect");
+                c.test_recovery_kit(&dest_id_str, "wrong-kit-pass-defer")
+                    .expect("TestRecoveryKit")
+            });
+            rig.wrapper.wait_for('S', "key", 1, Duration::from_secs(15));
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(10),
+                "kit test active",
+                |s| dest_summary(s, &dest_id).busy,
+            );
+
+            // Run a backup to Ok while TestRecoveryKit is still held.
+            fakes.notif.clear();
+            let run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup during kit test");
+            let run = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            assert_eq!(run.status(), RunStatus::Ok);
+            settle();
+            let during_kit: Vec<_> = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .filter(|n| n.event_id.as_deref() == Some("RemovableBackupFinished"))
+                .collect();
+            assert!(
+                during_kit.is_empty(),
+                "RemovableBackupFinished must defer while TestRecoveryKit is active: {during_kit:?}"
+            );
+
+            // Release TestRecoveryKit -> notice fires afterwards with no open dir FD.
+            rig.wrapper.release("key");
+            let kit_res = kit_thread.join().expect("join kit thread");
+            assert_eq!(kit_res.status, TestRecoveryKitStatus::WrongPassword);
+            wait_for_notifications(
+                &fakes.notif,
+                "RemovableBackupFinished",
+                1,
+                Duration::from_secs(15),
+            );
+            assert!(
+                !has_open_fd_for(&repo_dir),
+                "open directory handle must be dropped before RemovableBackupFinished"
+            );
+            let state = rig.daemon.client.get_state().expect("GetState");
+            assert!(
+                !dest_summary(&state, &dest_id).busy,
+                "destination must not be busy after TestRecoveryKit ends"
+            );
+        },
+    );
+}
+
+/// AC-M9-707-3 (#771-1.3): when two destinations share one UDisks2 partition (`fs_uuid`), an
+/// active backup on B refuses `EjectDestination(A)` with `AlreadyRunning` and zero UDisks2
+/// `Unmount`/`PowerOff` calls; once B finishes, `EjectDestination(A)` atomically disconnects both.
+#[test]
+fn ac_m9_707_3_eject_refuses_when_sibling_on_same_partition_is_busy_or_queued() {
+    run_isolated_test(
+        "ac_m9_707_3_eject_refuses_when_sibling_on_same_partition_is_busy_or_queued",
+        "KESTIC_M9_707_3_SIBLING_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707H", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("SharedPart");
+            let repo_a = mount_dir.join("repo-a");
+            let repo_b = mount_dir.join("repo-b");
+            let src_b = root.join(&rig.sub).join("src-b");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-shared-part", "SharedPart", &mount_dir));
+
+            let dest_a = add_usb_destination(&rig, "UsbA", &repo_a);
+            let dest_b = add_usb_destination(&rig, "UsbB", &repo_b);
+            let bk_b = add_backup_for(&rig, "BkOnB", &src_b, &dest_b, Schedule::ManualOnly);
+
+            // Hold active backup on B -> EjectDestination(A) must refuse with AlreadyRunning.
+            rig.wrapper.hold("backup");
+            let run_id = rig
+                .daemon
+                .client
+                .start_backup(bk_b.as_str())
+                .expect("StartBackup on B");
+            wait_for_state(&rig.daemon.client, Duration::from_secs(10), "B busy", |s| {
+                dest_summary(s, &dest_b).busy
+            });
+            let err = rig
+                .daemon
+                .client
+                .eject_destination(dest_a.as_str())
+                .expect_err("EjectDestination(A) must refuse while sibling B is busy");
+            assert_eq!(err.code(), ServiceErrorCode::AlreadyRunning);
+            assert!(
+                udisks.recorded_calls().is_empty(),
+                "zero UDisks2 Unmount/PowerOff calls while sibling B is busy: {:?}",
+                udisks.recorded_calls()
+            );
+
+            // Let B finish -> EjectDestination(A) succeeds and atomically disconnects both A and B.
+            rig.wrapper.release("backup");
+            let run = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            assert_eq!(run.status(), RunStatus::Ok);
+            wait_for_state(&rig.daemon.client, Duration::from_secs(10), "B idle", |s| {
+                !dest_summary(s, &dest_b).busy
+            });
+
+            let res = rig
+                .daemon
+                .client
+                .eject_destination(dest_a.as_str())
+                .expect("EjectDestination(A) after sibling idle");
+            assert_eq!(res.outcome, EjectOutcome::Ejected);
+            let state = rig.daemon.client.get_state().expect("GetState after eject");
+            assert!(
+                !dest_summary(&state, &dest_a).availability.reachable,
+                "A must be disconnected after eject"
+            );
+            assert!(
+                !dest_summary(&state, &dest_b).availability.reachable,
+                "sibling B on same partition must also be atomically disconnected after eject"
+            );
+        },
+    );
+}
+
+/// AC-M9-707-2: when backup A finishes `Ok` on a removable destination while queued backup B on
+/// the same destination fails precheck (source missing), `pending_removable_safe_notice` is
+/// cleared and zero `RemovableBackupFinished` notifications are sent.
+#[test]
+fn ac_m9_707_2_second_due_backup_precheck_failure_suppresses_safe_notice() {
+    run_isolated_test(
+        "ac_m9_707_2_second_due_backup_precheck_failure_suppresses_safe_notice",
+        "KESTIC_M9_707_2_PRECHECK_SUPPRESS_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _logind = FakeLogindHandle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707P", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("PrecheckUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_a = root.join(&rig.sub).join("src-a");
+            let src_b = root.join(&rig.sub).join("src-b");
+            udisks.add_filesystem(usb_fs(
+                "sdb1",
+                "uuid-precheck-suppress",
+                "PrecheckUsb",
+                &mount_dir,
+            ));
+
+            let dest_id = add_usb_destination(&rig, "PrecheckUsb", &repo_dir);
+            let bk_a = add_backup_for(&rig, "PreA", &src_a, &dest_id, Schedule::ManualOnly);
+            let _bk_b = add_backup_for(&rig, "PreB", &src_b, &dest_id, Schedule::ManualOnly);
+
+            // Start both via StartAllBackups (A runs held while B is queued behind A), remove B's
+            // source folder, then release A so B dispatches into handle_backup_precheck_failure.
+            fakes.notif.clear();
+            rig.wrapper.hold("backup");
+            rig.daemon
+                .client
+                .start_all_backups()
+                .expect("StartAllBackups");
+            rig.wrapper
+                .wait_for('S', "backup", 1, Duration::from_secs(15));
+
+            fs::remove_dir_all(&src_b).expect("remove src_b");
+            rig.wrapper.release("backup");
+
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "A finished Ok and destination idle",
+                |s| {
+                    s.recent_runs
+                        .iter()
+                        .any(|r| r.backup_id() == Some(&bk_a) && r.status() == RunStatus::Ok)
+                        && !dest_summary(s, &dest_id).busy
+                },
+            );
+            wait_for_notifications(&fakes.notif, "ManualRunBlocked", 1, Duration::from_secs(15));
+            settle();
+            let notices: Vec<_> = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .filter(|n| n.event_id.as_deref() == Some("RemovableBackupFinished"))
+                .collect();
+            assert!(
+                notices.is_empty(),
+                "RemovableBackupFinished must be suppressed when queued second backup fails precheck: {notices:?}"
+            );
+        },
+    );
+}
+
+/// AC-M9-707-1: claimless read-only snapshot queries (`StartSnapshotQuery`) do not keep an open
+/// directory handle on a removable USB destination while `RemovableBackupFinished` fires.
+#[test]
+fn ac_m9_707_1_claimless_query_does_not_hold_open_usb_fd_during_safe_notice() {
+    run_isolated_test(
+        "ac_m9_707_1_claimless_query_does_not_hold_open_usb_fd_during_safe_notice",
+        "KESTIC_M9_707_1_QUERY_FD_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707Q", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("QueryUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-query-fd", "QueryUsb", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "QueryUsb", &repo_dir);
+            let backup_id =
+                add_backup_for(&rig, "QueryBk", &src_dir, &dest_id, Schedule::ManualOnly);
+
+            let first = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("first backup");
+            let first_run =
+                wait_for_run_finished(&rig.daemon.client, &first, Duration::from_secs(20));
+            assert_eq!(first_run.status(), RunStatus::Ok);
+            let snap_id = rig
+                .daemon
+                .client
+                .list_backup_snapshots(backup_id.as_str())
+                .expect("list snapshots")
+                .current_snapshots
+                .first()
+                .expect("snapshot exists")
+                .id
+                .clone();
+
+            // Hold a read-only `ls` snapshot query while a second backup runs and finishes Ok.
+            fakes.notif.clear();
+            rig.wrapper.hold("ls");
+            let query_id = rig
+                .daemon
+                .client
+                .start_snapshot_query(&SnapshotQueryRequest::ls(dest_id.as_str(), &snap_id, "/"))
+                .expect("start ls query");
+            rig.wrapper.wait_for('S', "ls", 1, Duration::from_secs(15));
+
+            let second = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("second backup");
+            let second_run =
+                wait_for_run_finished(&rig.daemon.client, &second, Duration::from_secs(20));
+            assert_eq!(second_run.status(), RunStatus::Ok);
+
+            wait_for_notifications(
+                &fakes.notif,
+                "RemovableBackupFinished",
+                1,
+                Duration::from_secs(15),
+            );
+            assert!(
+                !has_open_fd_for(&repo_dir),
+                "claimless snapshot query must not keep an open daemon FD on repo_dir during RemovableBackupFinished"
+            );
+
+            rig.wrapper.release("ls");
+            let _ = rig.daemon.client.cancel_snapshot_query(&query_id);
+        },
+    );
+}
+
+/// AC-M9-707-2: when `UnlockDestination` fails with an error, it still releases its claim,
+/// publishes `StatusChanged` (`busy == false`), and starts any pending restore queued behind it.
+#[test]
+fn ac_m9_707_2_unlock_error_drains_pending_restore_and_publishes_not_busy() {
+    run_isolated_test(
+        "ac_m9_707_2_unlock_error_drains_pending_restore_and_publishes_not_busy",
+        "KESTIC_M9_707_2_UNLOCK_ERR_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S707U", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("UnlockUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-unlock-err", "UnlockUsb", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "UnlockUsb", &repo_dir);
+            let backup_id =
+                add_backup_for(&rig, "UnlockBk", &src_dir, &dest_id, Schedule::ManualOnly);
+            let bk_run = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("seed backup");
+            assert_eq!(
+                wait_for_run_finished(&rig.daemon.client, &bk_run, Duration::from_secs(20))
+                    .status(),
+                RunStatus::Ok
+            );
+            let snap_id = rig
+                .daemon
+                .client
+                .list_backup_snapshots(backup_id.as_str())
+                .expect("snapshots")
+                .current_snapshots
+                .first()
+                .expect("snapshot")
+                .id
+                .clone();
+
+            // Hold UnlockDestination at `restic list locks` so StartRestore queues behind it,
+            // then plant a lock entry and fail `restic cat` so `detect_stale_locks` returns via `?`.
+            rig.wrapper.hold("list");
+            rig.wrapper.hold("restore");
+            let signals = KesticSignalCollector::start(
+                &rig.daemon.bus_name,
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
+
+            let bus = rig.daemon.bus_name.clone();
+            let d_str = dest_id.as_str().to_string();
+            let unlock_thread = std::thread::spawn(move || {
+                let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect");
+                c.unlock_destination(&d_str)
+            });
+            rig.wrapper
+                .wait_for('S', "list", 1, Duration::from_secs(15));
+
+            // Queue a restore while UnlockDestination holds the exclusive claim.
+            let target_dir = root.join(&rig.sub).join("restored-after-unlock");
+            let restore_run_id = rig
+                .daemon
+                .client
+                .start_restore(&RestoreRequest {
+                    destination_id: dest_id.as_str().to_string(),
+                    snapshot_id: snap_id,
+                    selection: vec![],
+                    target: RestoreTarget::NewFolder {
+                        dir: target_dir.to_string_lossy().into_owned(),
+                    },
+                    overwrite: RestoreOverwrite::Never,
+                    preview_id: None,
+                })
+                .expect("queue restore behind UnlockDestination");
+
+            // Make `locks/` unreadable before releasing `list` so `restic list locks` fails and
+            // `detect_stale_locks` returns Err via `?` -> queued restore must start immediately.
+            let locks_dir = repo_dir.join("locks");
+            fs::set_permissions(&locks_dir, fs::Permissions::from_mode(0o000))
+                .expect("chmod 000 locks");
+            rig.wrapper.release("list");
+
+            let unlock_res = unlock_thread.join().expect("join unlock");
+            fs::set_permissions(&locks_dir, fs::Permissions::from_mode(0o700))
+                .expect("chmod 700 locks");
+            assert!(
+                unlock_res.is_err(),
+                "UnlockDestination must return error when restic list locks fails"
+            );
+            rig.wrapper
+                .wait_for('S', "restore", 1, Duration::from_secs(15));
+            rig.wrapper.release("restore");
+
+            let restore_run =
+                wait_for_run_finished(&rig.daemon.client, &restore_run_id, Duration::from_secs(20));
+            assert_eq!(
+                restore_run.status(),
+                RunStatus::Ok,
+                "queued restore must start and finish Ok after UnlockDestination errors"
+            );
+            let state = rig.daemon.client.get_state().expect("GetState");
+            assert!(
+                !dest_summary(&state, &dest_id).busy,
+                "destination must not stay busy after UnlockDestination error"
+            );
+            assert!(
+                !signals.snapshot().is_empty(),
+                "StatusChanged signal must be emitted"
+            );
+        },
+    );
 }

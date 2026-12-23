@@ -13,13 +13,14 @@ use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::destination::availability::{
-    apply_single_removable_probe, dispatch_uuid_mismatch_notices, probe_removable_for_run,
-    unlockable_stale_lock_count,
+    apply_single_removable_probe, dispatch_uuid_mismatch_notices, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
     service_error_kind,
 };
+use crate::service::removable::trigger_pending_removable_reprobe;
 use crate::service::restore::preview::{RestoreContext, RestoreParams, check_params, fingerprint};
 use crate::service::restore::snapshot_queries::QueryResult;
 use crate::service::run::progress::{publish_run_progress, should_publish_error};
@@ -356,47 +357,55 @@ pub(crate) fn start_restore_async(
         Err(err) => {
             remove_created_if_empty(&setup);
             shared.lock_unpoisoned().release_restore(run.id());
+            maybe_emit_removable_safe_notice(shared, &setup.ctx.destination.id);
             return Err(err);
         }
     };
 
-    let mut guard = shared.lock_unpoisoned();
-    // The daemon stopped meanwhile: nothing would start or clean up this restore any more.
-    if guard.stopping() {
-        remove_created_if_empty(&setup);
-        guard.release_restore(run.id());
-        return Err(KesticServiceErr::Internal(STOPPING.to_string()));
-    }
-    // A preview shows what one restore would do; a second restore with it could overwrite
-    // what the user changed after the first.
-    if setup.from_preview.is_some()
-        && let Some(id) = request.preview_id.as_deref()
-    {
-        guard.mark_preview_used(id);
-    }
     let dest_id = setup.ctx.destination.id.clone();
-    let run_id = run.id().as_str().to_string();
-    if guard.has_exclusive_run(&dest_id) {
-        drop(ready);
-        let _ = run.set_restore_stats(base_stats(&setup));
-        if let Err(err) = guard.upsert_run_cached(&run, &[]) {
+    let launch_outcome = {
+        let mut guard = shared.lock_unpoisoned();
+        // The daemon stopped meanwhile: nothing would start or clean up this restore any more.
+        if guard.stopping() {
             remove_created_if_empty(&setup);
             guard.release_restore(run.id());
-            return Err(KesticServiceErr::Internal(err.to_string()));
+            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
         }
-        let conn = guard.conn.clone();
-        guard.ephemeral.pending_restores.push(PendingRestore {
-            run: run.clone(),
-            setup,
-        });
-        guard.push_state();
-        if let Some(conn) = conn {
-            emit_run_updated(&conn, &run);
+        // A preview shows what one restore would do; a second restore with it could overwrite
+        // what the user changed after the first.
+        if setup.from_preview.is_some()
+            && let Some(id) = request.preview_id.as_deref()
+        {
+            guard.mark_preview_used(id);
         }
-        return Ok(run_id);
+        let run_id = run.id().as_str().to_string();
+        if guard.has_exclusive_run(&dest_id) {
+            drop(ready);
+            let _ = run.set_restore_stats(base_stats(&setup));
+            if let Err(err) = guard.upsert_run_cached(&run, &[]) {
+                remove_created_if_empty(&setup);
+                guard.release_restore(run.id());
+                Err(KesticServiceErr::Internal(err.to_string()))
+            } else {
+                let conn = guard.conn.clone();
+                guard.ephemeral.pending_restores.push(PendingRestore {
+                    run: run.clone(),
+                    setup,
+                });
+                guard.push_state();
+                if let Some(conn) = conn {
+                    emit_run_updated(&conn, &run);
+                }
+                Ok(run_id)
+            }
+        } else {
+            launch(shared, &mut guard, run, setup, deps, supervision, ready).map(|()| run_id)
+        }
+    };
+    if launch_outcome.is_err() {
+        maybe_emit_removable_safe_notice(shared, &dest_id);
     }
-    launch(shared, &mut guard, run, setup, deps, supervision, ready)?;
-    Ok(run_id)
+    launch_outcome
 }
 
 /// Registers `run` as active and starts its worker thread. A run that cannot be recorded ends
@@ -687,12 +696,17 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
         });
         run.set_summary_message(Some(text));
         let _ = run.finish_error(clock.as_ref(), None, Some(kind));
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(dest_id);
         guard.end_pending(&run, &setup);
         let window_active = guard.window_active;
         drop(guard);
         if !window_active {
             notify_restore_finished(&setup.ctx.destination.name, &run);
         }
+        maybe_emit_removable_safe_notice(shared, dest_id);
     }
 }
 
@@ -1149,6 +1163,12 @@ fn finalize(
         guard.claims.active_runs.remove(&run_id);
         remove_created_if_empty(&worker.setup);
         guard.release_restore(&run_id);
+        if run.status() != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&worker.setup.ctx.destination.id);
+        }
         if let Some(stale_count) = detected_stale_locks {
             guard
                 .caches
@@ -1167,6 +1187,8 @@ fn finalize(
     if !window_active {
         notify_restore_finished(&worker.setup.ctx.destination.name, run);
     }
+    maybe_emit_removable_safe_notice(&worker.shared, &worker.setup.ctx.destination.id);
+    trigger_pending_removable_reprobe(&worker.shared, &worker.setup.ctx.destination.id);
 }
 
 #[cfg(test)]

@@ -504,6 +504,16 @@ impl DaemonCore {
             has_error,
             dest_busy,
         } = input;
+        let dest_is_removable = self
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(Destination::is_removable_or_legacy_media);
+        let calm_unplugged = dest_is_removable
+            && !availability.destination_available
+            && !self
+                .probes
+                .dest_uuid_mismatch
+                .contains(&backup.destination_id);
         resolve_backup_pending_summary(&BackupPendingInput {
             backup,
             runtime_state: rs,
@@ -511,7 +521,7 @@ impl DaemonCore {
             source_available: availability.source_available,
             destination_available: availability.destination_available,
             has_active_run: active_run.is_some(),
-            last_run,
+            last_run: if calm_unplugged { None } else { last_run },
             has_error,
             dest_busy,
             is_queued: self.ephemeral.queued_backups.contains(&backup.id),

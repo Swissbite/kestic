@@ -23,6 +23,7 @@ use crate::service::error::{
     localized_source_check_reason,
 };
 use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_post_backup_recheck};
+use crate::service::removable::trigger_pending_removable_reprobe;
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
@@ -166,6 +167,10 @@ fn handle_backup_precheck_failure(
     is_scheduled: bool,
 ) -> KesticServiceErr {
     let now = guard.clock.now_utc();
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let source_ok = source_status.is_ok();
     let reason = if !source_ok {
         BlockedReason::SourceUnavailable
@@ -181,7 +186,10 @@ fn handle_backup_precheck_failure(
     if is_scheduled {
         if !source_ok {
             upsert_pending_run_entry(guard, backup, PendingReason::SourceUnavailable, source_body);
-        } else if !matches!(backup.schedule, Schedule::OnConnect { .. }) {
+        } else if !matches!(backup.schedule, Schedule::OnConnect { .. })
+            && (!dest.is_removable_or_legacy_media()
+                || guard.probes.dest_uuid_mismatch.contains(&dest.id))
+        {
             let mut rs = guard.load_backup_runtime_state(&backup.id);
             record_backup_backoff_failure(&mut rs, now, Some(BackoffKind::Network));
             let _ = guard.store_backup_runtime_state(&backup.id, &rs);
@@ -245,6 +253,10 @@ fn handle_backup_unmet_conditions(
     dest: &Destination,
     unmet_conditions: &[UnmetPrecondition],
 ) -> KesticServiceErr {
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let body = guard.localized_unmet_conditions(unmet_conditions);
     notify_manual_run_blocked(
         guard,
@@ -686,6 +698,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         );
     }
     maybe_emit_removable_safe_notice(&shared_worker, &ctx.dest.id);
+    trigger_pending_removable_reprobe(&shared_worker, &ctx.dest.id);
 }
 
 /// The exit code a run that failed with `err` records: none where the source or the destination

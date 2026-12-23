@@ -5,37 +5,39 @@
 
 use crate::dbus_api::{AvailabilitySnapshotDto, BackupAvailabilityDto, DestinationAvailabilityDto};
 use crate::dbus_server::emit_status_changed;
-use crate::i18n::i18n;
-use crate::notifications::{KesticEvent, send_configured_notification};
 use crate::removable_drives::{
     LocalDestinationProbe, list_removable_drives_optional, probe_local_destination,
 };
 use crate::service::backup::runner::start_backup_async;
 use crate::service::error::{KesticServiceErr, map_destination_err};
+#[cfg(test)]
+pub(in crate::service) use crate::service::removable::apply_shift_collision_check;
+pub(crate) use crate::service::removable::eject_destination;
+pub(in crate::service) use crate::service::removable::{
+    apply_removable_probe_results, apply_single_removable_probe, dispatch_uuid_mismatch_notices,
+    maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
+    probe_removable_for_run,
+};
+use crate::service::restore::runner::start_pending_restores;
 use crate::service::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, ResticDeps, STOPPING, probe_for_run,
     refresh_restic_probe_unlocked,
 };
-use kestic_core::backup::{BackupRunError, write_exclude_file_for_destination};
+use kestic_core::backup::BackupRunError;
 use kestic_core::clock::Clock;
-use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_availability_with_restic, preflight_check_destination,
     reachability,
 };
 use kestic_core::maintenance::{LockClassification, detect_stale_locks, execute_unlock};
-use kestic_core::model::{
-    Backup, Destination, DestinationId, DestinationKind, NotificationSettings, Schedule,
-};
+use kestic_core::model::{Backup, Destination, DestinationId, DestinationKind};
 use kestic_core::mount::{
     MountInspector, SourceCheckResult, check_source_status_with, current_home_dir,
 };
 use kestic_core::provider::resolve_and_check_in;
-use kestic_core::removable::on_connect_cooldown_elapsed;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::run::errors::{destination_transport, run_blocks_schedule};
-use kestic_core::run::history::{BackoffKind, PauseState};
-use kestic_core::schedule::scheduler::{self, is_pause_active};
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashSet;
@@ -305,6 +307,40 @@ impl DaemonCore {
             dest.id.clone(),
         ))
     }
+
+    /// Validates all `dest_ids` before mutating any claim set, then acquires exclusive claims for
+    /// every ID in one infallible step so no [`DestinationClaimGuard`] can drop while the
+    /// `DaemonCore` mutex is held.
+    pub(in crate::service) fn claim_exclusive_destinations_batch(
+        &mut self,
+        shared: &Arc<Mutex<DaemonCore>>,
+        dest_ids: &[DestinationId],
+    ) -> Result<Vec<DestinationClaimGuard>, KesticServiceErr> {
+        if self.stopping() {
+            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
+        }
+        for id in dest_ids {
+            if self.is_destination_busy(id) {
+                let name = self
+                    .config
+                    .destination(id)
+                    .map_or(id.as_str(), |d| d.name.as_str());
+                return Err(KesticServiceErr::AlreadyRunning(format!(
+                    "another run is already active on destination '{name}'"
+                )));
+            }
+            self.claims.refuse_while_kit_testing(id)?;
+        }
+        let mut guards = Vec::with_capacity(dest_ids.len());
+        for id in dest_ids {
+            self.claims.claiming_destinations.insert(id.clone());
+            self.claims
+                .exclusive_claiming_destinations
+                .insert(id.clone());
+            guards.push(DestinationClaimGuard::new(Arc::clone(shared), id.clone()));
+        }
+        Ok(guards)
+    }
 }
 
 impl Drop for DestinationClaimGuard {
@@ -335,6 +371,35 @@ struct AvailabilityRefreshPlan {
     prev_checked: std::collections::HashMap<DestinationId, u64>,
     sync_gen: u64,
     restic_gen: u64,
+}
+
+fn collect_eligible_local_probes(
+    guard: &mut DaemonCore,
+    local_probes: Vec<(Destination, LocalDestinationProbe)>,
+    prev_checked: &std::collections::HashMap<DestinationId, u64>,
+) -> Vec<(DestinationId, LocalDestinationProbe)> {
+    let mut eligible_local = Vec::new();
+    for (snap_dest, probe) in local_probes {
+        let expected_seq = prev_checked.get(&snap_dest.id).copied().unwrap_or(0);
+        let still_current = guard
+            .config
+            .destinations
+            .iter()
+            .any(|d| d.id == snap_dest.id && d == &snap_dest);
+        if !still_current {
+            continue;
+        }
+        if destination_in_use(guard, &snap_dest.id) {
+            if probe.is_removable {
+                guard.probes.removable_reprobe_pending.insert(snap_dest.id);
+            }
+            continue;
+        }
+        if guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq {
+            eligible_local.push((snap_dest.id, probe));
+        }
+    }
+    eligible_local
 }
 
 /// Refreshes the availability of all destinations and sources. The destinations only restic can
@@ -461,21 +526,8 @@ pub(crate) fn refresh_availability_unlocked(
                     guard.probes.record_dest_availability(id, dto);
                 }
             }
-            let eligible_local: Vec<_> = local_probes
-                .into_iter()
-                .filter(|(snap_dest, _)| {
-                    let expected_seq = prev_checked.get(&snap_dest.id).copied().unwrap_or(0);
-                    let still_current = guard
-                        .config
-                        .destinations
-                        .iter()
-                        .any(|d| d.id == snap_dest.id && d == snap_dest);
-                    still_current
-                        && !destination_in_use(&guard, &snap_dest.id)
-                        && guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq
-                })
-                .map(|(snap_dest, probe)| (snap_dest.id, probe))
-                .collect();
+            let eligible_local =
+                collect_eligible_local_probes(&mut guard, local_probes, &prev_checked);
             notices = apply_removable_probe_results(&mut guard, eligible_local, now, true).notices;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
@@ -500,377 +552,6 @@ pub(crate) fn refresh_availability_unlocked(
     };
     dispatch_uuid_mismatch_notices(notices, notif_settings);
     snapshot
-}
-
-/// Notification queued when a different drive is mounted at a removable destination's path.
-pub(in crate::service) struct UuidMismatchNotice {
-    pub(in crate::service) dest_name: String,
-    pub(in crate::service) found_label: String,
-}
-
-/// Sends UUID-mismatch notifications outside the `DaemonCore` lock.
-pub(in crate::service) fn dispatch_uuid_mismatch_notices(
-    notices: Vec<UuidMismatchNotice>,
-    notif_settings: NotificationSettings,
-) {
-    if notices.is_empty() {
-        return;
-    }
-    thread::spawn(move || {
-        for notice in notices {
-            let summary = i18n("%1: Different drive connected").subs(&[&notice.dest_name]);
-            let body = if notice.found_label.is_empty() {
-                i18n(
-                    "The connected drive does not match the saved destination. Backups are paused until the original drive is plugged in.",
-                )
-                .to_string()
-            } else {
-                i18n(
-                    "Drive ‘%1’ does not match the saved destination. Backups are paused until the original drive is plugged in.",
-                )
-                .subs(&[&notice.found_label])
-            };
-            let _ = send_configured_notification(
-                &notif_settings,
-                KesticEvent::BackupFailed,
-                &summary,
-                &body,
-                &[],
-            );
-        }
-    });
-}
-
-const SHIFT_CONFLICT_DETAIL: &str =
-    "removable destination mountpoint conflicts with another destination";
-
-/// Result of applying local/removable destination probe results under the `DaemonCore` lock.
-pub(in crate::service) struct AppliedRemovableProbes {
-    pub notices: Vec<UuidMismatchNotice>,
-    pub collisions: Vec<(DestinationId, String)>,
-}
-
-impl AppliedRemovableProbes {
-    pub(in crate::service) fn collision_for(&self, dest_id: &DestinationId) -> Option<String> {
-        self.collisions
-            .iter()
-            .find(|(id, _)| id == dest_id)
-            .map(|(_, detail)| detail.clone())
-    }
-}
-
-/// Applies a single probe result under the `DaemonCore` lock and returns any UUID-mismatch notices
-/// plus the unreachable detail (covering both pre-lock unreachability and under-lock shift
-/// collisions).
-pub(in crate::service) fn apply_single_removable_probe(
-    guard: &mut DaemonCore,
-    dest_id: &DestinationId,
-    probe: LocalDestinationProbe,
-    now: time::OffsetDateTime,
-    allow_arming: bool,
-) -> (Vec<UuidMismatchNotice>, Option<String>) {
-    let mut unreachable = (!probe.availability.reachable).then(|| {
-        probe
-            .availability
-            .detail
-            .clone()
-            .unwrap_or_else(|| "removable destination unavailable".to_string())
-    });
-    let applied =
-        apply_removable_probe_results(guard, vec![(dest_id.clone(), probe)], now, allow_arming);
-    if unreachable.is_none() {
-        unreachable = applied.collision_for(dest_id);
-    }
-    (applied.notices, unreachable)
-}
-
-/// Applies local/removable destination probe results under the `DaemonCore` lock, handling
-/// mountpoint shifts, UUID mismatch tracking, `last_connected_at`, and edge-triggered `OnConnect`
-/// arming (`disconnected -> connected` only when `allow_arming` is true).
-pub(in crate::service) fn apply_removable_probe_results(
-    guard: &mut DaemonCore,
-    probes: Vec<(DestinationId, LocalDestinationProbe)>,
-    now: time::OffsetDateTime,
-    allow_arming: bool,
-) -> AppliedRemovableProbes {
-    let mut notices = Vec::new();
-    let mut collisions = Vec::new();
-    let global_pause = guard.global_pause_cached();
-
-    for (dest_id, mut probe) in probes {
-        let Some(dest_idx) = guard
-            .config
-            .destinations
-            .iter()
-            .position(|d| d.id == dest_id)
-        else {
-            continue;
-        };
-        let had_shift = probe.shifted_path.is_some();
-        if resolve_shift_collision_in_config(&guard.config, &dest_id, &mut probe).is_none()
-            && had_shift
-        {
-            let detail = probe
-                .availability
-                .detail
-                .clone()
-                .unwrap_or_else(|| SHIFT_CONFLICT_DETAIL.to_string());
-            collisions.push((dest_id.clone(), detail));
-        }
-        let was_connected = guard.probes.removable_connected.get(&dest_id).copied();
-        let was_mismatch = guard.probes.dest_uuid_mismatch.contains(&dest_id);
-
-        guard
-            .probes
-            .record_dest_availability(dest_id.clone(), probe.availability.clone());
-        guard
-            .probes
-            .removable_connected
-            .insert(dest_id.clone(), probe.connected);
-
-        if let Some((_, found_label)) = &probe.uuid_mismatch {
-            guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
-            if !was_mismatch {
-                notices.push(UuidMismatchNotice {
-                    dest_name: guard.config.destinations[dest_idx].name.clone(),
-                    found_label: found_label.clone(),
-                });
-            }
-        } else {
-            guard.probes.dest_uuid_mismatch.remove(&dest_id);
-        }
-
-        if probe.is_removable && (probe.shifted_path.is_some() || probe.refreshed_label.is_some()) {
-            apply_shifted_or_relabeled_dest(
-                guard,
-                &dest_id,
-                dest_idx,
-                probe.shifted_path,
-                probe.refreshed_label,
-            );
-        }
-
-        if !probe.is_removable {
-            continue;
-        }
-
-        if probe.connected {
-            let transitioned_connected = was_connected == Some(false) || was_connected.is_none();
-            if transitioned_connected {
-                let mut ds = guard.load_destination_maintenance_state(&dest_id);
-                ds.last_connected_at = Some(now);
-                ds.last_unplugged_reminded_at = None;
-                let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
-            }
-            if was_connected == Some(false) && allow_arming {
-                arm_on_connect_backups(guard, &dest_id, global_pause.as_ref(), now);
-            }
-        } else if matches!(was_connected, Some(true) | None) {
-            if was_connected == Some(true) {
-                let mut ds = guard.load_destination_maintenance_state(&dest_id);
-                ds.last_connected_at = Some(now);
-                let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
-            }
-            disarm_on_disconnect(guard, &dest_id);
-        }
-    }
-
-    AppliedRemovableProbes {
-        notices,
-        collisions,
-    }
-}
-
-/// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
-/// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
-/// Checks whether `probe.shifted_path` collides with another configured destination in `config`.
-/// On collision, marks `probe` unreachable/disconnected and clears `shifted_path` so callers never
-/// touch the stale path or arm `OnConnect` backups; otherwise returns the non-colliding kind.
-fn resolve_shift_collision_in_config(
-    config: &kestic_core::config::AppConfig,
-    dest_id: &DestinationId,
-    probe: &mut LocalDestinationProbe,
-) -> Option<DestinationKind> {
-    let new_path = probe.shifted_path.as_ref()?;
-    let candidate = DestinationKind::Local {
-        path: new_path.clone(),
-    };
-    let dup = config
-        .find_duplicate_destination_with(&candidate, Some(dest_id), canonicalize_local_path)
-        .is_some();
-    if dup {
-        probe.availability.reachable = false;
-        probe.availability.detail = Some(SHIFT_CONFLICT_DETAIL.into());
-        probe.connected = false;
-        probe.shifted_path = None;
-        None
-    } else {
-        Some(candidate)
-    }
-}
-
-/// Applies a detected mountpoint shift to `dest.kind`, or marks `probe` unreachable/disconnected
-/// if the shifted path collides with another configured destination.
-fn apply_shift_collision_check(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest: &mut Destination,
-    mut probe: LocalDestinationProbe,
-) -> LocalDestinationProbe {
-    let candidate = {
-        let guard = shared.lock_unpoisoned();
-        resolve_shift_collision_in_config(&guard.config, &dest.id, &mut probe)
-    };
-    if let Some(candidate) = candidate {
-        dest.kind = candidate;
-    }
-    probe
-}
-
-pub(in crate::service) fn probe_removable_for_run(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest: &mut Destination,
-    now_unix: i64,
-) -> Option<LocalDestinationProbe> {
-    dest.fs_uuid.as_ref()?;
-    let (monitor_bus, mount_inspector) = {
-        let guard = shared.lock_unpoisoned();
-        (
-            guard.monitor_bus.clone(),
-            Arc::clone(&guard.mount_inspector),
-        )
-    };
-    let mounted = list_removable_drives_optional(&monitor_bus);
-    let probe =
-        probe_local_destination(dest, mounted.as_deref(), mount_inspector.as_ref(), now_unix);
-    Some(apply_shift_collision_check(shared, dest, probe))
-}
-
-fn apply_shifted_or_relabeled_dest(
-    guard: &mut DaemonCore,
-    dest_id: &DestinationId,
-    dest_idx: usize,
-    shifted_path: Option<std::path::PathBuf>,
-    refreshed_label: Option<String>,
-) {
-    let mut next = guard.config.clone();
-    let mut changed = false;
-    let mut shifted_dest = false;
-    if let Some(new_path) = shifted_path {
-        let candidate_kind = DestinationKind::Local { path: new_path };
-        if next
-            .find_duplicate_destination_with(
-                &candidate_kind,
-                Some(dest_id),
-                canonicalize_local_path,
-            )
-            .is_none()
-        {
-            next.destinations[dest_idx].kind = candidate_kind;
-            changed = true;
-            shifted_dest = true;
-        }
-    }
-    if let Some(label) = refreshed_label
-        && next.destinations[dest_idx].drive_label.as_deref() != Some(label.as_str())
-    {
-        next.destinations[dest_idx].drive_label = Some(label);
-        changed = true;
-    }
-    if changed && guard.persist_config(next).is_ok() && shifted_dest {
-        let dest_ref = guard.config.destination(dest_id).cloned();
-        let backups_on_dest: Vec<Backup> = guard
-            .config
-            .backups
-            .iter()
-            .filter(|b| b.destination_id == *dest_id)
-            .cloned()
-            .collect();
-        for backup in &backups_on_dest {
-            let _ = write_exclude_file_for_destination(&guard.state_dir, backup, dest_ref.as_ref());
-        }
-    }
-}
-
-fn arm_on_connect_backups(
-    guard: &mut DaemonCore,
-    dest_id: &DestinationId,
-    global_pause: Option<&PauseState>,
-    now: time::OffsetDateTime,
-) {
-    if guard
-        .config
-        .destination(dest_id)
-        .is_some_and(|d| d.read_only)
-    {
-        return;
-    }
-    if is_pause_active(global_pause, now) {
-        return;
-    }
-    let backup_ids: Vec<_> = guard
-        .config
-        .backups
-        .iter()
-        .filter(|b| {
-            b.destination_id == *dest_id && matches!(b.schedule, Schedule::OnConnect { .. })
-        })
-        .cloned()
-        .collect();
-    for backup in backup_ids {
-        let rs = guard.load_backup_runtime_state(&backup.id);
-        if is_pause_active(rs.pause.as_ref(), now) {
-            continue;
-        }
-        let has_permanent_error = guard
-            .caches
-            .last_finished_backup_run(&backup.id)
-            .is_some_and(|r| run_blocks_schedule(r, destination_transport(&guard.config, dest_id)));
-        if has_permanent_error {
-            continue;
-        }
-        let already_active = guard
-            .claims
-            .active_runs
-            .values()
-            .any(|e| e.backup_id.as_ref() == Some(&backup.id))
-            || guard.ephemeral.queued_backups.contains(&backup.id);
-        if already_active {
-            continue;
-        }
-        let last_success_at = guard.last_successful_backup_at_cached(&backup.id);
-        if on_connect_cooldown_elapsed(&backup.schedule, last_success_at, now) {
-            let mut rs = guard.load_backup_runtime_state(&backup.id);
-            if rs.backoff_attempt > 0 || rs.backoff_until.is_some() || rs.last_failure_at.is_some()
-            {
-                scheduler::clear_backup_backoff(&mut rs);
-                let _ = guard.store_backup_runtime_state(&backup.id, &rs);
-            }
-            guard.ephemeral.armed_on_connect.insert(backup.id.clone());
-        }
-    }
-    guard.clear_network_backoff_for_reachable_destinations();
-}
-
-fn disarm_on_disconnect(guard: &mut DaemonCore, dest_id: &DestinationId) {
-    let backups: Vec<_> = guard
-        .config
-        .backups
-        .iter()
-        .filter(|b| b.destination_id == *dest_id)
-        .map(|b| {
-            (
-                b.id.clone(),
-                matches!(b.schedule, Schedule::OnConnect { .. }),
-            )
-        })
-        .collect();
-    for (bid, is_on_connect) in backups {
-        guard.ephemeral.armed_on_connect.remove(&bid);
-        if is_on_connect {
-            let _ = guard.delete_pending_runs_cached(&bid);
-            guard.ephemeral.remove_queued_backup(&bid);
-        }
-    }
 }
 
 /// Maximum number of background restic availability probes running concurrently.
@@ -1182,7 +863,7 @@ pub(crate) fn unlock_destination_async(
     let d_id = DestinationId::parse(destination_id)
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
 
-    let (dest, deps, mut claim_guard) = {
+    let (mut dest, deps, mut claim_guard) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -1218,9 +899,22 @@ pub(crate) fn unlock_destination_async(
         )
     };
 
+    let result = run_unlock_destination_body(shared, &mut dest, &deps);
+    let clear_stale_locks = matches!(result, Ok(_) | Err(KesticServiceErr::LockInUse(_)));
+    release_unlock_claim(shared, &d_id, &mut claim_guard, clear_stale_locks);
+    result
+}
+
+fn run_unlock_destination_body(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    deps: &ResticDeps,
+) -> Result<u32, KesticServiceErr> {
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
+    let _dir_guard =
+        probe_and_apply_removable_if_tracked(shared, dest, deps.clock.now_unix_secs())?;
     let resolved_bin = probe_for_run(
         &deps.provider,
         deps.secret_store.as_ref(),
@@ -1230,7 +924,7 @@ pub(crate) fn unlock_destination_async(
     run_lease.bind(&resolved_bin.binary);
     let runtime = deps.runtime(&resolved_bin);
 
-    let classification = detect_stale_locks(&dest, &runtime, &[]).map_err(|err| match err {
+    let classification = detect_stale_locks(dest, &runtime, &[]).map_err(|err| match err {
         BackupRunError::Destination(d) => map_destination_err(d),
         other => KesticServiceErr::Internal(other.to_string()),
     })?;
@@ -1238,19 +932,17 @@ pub(crate) fn unlock_destination_async(
     if !classification.active_local_locks.is_empty()
         || !classification.foreign_host_locks.is_empty()
     {
-        release_unlock_claim(shared, &d_id, &mut claim_guard);
         return Err(KesticServiceErr::LockInUse(
             "repository lock belongs to an active or remote process".to_string(),
         ));
     }
 
     if !classification.has_stale_local_lock {
-        release_unlock_claim(shared, &d_id, &mut claim_guard);
         return Ok(0);
     }
 
     let stale_count = u32::try_from(classification.stale_lock_ids.len()).unwrap_or(u32::MAX);
-    let res = execute_unlock(&dest, &runtime, &[]).map_err(|err| match err {
+    let res = execute_unlock(dest, &runtime, &[]).map_err(|err| match err {
         BackupRunError::Destination(d) => map_destination_err(d),
         other => KesticServiceErr::Internal(other.to_string()),
     })?;
@@ -1259,8 +951,6 @@ pub(crate) fn unlock_destination_async(
             res.presentation.detail_or_summary(),
         ));
     }
-
-    release_unlock_claim(shared, &d_id, &mut claim_guard);
     Ok(stale_count)
 }
 
@@ -1268,13 +958,21 @@ fn release_unlock_claim(
     shared: &Arc<Mutex<DaemonCore>>,
     d_id: &DestinationId,
     claim_guard: &mut DestinationClaimGuard,
+    clear_stale_locks: bool,
 ) {
     {
         let mut guard = shared.lock_unpoisoned();
-        guard.caches.dest_stale_locks.insert(d_id.clone(), 0);
+        if clear_stale_locks {
+            guard.caches.dest_stale_locks.insert(d_id.clone(), 0);
+        }
         guard.release_claim(d_id, claim_guard);
+        if !guard.stopping() {
+            guard.push_state();
+        }
     }
+    start_pending_restores(shared, d_id);
     drain_queued_backups_async(shared);
+    maybe_emit_removable_safe_notice(shared, d_id);
 }
 
 pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) -> usize {
@@ -1285,209 +983,6 @@ pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) 
         cls.stale_lock_ids.len()
     } else {
         0
-    }
-}
-
-/// Safely unmounts and powers off / ejects a removable destination via UDisks2.
-pub(crate) fn eject_destination(
-    shared: &Arc<Mutex<DaemonCore>>,
-    destination_id: &str,
-) -> Result<crate::dbus_api::EjectDestinationResultDto, KesticServiceErr> {
-    use crate::dbus_api::EjectDestinationResultDto;
-    use crate::removable_drives::{EjectError, eject_removable_destination};
-    use crate::service::error::parse_destination_id;
-    use crate::service::restore::runner::start_pending_restores;
-    use kestic_core::model::BackupId;
-
-    let d_id = parse_destination_id(destination_id)?;
-    let (dest, monitor_bus, mut claim_guard) = {
-        let mut guard = shared.lock_unpoisoned();
-        let dest = guard
-            .config
-            .destination(&d_id)
-            .cloned()
-            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
-        if !dest.is_removable_or_legacy_media() {
-            return Err(KesticServiceErr::InvalidInput(format!(
-                "destination '{}' is not removable",
-                dest.name
-            )));
-        }
-        let has_queued = guard.ephemeral.queued_backups.iter().any(|bid| {
-            guard
-                .config
-                .backup(bid)
-                .is_some_and(|b| b.destination_id == d_id)
-        });
-        if guard.claims.has_any_activity(&d_id) || has_queued {
-            return Err(KesticServiceErr::AlreadyRunning(format!(
-                "destination '{}' is currently busy",
-                dest.name
-            )));
-        }
-        let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
-        (dest, guard.monitor_bus.clone(), claim_guard)
-    };
-
-    let attempt = eject_removable_destination(&dest, &monitor_bus);
-    let outcome = attempt.result.map_err(|err| match err {
-        EjectError::Busy(m) => KesticServiceErr::DriveBusy(m),
-        EjectError::Unreachable(m) => KesticServiceErr::DestinationUnreachable(m),
-        EjectError::Failed(m) => KesticServiceErr::Internal(m),
-    });
-
-    // Release EjectDestination's own claim and clear removable state atomically in one lock
-    // acquisition whenever the filesystem was unmounted (even if a later Lock/PowerOff failed).
-    let status_update = {
-        let mut guard = shared.lock_unpoisoned();
-        guard.release_claim(&d_id, &mut claim_guard);
-        if attempt.unmounted {
-            let now = guard.clock.now_utc();
-            guard.probes.removable_connected.insert(d_id.clone(), false);
-            guard.probes.dest_uuid_mismatch.remove(&d_id);
-            guard.probes.record_dest_availability(
-                d_id.clone(),
-                DestinationAvailabilityDto {
-                    destination_id: d_id.as_str().to_string(),
-                    reachable: false,
-                    detail: Some("removable drive not connected".to_string()),
-                    checked_at_unix: now.unix_timestamp(),
-                },
-            );
-            let mut ds = guard.load_destination_maintenance_state(&d_id);
-            ds.last_connected_at = Some(now);
-            let _ = guard.store_destination_maintenance_state(&d_id, &ds);
-            let backup_ids: Vec<BackupId> = guard
-                .config
-                .backups
-                .iter()
-                .filter(|b| b.destination_id == d_id)
-                .map(|b| b.id.clone())
-                .collect();
-            for bid in backup_ids {
-                guard.ephemeral.armed_on_connect.remove(&bid);
-            }
-            guard.ephemeral.pending_removable_safe_notice.remove(&d_id);
-            Some((guard.push_tray_state(), guard.conn.clone()))
-        } else {
-            None
-        }
-    };
-
-    if let Some((state_dto, conn_opt)) = status_update {
-        if let Some(conn) = conn_opt {
-            emit_status_changed(&conn, &state_dto);
-        }
-        let shared_refresh = Arc::clone(shared);
-        thread::spawn(move || {
-            refresh_availability_unlocked(&shared_refresh, true);
-        });
-    }
-
-    if outcome.is_err() {
-        start_pending_restores(shared, &d_id);
-        drain_queued_backups_async(shared);
-    }
-
-    outcome.map(|o| EjectDestinationResultDto { outcome: o })
-}
-
-/// Emits `RemovableBackupFinished` when a removable destination has a pending completion notice
-/// and no active/queued/armed backup, follow-up metadata work, or due maintenance remains.
-pub(in crate::service) fn maybe_emit_removable_safe_notice(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest_id: &DestinationId,
-) {
-    use crate::notifications::{KesticEvent, NotificationAction, send_configured_notification};
-    use crate::removable_drives::is_destination_mounted_in_udisks2;
-    use crate::service::schedule::is_destination_maintenance_due;
-
-    let candidate = {
-        let mut guard = shared.lock_unpoisoned();
-        if !guard
-            .ephemeral
-            .pending_removable_safe_notice
-            .contains(dest_id)
-        {
-            return;
-        }
-        if guard.stopping() || guard.sleep_in_progress {
-            guard
-                .ephemeral
-                .pending_removable_safe_notice
-                .remove(dest_id);
-            return;
-        }
-        if guard.claims.has_any_activity(dest_id) {
-            return;
-        }
-        let has_queued_or_armed = guard.config.backups.iter().any(|b| {
-            &b.destination_id == dest_id
-                && (guard.ephemeral.queued_backups.contains(&b.id)
-                    || guard.ephemeral.armed_on_connect.contains(&b.id))
-        });
-        if has_queued_or_armed {
-            return;
-        }
-        let Some(dest) = guard.config.destination(dest_id).cloned() else {
-            guard
-                .ephemeral
-                .pending_removable_safe_notice
-                .remove(dest_id);
-            return;
-        };
-        if !dest.is_removable_or_legacy_media() {
-            guard
-                .ephemeral
-                .pending_removable_safe_notice
-                .remove(dest_id);
-            return;
-        }
-        let now = guard.clock.now_utc();
-        let global_pause = guard.global_pause_cached();
-        let has_pending_meta =
-            guard.has_pending_meta_for_destination(dest_id, global_pause.as_ref(), now);
-        if has_pending_meta {
-            return;
-        }
-        if !guard.scheduled_probe_blocked(now)
-            && is_destination_maintenance_due(&mut guard, &dest, now)
-        {
-            return;
-        }
-        guard
-            .ephemeral
-            .pending_removable_safe_notice
-            .remove(dest_id);
-        Some((
-            dest,
-            guard.monitor_bus.clone(),
-            guard.config.notifications.clone(),
-        ))
-    };
-
-    if let Some((dest, monitor_bus, notif_settings)) = candidate {
-        let drive_name = dest
-            .drive_label
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&dest.name);
-        let summary = i18n("Backup on “%1” finished").subs(&[drive_name]);
-        let body: String = i18n("You can safely remove the drive now.").into();
-        let actions = if is_destination_mounted_in_udisks2(&dest, &monitor_bus) {
-            vec![NotificationAction::EjectDestination(
-                dest.id.as_str().to_string(),
-            )]
-        } else {
-            Vec::new()
-        };
-        let _ = send_configured_notification(
-            &notif_settings,
-            KesticEvent::RemovableBackupFinished,
-            &summary,
-            &body,
-            &actions,
-        );
     }
 }
 

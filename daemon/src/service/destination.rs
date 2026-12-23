@@ -840,7 +840,7 @@ pub(crate) fn update_destination_password_unlocked(
         ));
     }
     // Held until the new password is stored, so no key flow starts while it changes.
-    let (dest, deps, _mark) = {
+    let (mut dest, deps, _mark) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -856,6 +856,11 @@ pub(crate) fn update_destination_password_unlocked(
         let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
         (dest, guard.restic_deps(), (claim, mark))
     };
+    let dir_guard = super::removable::probe_and_apply_removable_if_tracked(
+        shared,
+        &mut dest,
+        deps.clock.now_unix_secs(),
+    )?;
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
@@ -867,6 +872,7 @@ pub(crate) fn update_destination_password_unlocked(
     let candidate = SecretValue::from_str_secret(new_password);
     let updated_pw = verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
         .map_err(map_destination_err)?;
+    drop(dir_guard);
     let persist_result = {
         let mut guard = shared.lock_unpoisoned();
         let mut next = guard.config.clone();

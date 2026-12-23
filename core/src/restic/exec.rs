@@ -23,9 +23,8 @@ use crate::restic::{
 use crate::run::log;
 use crate::secrets::{SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
-use std::io::{BufRead, BufReader, ErrorKind, PipeReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::ops::ControlFlow;
-use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -340,19 +339,9 @@ pub(crate) fn spawn_gated_restic(
     cmd: &mut Command,
     binary: &Path,
 ) -> std::io::Result<(ReadLease<'static>, ChildGuard)> {
-    spawn_gated_restic_with_keepalive(cmd, binary, Vec::new())
-}
-
-/// Like [`spawn_gated_restic`], keeping `keepalive_fds` open across `execve` in the child while
-/// leaving `FD_CLOEXEC` set in the parent.
-fn spawn_gated_restic_with_keepalive(
-    cmd: &mut Command,
-    binary: &Path,
-    keepalive_fds: Vec<OwnedFd>,
-) -> std::io::Result<(ReadLease<'static>, ChildGuard)> {
     // Held until restic has ended so the app-managed binary is not replaced meanwhile.
     let lease = ResticBinaryGate::global().read_for(binary);
-    let guard = ChildGuard::spawn_with_keepalive_fds(cmd, keepalive_fds)?;
+    let guard = ChildGuard::spawn(cmd)?;
     Ok((lease, guard))
 }
 
@@ -627,8 +616,8 @@ enum StdoutSink<'a> {
 
 struct ChildPipes {
     stdin: Option<std::process::ChildStdin>,
-    stdout: Option<PipeReader>,
-    stderr: Option<PipeReader>,
+    stdout: Option<std::process::ChildStdout>,
+    stderr: Option<std::process::ChildStderr>,
 }
 
 fn record_stderr_line<F>(
@@ -760,12 +749,7 @@ where
     } = *access;
     let started_at = clock.now_utc();
     let secrets = resolve_restic_secrets(destination, secret_store)?;
-    let PreparedResticProcess {
-        mut cmd,
-        executable,
-        args,
-        env_keys,
-    } = build_restic_command(
+    let mut prepared = build_restic_command(
         spec,
         &secrets.backend,
         secrets.repo_password_for_redaction.as_ref(),
@@ -778,26 +762,10 @@ where
     }
     secrets_to_redact.extend(secrets.backend.redaction_values());
 
-    // Keep child-owned read ends of stdout/stderr open across execve so writes to fd 1/2 never
-    // return EPIPE (and trigger Go's dieFromSignal(SIGPIPE)) if the parent is SIGKILLed before
-    // restic finishes releasing its repository lock.
-    let (stdout_reader, stdout_writer) = std::io::pipe()?;
-    let (stderr_reader, stderr_writer) = std::io::pipe()?;
-    cmd.stdout(Stdio::from(stdout_writer))
-        .stderr(Stdio::from(stderr_writer));
-    let keepalive_fds = vec![
-        OwnedFd::from(stdout_reader.try_clone()?),
-        OwnedFd::from(stderr_reader.try_clone()?),
-    ];
-
-    let (_lease, mut child) =
-        spawn_gated_restic_with_keepalive(&mut cmd, &spec.restic_binary, keepalive_fds)?;
-    // Close the parent's copies of the pipe write ends and cloned keepalive read ends before
-    // draining so EOF arrives as soon as restic exits.
-    drop(cmd);
+    let (_lease, mut child) = spawn_gated_restic(&mut prepared.cmd, &spec.restic_binary)?;
     // Dropped before `child` so the pid is cleared before wait() can allow pid reuse.
     let registration = PidRegistration(cancel);
-    let stdin = {
+    let (stdin, stdout, stderr) = {
         let mut started = child.lock();
         if let Some(handle) = cancel {
             handle.set_pid(Some(started.id()));
@@ -805,14 +773,18 @@ where
                 handle.cancel();
             }
         }
-        started.stdin.take()
+        (
+            started.stdin.take(),
+            started.stdout.take(),
+            started.stderr.take(),
+        )
     };
 
     let log = drain_child_streams(
         ChildPipes {
             stdin,
-            stdout: Some(stdout_reader),
-            stderr: Some(stderr_reader),
+            stdout,
+            stderr,
         },
         spec.stdin.as_deref(),
         clock,
@@ -851,9 +823,9 @@ where
         presentation,
         stats: log.stats,
         command_record: CommandRecord {
-            executable,
-            args,
-            env_keys,
+            executable: prepared.executable,
+            args: prepared.args,
+            env_keys: prepared.env_keys,
             started_at,
             duration_ms,
             exit_code,

@@ -9,7 +9,8 @@ use crate::dbus_api::{
     DiffResultDto, FindResultDto, LsResultDto, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,
 };
-use crate::service::error::{KesticServiceErr, backup_run_error_kind, invalid};
+use crate::service::error::{KesticServiceErr, backup_run_error_kind, invalid, service_error_kind};
+use crate::service::removable::probe_removable_if_tracked;
 use crate::service::restore::preview::{
     HeldPreview, RestoreContext, RestoreParams, execute_restore_preview, parse_preview_request,
 };
@@ -246,7 +247,7 @@ pub(crate) fn start_snapshot_query_async(
         .map(|r| r.as_str().to_string())
         .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
     let cancel = CancelHandle::new();
-    let (dest, deps, limit_bytes, configured, restore_ctx) = {
+    let (mut dest, deps, limit_bytes, configured, mut restore_ctx) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -300,6 +301,22 @@ pub(crate) fn start_snapshot_query_async(
     let id = query_id.clone();
     thread::spawn(move || {
         let _run_lease = run_lease;
+        let old_kind = dest.kind.clone();
+        if let Err(err) =
+            probe_removable_if_tracked(&shared_worker, &mut dest, deps.clock.now_unix_secs())
+        {
+            let outcome = QueryOutcome::Error(service_error_kind(&err), err.to_string());
+            let now = deps.clock.now_utc();
+            shared_worker
+                .lock_unpoisoned()
+                .ephemeral
+                .snapshot_queries
+                .finish(&id, outcome, now);
+            return;
+        }
+        let new_kind = dest.kind.clone();
+        restore_ctx.replace_repository_path(&old_kind, &new_kind);
+        restore_ctx.destination = dest.clone();
         let runtime = deps.runtime(&resolved);
         let access = SnapshotListAccess::from_runtime(&runtime, &dest, &[]);
         let res = match &query.work {

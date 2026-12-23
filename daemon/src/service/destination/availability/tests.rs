@@ -130,7 +130,7 @@ fn ac_m9_706_3_probe_removable_for_run_refuses_duplicate_shift_collision() {
 /// marks unreachable/disconnected, keeps `dest.kind` unchanged, and does not arm `OnConnect`.
 #[test]
 fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
-    use kestic_core::model::Source;
+    use kestic_core::model::{Schedule, Source};
     use kestic_core::mount::SourceCheckResult;
 
     let (dir, shared, usb, shifted_path) = colliding_fixture();
@@ -198,5 +198,91 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
     assert!(
         !guard.ephemeral.armed_on_connect.contains(&backup.id),
         "colliding shift must not arm OnConnect backup"
+    );
+}
+
+/// AC-M9-707-2 (#771-1.2a): checking whether maintenance is due on a removable destination must
+/// not mutate SQLite maintenance backoff state, and when `enable_scheduler == false`,
+/// `maybe_emit_removable_safe_notice` must not defer waiting for scheduled backups/maintenance.
+#[test]
+fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disabled() {
+    use crate::service::schedule::is_destination_maintenance_due;
+    use kestic_core::clock::FakeClock;
+    use kestic_core::model::{
+        MaintenanceEntrySchedule, MaintenanceSchedule, Schedule, Source, TimeOfDay,
+    };
+    use time::macros::datetime;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let repo_dir = dir.path().join("media/USB/repo");
+    let src_dir = dir.path().join("src");
+    std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+
+    let failed_at = datetime!(2026-12-01 02:00:00 UTC);
+    let now = datetime!(2026-12-20 12:00:00 UTC);
+    let cfg = DaemonRunConfig {
+        config_path: Some(dir.path().join("config.toml")),
+        state_dir: Some(dir.path().join("state")),
+        clock: Arc::new(FakeClock::new(now)),
+        enable_scheduler: false,
+        ..Default::default()
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("usb");
+    usb.is_removable = true;
+    usb.fs_uuid = Some("uuid-ro-check".to_owned());
+    usb.maintenance = MaintenanceSchedule {
+        prune: MaintenanceEntrySchedule::Weekly {
+            weekday: kestic_core::model::Weekday::Sunday,
+            time: TimeOfDay::new(3, 0).expect("time"),
+        },
+        check: MaintenanceEntrySchedule::ManualOnly,
+    };
+    let mut backup = Backup::new("Docs", Source::folder(&src_dir), usb.id.clone()).expect("bk");
+    backup.schedule = Schedule::Daily {
+        time: TimeOfDay::NOON,
+    };
+    core.config.destinations.push(usb.clone());
+    core.config.backups.push(backup);
+
+    // Seed maintenance failure backoff from an earlier slot so a mutating tick would clear it.
+    let mut ds = core.load_destination_maintenance_state(&usb.id);
+    ds.baseline_at = Some(failed_at - time::Duration::days(1));
+    ds.last_maintenance_failure_at = Some(failed_at);
+    ds.maintenance_backoff_attempt = 2;
+    ds.maintenance_backoff_until = Some(now + time::Duration::hours(1));
+    core.store_destination_maintenance_state(&usb.id, &ds)
+        .expect("store maint state");
+
+    let due = is_destination_maintenance_due(&core, &usb, now);
+    assert!(
+        due,
+        "newer weekly slot arrived after failure, so prune is due"
+    );
+    let persisted = core.load_destination_maintenance_state(&usb.id);
+    assert_eq!(
+        persisted.maintenance_backoff_attempt, 2,
+        "read-only maintenance due check must not clear persisted SQLite backoff attempt"
+    );
+    assert!(
+        persisted.maintenance_backoff_until.is_some(),
+        "read-only maintenance due check must not clear persisted SQLite backoff_until"
+    );
+
+    // With enable_scheduler == false, maybe_emit_removable_safe_notice must not defer for due
+    // maintenance or due backups (so it consumes pending_removable_safe_notice immediately).
+    core.ephemeral
+        .pending_removable_safe_notice
+        .insert(usb.id.clone());
+    let shared = Arc::new(Mutex::new(core));
+    maybe_emit_removable_safe_notice(&shared, &usb.id);
+    assert!(
+        !shared
+            .lock_unpoisoned()
+            .ephemeral
+            .pending_removable_safe_notice
+            .contains(&usb.id),
+        "maybe_emit_removable_safe_notice must not defer when scheduler is disabled"
     );
 }

@@ -6,12 +6,13 @@
 
 use crate::dbus_api::{DestinationAvailabilityDto, RemovableDriveDto};
 use crate::monitors::{MonitorBusConfig, connect_target_bus, name_has_owner};
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::mount::MountInspector;
+use kestic_core::model::{Destination, DestinationKind, SourceKind};
+use kestic_core::mount::{MountInspector, detect_source_with};
 use kestic_core::removable::{
     MountedRemovableDrive, RemovableMountResolution, deepest_matching_drive,
-    resolve_removable_destination_mount, strip_mount_relative_path,
+    is_legacy_removable_mount_path, resolve_removable_destination_mount, strip_mount_relative_path,
 };
 use kestic_i18n::codes::EjectOutcome;
 use std::collections::HashMap;
@@ -228,20 +229,73 @@ pub(crate) fn detect_removable_metadata_for_path(
     Some(detect_removable_metadata_from_drives(path, &drives))
 }
 
+fn canonical_mounted_drives(drives: &[MountedRemovableDrive]) -> Vec<MountedRemovableDrive> {
+    drives
+        .iter()
+        .map(|d| MountedRemovableDrive {
+            mount_point: canonicalize_local_path(&d.mount_point),
+            ..d.clone()
+        })
+        .collect()
+}
+
 fn detect_removable_metadata_from_drives(
     path: &Path,
     drives: &[MountedRemovableDrive],
 ) -> DetectedRemovableMetadata {
-    let Some(matched) = deepest_matching_drive(path, drives) else {
+    let canonical_path = canonicalize_local_path(path);
+    let canonical_drives = canonical_mounted_drives(drives);
+    let Some(matched) = deepest_matching_drive(&canonical_path, &canonical_drives) else {
         return DetectedRemovableMetadata::default();
     };
-    let rel = strip_mount_relative_path(path, &matched.mount_point);
+    let rel = strip_mount_relative_path(&canonical_path, &matched.mount_point);
     DetectedRemovableMetadata {
         is_removable: true,
         fs_uuid: (!matched.fs_uuid.trim().is_empty()).then(|| matched.fs_uuid.trim().to_string()),
         drive_label: (!matched.label.trim().is_empty()).then(|| matched.label.trim().to_string()),
         mount_relative_path: rel,
     }
+}
+
+/// Whether a local destination without `fs_uuid` (`RemovableMountResolution::NotTrackedByUuid`) is
+/// definitively an unmounted removable drive rather than a mounted internal/network filesystem:
+/// - Persisted `dest.is_removable == true`: UDisks2 `mounted_drives` is authoritative when
+///   available — no covering mounted removable drive means disconnected.
+/// - Legacy `/media` / `/run/media/<user>` path with `dest.is_removable == false`: canonicalize
+///   first (so symlinks escaping to internal storage pass through) and mark disconnected only when
+///   no UDisks2 removable drive covers it and `/proc/self/mountinfo` is non-empty and resolves the
+///   canonical path to the root filesystem (`SourceKind::Folder`) rather than a mounted volume
+///   (`SourceKind::Drive`, such as an internal NVMe/SATA disk or CIFS/NFS share).
+fn is_unmounted_untracked_removable(
+    dest: &Destination,
+    path: &Path,
+    mounted_drives: Option<&[MountedRemovableDrive]>,
+    mount_inspector: &dyn MountInspector,
+) -> bool {
+    let Some(drives) = mounted_drives else {
+        return false;
+    };
+    let canonical_path = canonicalize_local_path(path);
+    let canonical_drives = canonical_mounted_drives(drives);
+    if deepest_matching_drive(&canonical_path, &canonical_drives).is_some() {
+        return false;
+    }
+    if dest.is_removable {
+        return true;
+    }
+    if !is_legacy_removable_mount_path(&canonical_path) {
+        return false;
+    }
+    let has_mountinfo = mount_inspector
+        .read_mountinfo()
+        .is_ok_and(|raw| !raw.trim().is_empty());
+    if !has_mountinfo {
+        return false;
+    }
+    !matches!(
+        detect_source_with(&canonical_path, None, mount_inspector).kind,
+        SourceKind::Drive
+    )
 }
 
 /// Probes a single local destination against optional UDisks2 drive snapshots and mountinfo.
@@ -310,6 +364,23 @@ pub(crate) fn probe_local_destination(
             refreshed_label: None,
         },
         RemovableMountResolution::NotTrackedByUuid => {
+            if let DestinationKind::Local { path } = &dest.kind
+                && is_unmounted_untracked_removable(dest, path, mounted_drives, mount_inspector)
+            {
+                return LocalDestinationProbe {
+                    availability: DestinationAvailabilityDto {
+                        destination_id: dest.id.as_str().to_string(),
+                        reachable: false,
+                        detail: Some("removable drive not connected".to_string()),
+                        checked_at_unix: now_unix,
+                    },
+                    is_removable: true,
+                    connected: false,
+                    uuid_mismatch: None,
+                    shifted_path: None,
+                    refreshed_label: None,
+                };
+            }
             let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
             let reachable = res.is_ok();
             LocalDestinationProbe {
@@ -411,6 +482,78 @@ async fn call_udisks2_empty_opts(
         .call::<_, _, ()>(method, &(opts,))
         .await
         .map_err(|e| map_udisks2_error(&e))
+}
+
+/// Target filesystem and backing-drive metadata resolved from UDisks2 for [`eject_destination`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EjectTargetInfo {
+    pub(crate) fs_uuid: Option<String>,
+    pub(crate) mount_points: Vec<PathBuf>,
+    pub(crate) drive_fs_uuids: Vec<String>,
+    pub(crate) drive_mount_points: Vec<PathBuf>,
+}
+
+fn all_mount_points(object: &ObjectInterfaces) -> Vec<PathBuf> {
+    let Some(value) = prop(object, FILESYSTEM_IFACE, "MountPoints").cloned() else {
+        return Vec::new();
+    };
+    Vec::<Vec<u8>>::try_from(value)
+        .ok()
+        .into_iter()
+        .flatten()
+        .map(bytes_to_string)
+        .filter(|mp| !mp.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Inspects UDisks2 for `dest`'s target filesystem and any sibling partitions on the same
+/// physical drive so `EjectDestination` can guard and update all sibling destinations atomically.
+pub(crate) fn inspect_eject_target(
+    dest: &Destination,
+    cfg: &MonitorBusConfig,
+) -> Option<EjectTargetInfo> {
+    block_on(async move {
+        let conn = connect_target_bus(cfg).await.ok()?;
+        if !name_has_owner(&conn, UDISKS2_DEST).await {
+            return None;
+        }
+        let objects = get_managed_objects(&conn).await.ok()?;
+        let (_, block_obj) = find_eject_target(&objects, dest).ok()?;
+        let fs_uuid = {
+            let u = prop_str(block_obj, BLOCK_IFACE, "IdUUID");
+            (!u.is_empty()).then_some(u)
+        };
+        let mount_points = all_mount_points(block_obj);
+        let drive_path = drive_path_of(&objects, block_obj);
+        let mut drive_fs_uuids = Vec::new();
+        let mut drive_mount_points = Vec::new();
+        if let Some(ref dp) = drive_path {
+            for obj in objects.values() {
+                if prop_bool(obj, BLOCK_IFACE, "HintIgnore") {
+                    continue;
+                }
+                if drive_path_of(&objects, obj).as_deref() != Some(dp.as_str()) {
+                    continue;
+                }
+                let u = prop_str(obj, BLOCK_IFACE, "IdUUID");
+                if !u.is_empty() && !drive_fs_uuids.contains(&u) {
+                    drive_fs_uuids.push(u);
+                }
+                for mp in all_mount_points(obj) {
+                    if !drive_mount_points.contains(&mp) {
+                        drive_mount_points.push(mp);
+                    }
+                }
+            }
+        }
+        Some(EjectTargetInfo {
+            fs_uuid,
+            mount_points,
+            drive_fs_uuids,
+            drive_mount_points,
+        })
+    })
 }
 
 /// Outcome of [`eject_removable_destination`], recording whether `Filesystem.Unmount`
@@ -605,4 +748,122 @@ pub(crate) fn eject_removable_destination(
             result: post_unmount,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+    use std::os::unix::fs::symlink;
+
+    /// AC-M9-706-1: `detect_removable_metadata_from_drives` resolves symlinks so a symlink onto a
+    /// mounted USB drive detects removable metadata and a symlink on a USB drive escaping to
+    /// internal storage is not falsely marked removable.
+    #[test]
+    fn ac_m9_706_1_detect_removable_metadata_resolves_symlinks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let usb_mount = dir.path().join("media/UsbDrive");
+        let internal_dir = dir.path().join("internal-ssd");
+        std::fs::create_dir_all(usb_mount.join("repo")).expect("mkdir usb repo");
+        std::fs::create_dir_all(&internal_dir).expect("mkdir internal");
+
+        let link_to_usb = dir.path().join("usb-link");
+        symlink(&usb_mount, &link_to_usb).expect("symlink to usb");
+        let escape_link = usb_mount.join("escape");
+        symlink(&internal_dir, &escape_link).expect("symlink to internal");
+
+        let drives = vec![MountedRemovableDrive {
+            fs_uuid: "uuid-symlink-test".to_string(),
+            label: "UsbDrive".to_string(),
+            mount_point: usb_mount,
+        }];
+
+        let via_symlink = detect_removable_metadata_from_drives(&link_to_usb.join("repo"), &drives);
+        assert!(
+            via_symlink.is_removable,
+            "symlink onto USB must be removable"
+        );
+        assert_eq!(via_symlink.fs_uuid.as_deref(), Some("uuid-symlink-test"));
+        assert_eq!(
+            via_symlink.mount_relative_path.as_deref(),
+            Some(Path::new("repo"))
+        );
+
+        let escaped =
+            detect_removable_metadata_from_drives(&escape_link.join("internal-repo"), &drives);
+        assert!(
+            !escaped.is_removable,
+            "symlink escaping USB to internal storage must not be marked removable"
+        );
+        assert_eq!(escaped.fs_uuid, None);
+        assert_eq!(escaped.mount_relative_path, None);
+    }
+
+    /// AC-M9-707-3: a removable destination without `fs_uuid` whose mountpoint directory still
+    /// exists on disk stays disconnected when UDisks2 reports no mounted removable drive covering
+    /// its path.
+    #[test]
+    fn ac_m9_707_3_probe_local_destination_unmounted_without_uuid_stays_disconnected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mount_dir = dir.path().join("media/NoUuidUsb");
+        std::fs::create_dir_all(&mount_dir).expect("mkdir empty mountpoint");
+
+        let mut dest = Destination::new("NoUuid", DestinationKind::Local { path: mount_dir })
+            .expect("destination");
+        dest.is_removable = true;
+        dest.fs_uuid = None;
+
+        let inspector = FakeMountInspector::default();
+        let probe = probe_local_destination(&dest, Some(&[]), &inspector, 1_700_000_000);
+        assert!(
+            !probe.connected && !probe.availability.reachable,
+            "unmounted removable destination without fs_uuid must remain disconnected: {probe:?}"
+        );
+    }
+
+    /// AC-M9-706-1: a non-removable internal disk or network share mounted under `/media/...`
+    /// (`dest.is_removable == false, fs_uuid == None`) is not falsely marked
+    /// `"removable drive not connected"` when UDisks2 lists no removable drives, while an
+    /// unmounted legacy `/media/...` path residing on `/` is marked disconnected.
+    #[test]
+    fn ac_m9_706_1_probe_local_destination_keeps_non_removable_media_mounts_reachable() {
+        let mountinfo = "\
+20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+35 20 259:3 / /media/alice/InternalSSD rw,relatime - ext4 /dev/nvme0n1p3 rw\n";
+        let inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo.to_string(),
+            ..Default::default()
+        });
+
+        let internal_ssd = Destination::new(
+            "InternalSSD",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/InternalSSD/repo"),
+            },
+        )
+        .expect("destination");
+        assert!(!internal_ssd.is_removable);
+        let probe_mounted =
+            probe_local_destination(&internal_ssd, Some(&[]), &inspector, 1_700_000_000);
+        assert_ne!(
+            probe_mounted.availability.detail.as_deref(),
+            Some("removable drive not connected"),
+            "mounted internal disk under /media must not be treated as unplugged USB: {probe_mounted:?}"
+        );
+
+        let unmounted_legacy = Destination::new(
+            "LegacyUnmounted",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UnmountedUsb/repo"),
+            },
+        )
+        .expect("destination");
+        let probe_unmounted =
+            probe_local_destination(&unmounted_legacy, Some(&[]), &inspector, 1_700_000_000);
+        assert_eq!(
+            probe_unmounted.availability.detail.as_deref(),
+            Some("removable drive not connected"),
+            "unmounted legacy /media path on root fs must report disconnected: {probe_unmounted:?}"
+        );
+    }
 }

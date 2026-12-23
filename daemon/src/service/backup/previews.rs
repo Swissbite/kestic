@@ -8,6 +8,7 @@ use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, map_backup_run_err, parse_backup_id,
     service_error_kind,
 };
+use crate::service::removable::probe_removable_if_tracked;
 use crate::service::state::{
     DaemonCore, ResticDeps, probe_for_run, resolve_restic_recording_probe,
 };
@@ -15,6 +16,7 @@ use kestic_core::backup::{
     BackupDryRunResult, BackupExecutionContext, BackupRunError, ForgetPreviewResult,
     execute_backup_dry_run_with, execute_ephemeral_backup_dry_run, execute_forget_dry_run_with,
 };
+use kestic_core::destination::DestinationError;
 use kestic_core::maintenance::{PrunePreviewSummary, execute_prune_dry_run};
 use kestic_core::model::{DestinationId, ExcludeRules, RetentionPolicy, RunId};
 use kestic_core::mount::current_home_dir;
@@ -284,7 +286,7 @@ pub(crate) fn start_backup_dry_run_async(
         Some(ex)
     };
 
-    let (backup, dest, deps, state_dir, mount_inspector, preview_id, cancel) = {
+    let (backup, mut dest, deps, state_dir, mount_inspector, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
         let (mut backup, dest) = guard.backup_with_destination(&b_id)?;
         if let Some(ex) = override_excludes {
@@ -302,7 +304,12 @@ pub(crate) fn start_backup_dry_run_async(
         )
     };
 
+    let shared_for_work = Arc::clone(shared);
     let work = move |runtime: &ResticRuntime<'_>, cancel: &CancelHandle| {
+        probe_removable_if_tracked(&shared_for_work, &mut dest, runtime.clock.now_unix_secs())
+            .map_err(|err| {
+                BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
+            })?;
         let home = current_home_dir();
         let dry_ctx = BackupExecutionContext {
             state_dir: &state_dir,
@@ -412,7 +419,7 @@ pub(crate) fn start_retention_preview_async(
     let b_id = parse_backup_id(backup_id)?;
     let retention = parse_retention(retention_json)?;
 
-    let (mut backup, dest, deps, preview_id, cancel) = {
+    let (mut backup, mut dest, deps, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
         let (backup, dest) = guard.backup_with_destination(&b_id)?;
         let (preview_id, cancel) = register_preview(&mut guard.ephemeral.retention_previews)?;
@@ -420,7 +427,12 @@ pub(crate) fn start_retention_preview_async(
     };
     backup.retention = retention;
 
+    let shared_for_work = Arc::clone(shared);
     let work = move |runtime: &ResticRuntime<'_>, cancel: &CancelHandle| {
+        probe_removable_if_tracked(&shared_for_work, &mut dest, runtime.clock.now_unix_secs())
+            .map_err(|err| {
+                BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
+            })?;
         execute_forget_dry_run_with(&backup, &dest, runtime, Some(cancel), &[])
     };
     launch_preview(
@@ -454,7 +466,7 @@ pub(crate) fn preview_destination_maintenance_unlocked(
 ) -> Result<PrunePreviewSummary, KesticServiceErr> {
     let d_id = DestinationId::parse(destination_id)
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    let (dest, deps) = {
+    let (mut dest, deps) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -467,6 +479,7 @@ pub(crate) fn preview_destination_maintenance_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
+    probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
     let resolved = resolve_restic_recording_probe(shared, &deps)?;
     run_lease.bind(&resolved.binary);
     execute_prune_dry_run(&dest, &deps.runtime(&resolved), None, &[]).map_err(map_backup_run_err)

@@ -374,6 +374,7 @@ impl Drop for MetaDispatchGuard {
                 guard.state_publication()
             };
             pub_state.publish();
+            maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
         }
     }
 }
@@ -461,6 +462,7 @@ fn run_deferred_recheck(
             let pub_state = guard.state_publication();
             drop(guard);
             pub_state.publish();
+            maybe_emit_removable_safe_notice(shared, &dispatch.destination_id);
             return;
         };
         guard.meta.recheck_due.remove(&(backup.id, dest.id.clone()));
@@ -506,6 +508,7 @@ fn register_meta_run(
         Ok(start) => Some(start),
         Err(pub_state) => {
             pub_state.publish();
+            maybe_emit_removable_safe_notice(shared, &dispatch.destination_id);
             None
         }
     }
@@ -686,6 +689,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     if !probe_unreachable {
         maybe_emit_removable_safe_notice(shared, &dest.id);
     }
+    super::removable::trigger_pending_removable_reprobe(shared, &dest.id);
 }
 
 /// Probes a removable destination before metadata I/O, applies the probe result without arming
@@ -824,6 +828,12 @@ fn finalize_meta_run(
             },
         );
     }
+    if run.status() != RunStatus::Ok {
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(&dest.id);
+    }
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {} in history: {err}",
@@ -847,6 +857,12 @@ fn finalize_meta_forget(
         .meta
         .forget_due
         .remove(&(backup.id.clone(), dest.id.clone()));
+    if run.status() != RunStatus::Ok {
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(&dest.id);
+    }
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {} in history: {err}",
