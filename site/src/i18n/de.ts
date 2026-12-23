@@ -149,7 +149,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Wiederherstellungs-Kit und neuer Computer",
-            text: "Jedes neue Ziel erhält eine eigene, besonders lange Wiederherstellungs-Passphrase (mindestens 128 Bit) zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung, jederzeit prüfbar über „Wiederherstellungs-Kit testen…“ samt optionaler Erinnerung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
+            text: "Jedes neue Ziel erhält eine eigene, besonders lange Wiederherstellungs-Passphrase (mindestens 128 Bit) zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung, jederzeit prüfbar über „Wiederherstellungs-Kit prüfen…“ samt optionaler Erinnerung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
           },
         ],
         details: {
@@ -331,13 +331,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         summary:
           "UI-Feinschliff & kleine Korrekturen: flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, passendere Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumte Website-Übersetzungsstruktur.",
       },
-      "v0.10.0": {
-        summary:
-          "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie saubere Sperrfreigabe beim unerwarteten Beenden.",
-      },
       "v0.9.2": {
         summary:
           "UI-Feinschliff, Barrierefreiheit & Systemabschnitt: Wartungsfilter im Verlauf und automatisches Mitlaufen aktiver Protokolle, klarere Anzeige bei getrennten Laufwerken und nicht erreichbarem Hintergrunddienst, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie verbesserte Fortschritts-Ansagen für Screenreader.",
+      },
+      "v0.10.0": {
+        summary:
+          "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie saubere Sperrfreigabe beim unerwarteten Beenden.",
       },
     },
     milestones: [
@@ -345,7 +345,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.0",
         name: "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit",
         scope:
-          "Automatische USB-Einsteck-Backups mit Mindestabstand, ruhiger Anzeige bei getrenntem Laufwerk, Auswurfschutz, Abschluss-Hinweis und „Sicher entfernen“, Test des Wiederherstellungs-Kits mit optionaler Erinnerung, Regelprüfung mit Schnellkorrekturen, Ordnerübernahme aus Expertenregeln und Bereinigung fehlender Ausschlüsse, laufende Fehlerzahl, „Wartung jetzt ausführen…“ sowie saubere Sperrfreigabe bei unerwartetem Beenden des Hintergrunddienstes.",
+          "Automatische USB-Einsteck-Backups mit Mindestabstand, ruhiger Anzeige bei getrenntem Laufwerk, Auswurfschutz, Abschluss-Hinweis und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionaler Erinnerung, Regelprüfung mit Schnellkorrekturen, Ordnerübernahme aus Expertenregeln und Bereinigung fehlender Ausschlüsse, laufende Fehlerzahl, „Wartung jetzt ausführen…“ sowie saubere Sperrfreigabe bei unerwartetem Beenden des Hintergrunddienstes.",
         state: "erledigt",
       },
       {

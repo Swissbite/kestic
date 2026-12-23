@@ -182,15 +182,33 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
     { tag: "v0.10.0", url: v0100Url },
     releasesUrl,
   );
+  assert.equal(de0100.tag, "v0.10.0");
+  assert.equal(de0100.title, "Release v0.10.0");
   assert.equal(de0100.summary, DE_SHOWCASE.status.releases["v0.10.0"]?.summary);
   assert.equal(de0100.releaseHighlightsLabel, "Highlights von v0.10.0 (Englisch)");
+  assert.equal(de0100.releaseHighlightsUrl, v0100Url);
+  assert.equal(de0100.releaseHistorySummary, "Release-Verlauf");
+  assert.deepEqual(
+    de0100.milestones.map((m) => m.id),
+    ["v0.10.0", "v0.9.2", "v0.9.1", "v0.9.0", "v0.8.0", "v0.7.1", "M7", "M6", "M5", "M4", "M3", "M2", "M1", "M0"],
+  );
 
   const deCh0100 = resolveStatusRelease(
     getShowcaseTexts("de-ch").status,
     { tag: "v0.10.0", url: v0100Url },
     releasesUrl,
   );
+  assert.equal(deCh0100.tag, "v0.10.0");
+  assert.equal(deCh0100.title, "Release v0.10.0");
   assert.equal(deCh0100.summary, getShowcaseTexts("de-ch").status.releases["v0.10.0"]?.summary);
+  assert.ok(deCh0100.summary.includes("«Sicher entfernen»"));
+  assert.equal(deCh0100.releaseHighlightsLabel, "Highlights von v0.10.0 (Englisch)");
+  assert.equal(deCh0100.releaseHighlightsUrl, v0100Url);
+  assert.equal(deCh0100.releaseHistorySummary, "Release-Verlauf");
+  assert.deepEqual(
+    deCh0100.milestones.map((m) => m.id),
+    ["v0.10.0", "v0.9.2", "v0.9.1", "v0.9.0", "v0.8.0", "v0.7.1", "M7", "M6", "M5", "M4", "M3", "M2", "M1", "M0"],
+  );
 
   const v092Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.2";
   const en092 = resolveStatusRelease(
@@ -359,7 +377,12 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(olderUnknown.releaseHighlightsUrl, v080Url);
   assert.ok(
     !olderUnknown.milestones.some(
-      (m) => m.id === "v0.9.0" || m.id === "v0.9.1" || m.id === "v0.9.2" || m.id === "v0.9.3-rc.1",
+      (m) =>
+        m.id === "v0.9.0" ||
+        m.id === "v0.9.1" ||
+        m.id === "v0.9.2" ||
+        m.id === "v0.9.3-rc.1" ||
+        m.id === "v0.10.0",
     ),
   );
 
@@ -415,7 +438,11 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   );
   assert.ok(
     !emptyWithUnreleased.milestones.some(
-      (m) => m.id === "v0.9.2" || m.id === "v0.9.3" || m.id === "v0.9.3-rc.1",
+      (m) =>
+        m.id === "v0.9.2" ||
+        m.id === "v0.9.3" ||
+        m.id === "v0.9.3-rc.1" ||
+        m.id === "v0.10.0",
     ),
   );
 

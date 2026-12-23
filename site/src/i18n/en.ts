@@ -148,7 +148,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Recovery kit and new computer",
-            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (saveable as a file or to removable media with read-back verification, and verifiable anytime via Test Recovery Kit with optional periodic reminders). On a new computer, connect the destination to restore files or take over your backup setup.",
+            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (saveable as a file or to removable media with read-back verification, and verifiable anytime via Test Recovery Kit… with optional periodic reminders). On a new computer, connect the destination to restore files or take over your backup setup.",
           },
         ],
         details: {
@@ -327,13 +327,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         summary:
           "UI polish & small fixes: flicker-free page transitions, immediate run headers and loading states, narrow-window command cards, and a cleaner website translation structure.",
       },
-      "v0.10.0": {
-        summary:
-          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and clean child lock release on unexpected exit.",
-      },
       "v0.9.2": {
         summary:
           "UI polish, accessibility & tray improvements: History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray left-click toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
+      },
+      "v0.10.0": {
+        summary:
+          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and clean child lock release on unexpected exit.",
       },
     },
     milestones: [
@@ -341,7 +341,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.0",
         name: "USB automation, excludes & reliability",
         scope:
-          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit with optional periodic reminders, Exclude Rules linter with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now, and clean child lock release on unexpected daemon exit.",
+          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and clean child lock release on unexpected daemon exit.",
         state: "done",
       },
       {
