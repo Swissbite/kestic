@@ -2,7 +2,7 @@
 
 A native KDE Plasma desktop app for encrypted backups with [restic](https://restic.net). Pick what to back up and where — Kestic runs schedules in the background, previews overwrites before restoring, and shows you the restic command behind every run. The name combines KDE and restic.
 
-[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.9.2 Release Highlights](docs/releases/v0.9.2.md)
+[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.10.0 Release Highlights](docs/releases/v0.10.0.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://swissbite.github.io/kestic/screenshots/m6-overview-reasons-dark-wide-en.png" />
@@ -41,16 +41,16 @@ A native KDE Plasma desktop app for encrypted backups with [restic](https://rest
 
 ## Features
 
-- **Guided setup:** Five-step onboarding with ready defaults (home folder, daily schedule, standard retention, common excludes) and a dry-run size estimate before writing anything.
-- **Destinations & restic:** Local folders, external drives, SFTP (with explicit host-key trust), REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes. Uses system `restic >= 0.18.0` or downloads and PGP/SHA-256-verifies a Kestic-managed release.
-- **Background automation:** Hourly (`1`–`23` hours), daily, weekday, weekly, and custom-day schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify, including monthly schedules), System Tray, and graceful sleep / Plasma logout lock release.
-- **Snapshots, keys & care:** Browse, search, compare, mount read-only as a folder in Dolphin (`restic mount` over FUSE), and safely delete snapshots (with preview and optional cleanup for unassigned or foreign snapshots), or jump straight to recent snapshots and the latest run from a backup's detail page; restore into a new folder by default (preserving a single selected folder's name, with the target folder shown in Plasma notifications, the restore banner, and run details) or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits (saveable directly to removable media with read-back verification), in-app repository password rotation, and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
+- **Guided setup:** Five-step onboarding with ready defaults (home folder, daily schedule, standard retention, common excludes), a dry-run size estimate before writing anything, and live **Exclude Rules** checks with quick fixes, plain-folder import from **Expert Rules**, and cleanup of missing excluded folders.
+- **Destinations & restic:** Local folders, external USB drives (with safe-removal protection and **Safely Remove** unmount/eject), SFTP (with explicit host-key trust), REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes. Uses system `restic >= 0.18.0` or downloads and PGP/SHA-256-verifies a Kestic-managed release.
+- **Background automation:** Hourly (`1`–`23` hours), daily, weekday, weekly, custom-day, and **When drive is connected** (USB plug-in with minimum interval and unplugged reminder) schedules with catch-up after sleep or shutdown, calm **Drive not plugged in** status, AC power / network / Wi-Fi conditions, retries, overdue alerts, live error counts during active runs, per-destination maintenance (scheduled or on-demand via **Run Maintenance Now…**), System Tray, and graceful sleep / Plasma logout lock release.
+- **Snapshots, keys & care:** Browse, search, compare, mount read-only as a folder in Dolphin (`restic mount` over FUSE), and safely delete snapshots (with preview and optional cleanup for unassigned or foreign snapshots), or jump straight to recent snapshots and the latest run from a backup's detail page; restore into a new folder by default (preserving a single selected folder's name, with the target folder shown in Plasma notifications, the restore banner, and run details) or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits (saveable directly to removable media with read-back verification, verifiable anytime via **Test Recovery Kit…** with optional periodic reminders), in-app repository password rotation, and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
 - **Help, updates & diagnostics:** Built-in offline and online handbook in English, German, and Swiss German (**F1** anywhere, plus contextual troubleshooting links on error messages), localized `man kestic` manual pages (English and German), redacted diagnostic bundle export, signed APT repository with DEP-11 metadata for KDE Discover updates, «Show Command» for every restic action, «Copy Shell Environment» for terminal use without exposing secrets (stored in KWallet / Secret Service), readable run logs, `kestic --help`, full keyboard navigation, and Orca screen-reader support.
 - **Languages & locale formatting:** English and German desktop interface (standard German `de` plus build-time Swiss `de_CH` and Liechtenstein `de_LI` variants), localized desktop launcher, notification settings, and AppStream metadata, locale-aware numbers and sizes in maintenance previews and dry runs, and a single-file translation workflow from `po/kestic.pot` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Project status and security
 
-Kestic is a young project (`v0.9.2`, UI polish, accessibility & tray improvements), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
+Kestic is a young project (`v0.10.0`, USB automation, excludes & reliability), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
 
 ### Security and threat model
 
@@ -67,7 +67,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 ## Links
 
 - **Website & Handbook:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/) ([Handbook](https://swissbite.github.io/kestic/docs/)), available in English, German, and Swiss German and built from [site/](site/) with localized screenshots rendered by the GUI test suite.
-- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.9.2.md](docs/releases/v0.9.2.md) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
+- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.10.0.md](docs/releases/v0.10.0.md) · [docs/releases/v0.9.2.md](docs/releases/v0.9.2.md) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **Contributing & translating:** [CONTRIBUTING.md](CONTRIBUTING.md) (including the single-file pull request workflow from `po/kestic.pot`)
 - **Specification:** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md).
@@ -106,7 +106,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 
 ## Known limitations
 
-- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.9.2`, because retention and maintenance run `restic forget` and `prune`.
+- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.10.0`, because retention and maintenance run `restic forget` and `prune`.
 
 ## Acknowledgements
 
