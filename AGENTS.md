@@ -37,6 +37,8 @@ Project-specific skills live agent-neutrally under [.agents/skills/](.agents/ski
 | D-Bus, Daemon & Fakes | [kestic-dbus-and-fakes](.agents/skills/kestic-dbus-and-fakes/SKILL.md) | `daemon/`, `zbus`, tray, notifications, Secret Service, system fakes (UPower/NM/logind/UDisks2) |
 | restic Integration | [kestic-restic-integration](.agents/skills/kestic-restic-integration/SKILL.md) | `restic` invocations, JSON parsing, exit codes, SFTP/S3/REST tests, download/PGP, keys |
 | i18n | [kestic-i18n](.agents/skills/kestic-i18n/SKILL.md) | new/changed UI strings (`po/de/kestic.po`), `kestic-i18n`, language-independent codes, text lints |
+| Public Docs & Site | [kestic-public-docs-and-site](.agents/skills/kestic-public-docs-and-site/SKILL.md) | `site/` (Astro/TS showcase + `F1` handbook), `README.md`, `docs/releases/`, `packaging/screenshots.tsv`, Voice & Text Culture |
+| Code Structure & Splits | [kestic-code-structure-and-splits](.agents/skills/kestic-code-structure-and-splits/SKILL.md) | 1,500-line / 150-line splits (NFR-12), feature areas (ADR-0011), sub-`QObject` extraction, `.config/nextest.toml`, smoke splits |
 | Milestone Autonomy | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | a milestone runs largely autonomously on the integration branch `next-release` (daily story work in `SKILL.md`, contract in `story-contract.md`, kickoff/sync/DoD in `milestone-lifecycle.md`) |
 | Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | a session supervises milestone agents and acts as maintainer on `next-release` (instance template [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), project knowledge under `LEITSTAND_KNOWLEDGE`) |
 
