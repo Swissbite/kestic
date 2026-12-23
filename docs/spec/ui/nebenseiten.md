@@ -11,11 +11,12 @@ Part of [index.md](index.md) (§8). Normative status, reference dataset (§0.2),
 Layout, breadcrumb "Destinations › NAS › Maintenance", action `[Save]`:
 - Section **Clean up** (removes data no longer needed): Frequency `[Weekly ▾]` · Day `[Sunday ▾]` · at `[12:00]`.
 - Section **Verify** (checks integrity): Frequency `[Monthly ▾]` · on `[first Sunday ▾]` · at `[12:00]`.
+- Section **Unassigned Snapshots** (`AC-M8-547-6`): opt-in switch **Automatic retention:** (*Also clean up unassigned snapshots*, off by default) with warning notice, preset selector (`Standard` / `Economical` / `Keep last 5 snapshots`), and optional tag filter.
 - Note "Maintenance runs only on AC power, on an unmetered connection, and when no backup is running on this destination."
 
 Rules:
-- Defaults P15. **Confirmation** (P10): when enabling or changing the clean-up schedule, one-time `PromptDialog` "Cleaning up permanently removes snapshots no longer kept by any retention rule." with preview summary per backup ("Home folder: 3 snapshots").
-- Same dialog for "Run Maintenance Now…".
+- Defaults P15. **Confirmation** (P10, NFR-08): when enabling or changing the clean-up schedule, one-time `Kirigami.Dialog` (`pruneConfirmDialog`, title "Confirm Clean Up Schedule") explains *"Cleaning up deletes data on the destination that no snapshot uses anymore. Deleted data cannot be restored."* and runs `PreviewDestinationMaintenance` (`prune --dry-run --no-lock`, showing data blocks to remove/keep and space to free), with `[Show Command]`, `[Save Maintenance Schedule]`, and `[Cancel]` (default focus).
+- Manual `"Run Maintenance Now…"` (and `"Apply Retention Now…"`) uses its own dedicated `RunMaintenanceDialog` (§7.7, `AC-M15-747-1`), also running `PreviewDestinationMaintenance` with `[Show Command]`, `[Run Maintenance]`, and `[Cancel]` (default focus).
 
 ### 8.2 Recovery Kit (FR-35, F8, P25–P26)
 
@@ -118,7 +119,7 @@ Subpage "Backups › ‹Backup› › Source", saved via `UpdateBackup`.
 
 ### 8.11 Show Full Configuration (FR-04)
 
-Read-only. `FormLayout` with sections Source, Destination, Exclude Rules (all, including expert rules), Schedule, Run Conditions, Retention, Destination Maintenance; each row with `›` to the matching edit page. Actions: `[Show Command]` (FR-34), `[Copy as Text]` (this backup's configuration as a TOML snippet without secrets).
+Read-only. `FormLayout` with sections Source, Destination, Exclude Rules (all, including expert rules), Schedule, Run Conditions, Retention (each row with `›` to the matching edit page), and a read-only **Destination maintenance** status row (`"Retention pending: the destination was locked"` or `"Up to date"`, without `›` chevron) followed by `[Run Maintenance Now…]` (`fullConfigRunMaintenanceButton`, opening `RunMaintenanceDialog`, `AC-M15-747-1`) when `pendingForget` is true. Actions: `[Show Command]` (FR-34), `[Copy as Text]` (this backup's configuration as a TOML snippet without secrets).
 
 ### 8.12 Snapshot List and Snapshot Detail (FR-06, FR-07, FR-10)
 

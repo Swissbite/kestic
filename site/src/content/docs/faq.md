@@ -16,7 +16,7 @@ Your backups keep running. Closing the main Kestic window (`×`, `Ctrl+W`, or `C
 Check the Overview card in Kestic — it always explains why a due backup is waiting. Common reasons are:
 
 - Your laptop was running on **battery** while **Only on AC power** is enabled (the default).
-- Your external USB drive was not plugged in (or not opened/mounted yet in Dolphin).
+- Your external USB drive was not plugged in (or not opened/mounted yet in Dolphin). While an external USB drive is disconnected, Kestic stays calm (**Drive not plugged in**) and never marks the backup **overdue**; for scheduled backups (not **Manual only**), it sends a gentle unplugged reminder after **14 days** by default (at most once every **7 days**; customizable from `1` to `365` days under **Backup → Schedule → Monitoring → Unplugged drive:**).
 - A network destination had no internet connection, was on a metered connection, or was not on an allowed Wi-Fi network.
 - Schedules were **paused**, or the computer was asleep / turned off at the scheduled time.
 
@@ -50,7 +50,7 @@ Yes. Each backup labels its snapshots internally (`kestic:<backup-id>`), so rete
 
 ## Why does Kestic require restic 0.18.0 or newer?
 
-Kestic depends on reliable error reporting and machine-readable status output added up to restic 0.18.0 (specifically structured JSON output such as `exit_error`, `check --json`, `tag --json`, and updated exit codes). If your Linux system comes with an older restic package, open **☰ → Configure Kestic…** and choose **Managed by Kestic** so Kestic downloads and verifies an official restic release automatically.
+Kestic depends on reliable error reporting and machine-readable status output added up to restic 0.18.0 (specifically structured JSON output such as `exit_error`, `check --json`, `tag --json`, and updated exit codes). If your Linux system comes with an older restic package, open **☰ → Configure Kestic…**, click **Change restic Source…**, choose **Managed by Kestic**, and confirm with **Apply** so Kestic downloads and verifies an official restic release automatically.
 
 ## Does Kestic collect telemetry or send data online?
 

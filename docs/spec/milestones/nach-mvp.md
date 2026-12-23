@@ -9,9 +9,9 @@ Not yet split into milestones. Sorted by the guiding principle (decision 2026-12
 | ID / Tag | Origin | Requirement |
 | --- | --- | --- |
 | FR-14 | P2 | `restic copy` between destinations; also take over a relocated repo with a new repo ID (match snapshots via `original`, confirmation, new kit; formerly M5-S09). Detect relocated repos when editing a connection (match known snapshots, notice "Relocated repository detected", state "Kit missing" after relocation, field "Password of the new repository"): in the MVP, Kestic only compares the repo ID (FR-56) |
-| FR-22 | P2 | Trigger "external disk plugged in" |
+| FR-22 | P2 | Trigger "external disk plugged in" — **delivered in [Milestone 15](https://github.com/Swissbite/kestic/milestone/15)** (`#706`, `#707`, `#708`: `When drive is connected` schedule, calm offline USB status & unplugged reminder, ejection protection, finished notification, and `Safely Remove`) |
 | FR-23 | P2 | Import existing configuration |
-| FR-27 | P2 | Linter for exclude rules |
+| FR-27 | P2 | Linter for exclude rules — **partially delivered in [Milestone 15](https://github.com/Swissbite/kestic/milestone/15)** (`#709`: ineffective `!` negations, missing `$` before `HOME/…`, and duplicate/redundant rules with one-click fixes; additional linter checks remain open) |
 | FR-32 | P2 | Copy exclude rules / templates |
 | FR-35 | M6-Kickoff | **Print** kit: `v0.6.0` displays the kit and exports it as a file |
 | FR-38 | M6-Kickoff | "Communicate expectations for the first backup": duration and resuming after interruption (size estimation has AC-M6-01-5) |

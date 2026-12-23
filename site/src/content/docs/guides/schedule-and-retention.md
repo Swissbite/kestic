@@ -1,6 +1,6 @@
 ---
 title: Schedule and retention
-description: Automatic backup schedules (hourly to multi-day), run conditions, pausing, retention rules, repository maintenance, and run logs.
+description: Automatic backup schedules (hourly, daily, multi-day, or on USB drive connect), run conditions, pausing, retention rules, repository maintenance, and run logs.
 section: guides
 order: 25
 ---
@@ -17,13 +17,15 @@ Every new backup defaults to **Daily at `12:00`**. Under **Backup → Schedule**
 - **Daily:** Runs once per day at your chosen local time.
 - **On specific weekdays:** Runs on selected days of the week at your chosen time.
 - **Every n days (`2`–`365` days):** Runs every N days at your chosen time.
+- **When drive is connected** *(shown for external USB drives)*: Automatically starts a backup whenever you plug in and mount the drive, as long as the configured **Minimum interval** (`1`–`720` hours, default `24` hours) has elapsed since the last successful backup.
 - **Manual only:** Never starts automatically; you trigger runs with **Back Up Now**.
 
 ### Sleep, shutdown, retries, and overdue alerts
 
 - **Sleep and shutdown catch-up:** If your laptop goes to sleep or shuts down during a backup, Kestic asks `restic` to stop cleanly and unlock the repository so your next backup will not get stuck. When your computer wakes up or starts again, Kestic catches up with **just one backup run** (instead of running multiple missed backups back-to-back) as soon as your destination and run conditions are ready.
 - **Automatic retries:** If a scheduled run hits a temporary problem (such as a busy repository or an offline server), Kestic waits a little longer each time and retries automatically after **5 minutes**, **15 minutes**, and **60 minutes** before waiting for the next scheduled time.
-- **Overdue alerts:** If a backup misses **2 scheduled times** in a row without succeeding, Kestic marks it **overdue** on the Overview and shows a desktop notification that stays visible until you dismiss it. You can change how many missed backups trigger this alert in **Configure Kestic…** (or set a different number for an individual backup).
+- **Overdue alerts:** For local folders and network destinations, if a backup misses **2 scheduled times** in a row without succeeding, Kestic marks it **overdue** on the Overview and shows a desktop notification that stays visible until you dismiss it. You can change how many missed backups trigger this alert in **Configure Kestic…** (or set a different number for an individual backup).
+- **Calm offline status for external USB drives:** An unplugged external USB drive is **never** marked **overdue** — Kestic calmly shows **Drive not plugged in** instead. For any scheduled backup (not **Manual only**) on an external USB drive, a gentle unplugged reminder is active by default after **14 days** without connection (shown calmly as **Drive not plugged in for N days** plus a reminder notification sent at most once every **7 days** while unplugged). Under **Backup → Schedule → Monitoring → Unplugged drive:**, you can check **Use custom reminder threshold (default: 14 days)** to adjust the threshold between `1` and `365` days.
 
 ## Run conditions and pausing
 
@@ -77,7 +79,9 @@ Removing old snapshots updates the snapshot list, while **Maintenance runs** act
 - **Clean Up (`restic prune`):** Default **weekly on Sunday at `12:00`**. Permanently deletes leftover data blocks that are no longer needed by any remaining snapshot, freeing up space on your drive or server.
 - **Verify (`restic check`):** Default **monthly on the first Sunday at `12:00`**. Checks your backup's structure and file catalog to make sure nothing is damaged. To avoid downloading gigabytes of data (which can incur cloud download fees), scheduled **Verify** checks the backup catalog without re-downloading every file (plain `restic check`, without `--read-data`). *(Experienced users who want a full or sampled check of the raw backup data can run `restic check --read-data` or `--read-data-subset` via [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic).)*
 
-**If multiple computers share one destination:** Several computers can back up to the same destination at the same time, but **Clean Up** (`restic prune`) needs exclusive access and temporarily blocks other computers from backing up. Because of this, whenever you connect a destination that already has snapshots from another computer, Kestic automatically sets scheduled maintenance to **Manual only** so your computers do not interrupt each other. Scheduled maintenance runs only on AC power and unmetered networks; you can adjust schedules anytime under **Destinations → `<Destination>` → Edit maintenance schedule** (to run `restic prune` or `restic check` immediately in a terminal, use [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic); when retention is pending after a locked run, **Run Maintenance Now** on the destination or **Backups → `<Backup>` → View full configuration → Run Destination Maintenance Now** applies it immediately).
+**Running maintenance immediately:** You do not need a terminal to run **Clean Up** (`restic prune`) and **Verify** (`restic check`) on demand. Open **Destinations → `<Destination>`** and click **Run Maintenance Now…** in the **Maintenance** section (or, if retention is pending after a locked run, click **Apply Retention Now…** on the amber warning banner, or **Run Maintenance Now…** under **Backups → `<Backup>` → View full configuration**). Kestic opens a confirmation dialog that runs a dry-run preview first (showing data blocks to remove/keep and estimated space to free), lets you inspect the exact commands via **Show Command**, and then applies any pending retention rules, cleans up unused data (`prune`), and verifies the repository (`check`) once you confirm **Run Maintenance**.
+
+**If multiple computers share one destination:** Several computers can back up to the same destination at the same time, but **Clean Up** (`restic prune`) needs exclusive access and temporarily blocks other computers from backing up. Because of this, whenever you connect a destination that already has snapshots from another computer, Kestic automatically sets scheduled maintenance to **Manual only** so your computers do not interrupt each other. Scheduled maintenance runs only on AC power and unmetered networks; you can adjust schedules anytime under **Destinations → `<Destination>` → Edit maintenance schedule**.
 
 For deeper repository maintenance details, see the [official restic working-with-repositories guide](https://restic.readthedocs.io/en/stable/045_working_with_repos.html).
 
