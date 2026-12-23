@@ -26,6 +26,16 @@ Kestic legt bereits beim Anlegen des ersten Backups ein Wiederherstellungs-Kit a
 
 > Bewahren Sie Ihr einziges Wiederherstellungs-Kit niemals auf demselben Computer, auf demselben Backup-Laufwerk oder in demselben Repository auf, das es entsperrt.
 
+<h2 id="test-recovery-kit">Wiederherstellungs-Kit prüfen und Erinnerungen einrichten</h2>
+
+Sie können jederzeit zerstörungsfrei überprüfen, ob Ihr offline aufbewahrtes Wiederherstellungs-Kit noch lesbar ist und Ihr Repository entsperrt – ohne etwas am Ziel zu verändern und ohne die Passphrase zu speichern:
+
+1. Öffnen Sie **Ziele → `<Ziel>` → Sicherheit → Wiederherstellungs-Kit**.
+2. Klicken Sie auf **Wiederherstellungs-Kit prüfen…**, geben Sie die **Wiederherstellungs-Passphrase** aus Ihrem aufbewahrten Kit ein und klicken Sie auf **Kit prüfen**.
+3. Kestic prüft mit `--no-lock`, dass die Passphrase genau den hinterlegten Wiederherstellungs-Schlüssel dieses Ziels entsperrt und die Snapshot-Metadaten lesen kann, und löscht die Passphrase anschließend sofort aus dem Speicher. Kestic unterscheidet dabei klar zwischen einem passenden Wiederherstellungs-Kit, einem anderen gültigen Passwort (etwa Ihrem alltäglichen Backup-Passwort) und einer falschen Passphrase und hält bei Erfolg das Datum **Zuletzt geprüft am `<Datum>`** fest.
+
+**Optionale regelmäßige Erinnerung:** Öffnen Sie **☰ → Kestic einrichten…** und stellen Sie **Erinnerung zur Kit-Prüfung:** auf **Alle 6 Monate** oder **Alle 12 Monate** (Standard: **Aus**). Wurde ein Kit innerhalb dieses Zeitraums nicht geprüft, zeigt Kestic auf der **Übersicht** und auf der Seite **Wiederherstellungs-Kit** einen ruhigen Hinweis mit **Wiederherstellungs-Kit prüfen…** sowie **Später** (verschiebt die Erinnerung um **30 Tage**, ohne jemals Backups zu blockieren).
+
 ## Backup-Passwort ändern
 
 Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jemand es gesehen haben könnte oder als regelmäßige Sicherheitsmaßnahme):

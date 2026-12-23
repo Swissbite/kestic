@@ -1,6 +1,6 @@
 ---
 title: Zeitplan und Aufbewahrung
-description: Automatische Backup-Zeitpläne (stündlich bis mehrtägig), Laufbedingungen, Pausieren, Aufbewahrungsregeln, Repository-Wartung und Protokolle.
+description: Automatische Backup-Zeitpläne (stündlich, täglich, mehrtägig oder beim Anschließen eines USB-Laufwerks), Laufbedingungen, Pausieren, Aufbewahrungsregeln, Repository-Wartung und Protokolle.
 section: guides
 order: 25
 ---
@@ -17,13 +17,15 @@ Jedes neue Backup startet standardmäßig mit **Täglich um `12:00`**. Unter **B
 - **Täglich:** Läuft einmal täglich zur gewählten Ortszeit.
 - **An bestimmten Wochentagen:** Läuft an ausgewählten Wochentagen zur gewählten Uhrzeit.
 - **Alle n Tage (`2`–`365` Tage):** Läuft alle N Tage zur gewählten Uhrzeit.
+- **Beim Anschließen des Laufwerks** *(verfügbar bei externen USB-Laufwerken)*: Startet automatisch ein Backup, sobald Sie das Laufwerk einstecken und einhängen und der gewählte **Mindestabstand** (`1`–`720` Stunden, Standard `24` Stunden) seit dem letzten erfolgreichen Backup vergangen ist.
 - **Nur manuell:** Startet nie automatisch; Sie lösen Läufe über **Jetzt sichern** aus.
 
 ### Ruhezustand, Herunterfahren, Wiederholungen und Überfällig-Hinweise
 
 - **Nachholen nach Ruhezustand und Herunterfahren:** Geht Ihr Laptop während eines Backups in den Ruhezustand oder fährt herunter, bittet Kestic `restic`, sauber anzuhalten und die Sperre im Repository aufzuheben, damit das nächste Backup nicht blockiert wird. Nach dem Aufwachen oder Hochfahren holt Kestic genau **einen einzigen Backup-Lauf** nach (statt mehrere versäumte Backups direkt hintereinander zu starten), sobald Ziel und Laufbedingungen bereit sind.
 - **Automatische Wiederholungen:** Trifft ein geplanter Lauf auf ein vorübergehendes Problem (etwa ein belegtes Repository oder einen nicht erreichbaren Server), wartet Kestic mit steigendem Abstand und versucht es automatisch nach **5 Minuten**, **15 Minuten** und **60 Minuten** erneut, bevor auf den nächsten regulären Termin gewartet wird.
-- **Überfällig-Hinweise:** Verpasst ein Backup **2 geplante Termine** hintereinander ohne Erfolg, markiert Kestic es auf der Übersicht als **überfällig** und zeigt eine Desktop-Benachrichtigung, die sichtbar bleibt, bis Sie sie schließen. Wie viele versäumte Termine diesen Hinweis auslösen, können Sie unter **Kestic einrichten…** (oder abweichend pro Backup) festlegen.
+- **Überfällig-Hinweise:** Bei lokalen Ordnern und Netzwerkzielen markiert Kestic ein Backup auf der Übersicht als **überfällig**, wenn es **2 geplante Termine** hintereinander ohne Erfolg verpasst, und zeigt eine Desktop-Benachrichtigung, die sichtbar bleibt, bis Sie sie schließen. Wie viele versäumte Termine diesen Hinweis auslösen, können Sie unter **Kestic einrichten…** (oder abweichend pro Backup) festlegen.
+- **Ruhiger Zustand für abgesteckte USB-Laufwerke:** Ein nicht angeschlossenes externes USB-Laufwerk gilt **nie** als **überfällig** – Kestic zeigt stattdessen ruhig **Laufwerk nicht eingesteckt** an. Für jedes geplante Backup (außer **Nur manuell**) auf ein externes USB-Laufwerk ist standardmäßig nach **14 Tagen** ohne Verbindung eine sanfte Erinnerung aktiv (ruhige Anzeige **Laufwerk seit N Tagen nicht eingesteckt** sowie eine Erinnerungs-Benachrichtigung höchstens einmal alle **7 Tage**, solange das Laufwerk getrennt bleibt). Unter **Backup → Zeitplan → Überwachung → Nicht angeschlossenes Laufwerk:** können Sie **Eigene Erinnerungsfrist festlegen (Standard: 14 Tage)** aktivieren und den Zeitraum zwischen `1` und `365` Tagen anpassen.
 
 ## Laufbedingungen und Pausieren
 
@@ -77,7 +79,9 @@ Das Entfernen alter Snapshots aktualisiert die Snapshot-Liste, während **Wartun
 - **Aufräumen (`restic prune`):** Standardmäßig **wöchentlich am Sonntag um `12:00`**. Löscht endgültig übrige Datenblöcke, die von keinem verbleibenden Snapshot mehr benötigt werden, und gibt Speicherplatz auf Ihrem Laufwerk oder Server frei.
 - **Prüfen (`restic check`):** Standardmäßig **monatlich am ersten Sonntag um `12:00`**. Kontrolliert Struktur und Dateikatalog Ihres Backups auf Beschädigungen. Um das Herunterladen von Gigabyte an Daten zu vermeiden (was bei Cloud-Anbietern Abrufgebühren verursachen kann), prüft das geplante **Prüfen** den Katalog ohne erneuten Download jeder Datei (einfaches `restic check`, ohne `--read-data`). *(Erfahrene Nutzer, die eine vollständige oder stichprobenartige Prüfung der Rohdaten wünschen, können `restic check --read-data` oder `--read-data-subset` über [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic) ausführen.)*
 
-**Wenn mehrere Computer ein Ziel teilen:** Mehrere Rechner können parallel auf dasselbe Ziel sichern, aber **Aufräumen** (`restic prune`) braucht exklusiven Zugriff und blockiert vorübergehend Backups anderer Computer. Deshalb stellt Kestic die geplante Wartung automatisch auf **Nur manuell**, sobald Sie ein Ziel verbinden, das bereits Snapshots eines anderen Computers enthält. Geplante Wartung läuft nur bei Netzstrom und ungetakteten Verbindungen; Sie können die Zeitpläne jederzeit unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** anpassen (für ein sofortiges `restic prune` oder `restic check` im Terminal nutzen Sie [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic); steht nach einem gesperrten Lauf eine Aufbewahrung aus, holt **Wartung jetzt ausführen** beim Ziel bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** diese ausstehende Aufbewahrung sofort nach).
+**Wartung sofort ausführen:** Für sofortiges **Aufräumen** (`restic prune`) und **Prüfen** (`restic check`) benötigen Sie kein Terminal. Öffnen Sie **Ziele → `<Ziel>`** und klicken Sie im Abschnitt **Wartung** auf **Wartung jetzt ausführen…** (steht nach einem gesperrten Lauf noch eine Aufbewahrung aus, können Sie auch im gelben Warnbanner auf **Aufbewahrung jetzt anwenden…** oder unter **Backups → `<Backup>` → Vollständige Konfiguration anzeigen** auf **Wartung jetzt ausführen…** klicken). Kestic öffnet einen Bestätigungsdialog, der zuerst eine Vorschau im Testlauf berechnet (zu entfernende und zu behaltende Datenblöcke sowie frei werdender Speicher), Ihnen über **Befehl anzeigen** die genauen Befehle zeigt und nach Bestätigung mit **Wartung ausführen** ausstehende Aufbewahrungsregeln anwendet, ungenutzte Daten aufräumt (`prune`) und das Repository prüft (`check`).
+
+**Wenn mehrere Computer ein Ziel teilen:** Mehrere Rechner können parallel auf dasselbe Ziel sichern, aber **Aufräumen** (`restic prune`) braucht exklusiven Zugriff und blockiert vorübergehend Backups anderer Computer. Deshalb stellt Kestic die geplante Wartung automatisch auf **Nur manuell**, sobald Sie ein Ziel verbinden, das bereits Snapshots eines anderen Computers enthält. Geplante Wartung läuft nur bei Netzstrom und ungetakteten Verbindungen; Sie können die Zeitpläne jederzeit unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** anpassen.
 
 Vertiefende Hinweise zur Repository-Wartung bietet die [offizielle restic-Anleitung zu working with repositories](https://restic.readthedocs.io/en/stable/045_working_with_repos.html).
 

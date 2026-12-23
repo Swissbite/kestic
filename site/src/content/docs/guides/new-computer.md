@@ -26,6 +26,16 @@ Kestic creates a recovery kit during first-backup setup, and you can create or r
 
 > Never keep your only recovery kit on the same computer, on the same backup drive, or inside the same repository it unlocks.
 
+<h2 id="test-recovery-kit">Test your recovery kit and set reminders</h2>
+
+You can verify at any time that your offline recovery kit is readable and still unlocks your repository — without changing anything on the destination and without saving the passphrase:
+
+1. Open **Destinations → `<Destination>` → Security → Recovery Kit**.
+2. Click **Test Recovery Kit…**, enter the **Recovery passphrase** from your stored kit, and click **Test Kit**.
+3. Kestic checks that the passphrase unlocks the exact recovery key recorded for this destination and reads the latest snapshot metadata (`--no-lock`), then clears the passphrase from memory immediately. It distinguishes between a matching recovery kit, a different valid repository password (such as your everyday backup password), and a wrong passphrase, and records the **Last tested on `<date>`** timestamp on success.
+
+**Optional periodic test reminder:** Open **☰ → Configure Kestic…** and set **Recovery kit test reminder:** to **Every 6 months** or **Every 12 months** (default: **Off**). When a kit has not been tested within that interval, Kestic displays a calm informational banner on the **Overview** and on the **Recovery Kit** page with **Test Recovery Kit…** and **Later** (which snoozes the reminder for **30 days** without blocking backups).
+
 ## Change your repository password
 
 If you want to change your everyday **Backup password** (for example, because you think someone might have seen it or as a routine security precaution):
