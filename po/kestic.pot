@@ -1518,6 +1518,10 @@ msgid "Backup removed from Kestic"
 msgstr ""
 
 #: gui/src/backup/RemoveBackupDialog.qml
+msgid "Remove Backup?"
+msgstr ""
+
+#: gui/src/backup/RemoveBackupDialog.qml
 msgid "Snapshots stay on the destination."
 msgstr ""
 
@@ -3500,6 +3504,10 @@ msgid "Remove Destination"
 msgstr ""
 
 #: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Remove Destination?"
+msgstr ""
+
+#: gui/src/destination/RemoveDestinationDialog.qml
 msgid "Snapshots on this destination stay as they are."
 msgstr ""
 
@@ -3521,10 +3529,6 @@ msgstr ""
 
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid "Run Maintenance"
-msgstr ""
-
-#: gui/src/destination/RunMaintenanceDialog.qml
-msgid "Run Maintenance on ‘%1’?"
 msgstr ""
 
 #: gui/src/destination/RunMaintenanceDialog.qml
@@ -5024,10 +5028,6 @@ msgstr ""
 
 #: gui/src/shared/ShowCommandDialog.qml
 msgid "Command"
-msgstr ""
-
-#: gui/src/shared/ShowCommandDialog.qml
-msgid "Command · %1"
 msgstr ""
 
 #: gui/src/shared/ShowCommandDialog.qml

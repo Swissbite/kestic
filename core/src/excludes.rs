@@ -659,11 +659,34 @@ fn components_overlap(a: &[&str], b: &[&str], ignore_case: bool) -> bool {
             .all(|(x, y)| segment_could_overlap(x, y, ignore_case))
 }
 
+fn component_has_env_var(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'[' => i += seg[i + 1..].find(']').map_or(1, |c| c + 2),
+            b'$' if bytes
+                .get(i + 1)
+                .is_some_and(|&n| n.is_ascii_alphabetic() || n == b'_' || n == b'{') =>
+            {
+                return true;
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
 fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> bool {
     if u.is_empty() || p.is_empty() {
         return false;
     }
-    if u.contains(&"**") || p.contains(&"**") {
+    if u.contains(&"**")
+        || p.contains(&"**")
+        || u.iter().any(|c| component_has_env_var(c))
+        || p.iter().any(|c| component_has_env_var(c))
+    {
         return true;
     }
     if u.len() <= p.len() {
@@ -686,20 +709,25 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
     if a_comps.is_empty() || b_comps.is_empty() {
         return false;
     }
-    let a_anch = is_anchored_pattern(a_clean);
-    let b_anch = is_anchored_pattern(b_clean);
+    let a_env_prefix = component_has_env_var(a_comps[0]);
+    let b_env_prefix = component_has_env_var(b_comps[0]);
+    if (a_env_prefix || b_env_prefix) && !(a_env_prefix && b_env_prefix && a_comps[0] == b_comps[0])
+    {
+        return true;
+    }
+    let a_anch = is_anchored_pattern(a_clean) || a_env_prefix;
+    let b_anch = is_anchored_pattern(b_clean) || b_env_prefix;
 
     if a_anch && b_anch {
-        let a_pre: Vec<&str> = a_comps.iter().copied().take_while(|&c| c != "**").collect();
-        let b_pre: Vec<&str> = b_comps.iter().copied().take_while(|&c| c != "**").collect();
-        let common = a_pre.len().min(b_pre.len());
-        if !components_overlap(&a_pre[..common], &b_pre[..common], ignore_case) {
-            return false;
-        }
-        if a_comps.contains(&"**") || b_comps.contains(&"**") {
-            return true;
-        }
-        return true;
+        let prefix_len = |comps: &[&str]| {
+            comps
+                .iter()
+                .enumerate()
+                .position(|(i, &c)| c == "**" || (i > 0 && component_has_env_var(c)))
+                .unwrap_or(comps.len())
+        };
+        let common = prefix_len(&a_comps).min(prefix_len(&b_comps));
+        return components_overlap(&a_comps[..common], &b_comps[..common], ignore_case);
     }
 
     if a_anch {
@@ -709,6 +737,30 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
         return unanchored_overlaps_components(&a_comps, &b_comps, ignore_case);
     }
     unanchored_overlaps_components(&a_comps, &b_comps, ignore_case)
+}
+
+fn is_parent_negated_after(
+    parent_pat: &str,
+    p_idx: usize,
+    active_negations: &[(String, usize)],
+    ignore_case: bool,
+) -> bool {
+    let parent_clean = strip_trailing_slash(parent_pat.trim());
+    let parent_anchored = parent_clean.starts_with('/');
+    let parent_comps = pattern_components(parent_clean);
+    if parent_comps.is_empty() {
+        return false;
+    }
+    active_negations.iter().any(|(neg, n_idx)| {
+        if *n_idx <= p_idx {
+            return false;
+        }
+        let neg_clean = strip_trailing_slash(neg.trim());
+        if neg_clean.starts_with('/') && !parent_anchored {
+            return false;
+        }
+        restic_pattern_matches(neg_clean, &parent_comps, false, ignore_case)
+    })
 }
 
 fn check_duplicate_or_redundant(
@@ -825,25 +877,27 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                     });
                     continue;
                 }
-                // Only consider exclusions active *before* or unconditionally via folders.
-                if let Some((parent, Some(suggested_fix), _)) = active_exclusions
-                    .iter()
-                    .rev()
-                    .find(|(p, _, _)| is_ancestor_exclusion(p, &neg_pat))
+                // Only consider exclusions active *before* or unconditionally via folders,
+                // unless the excluded parent directory itself was negated in between.
+                if let Some((parent, Some(suggested_fix), _)) =
+                    active_exclusions.iter().rev().find(|(p, _, p_idx)| {
+                        is_ancestor_exclusion(p, &neg_pat)
+                            && !is_parent_negated_after(
+                                p,
+                                *p_idx,
+                                &active_negations,
+                                rules.ignore_case,
+                            )
+                    })
                 {
-                    let already_wildcarded = active_exclusions
-                        .iter()
-                        .any(|(p, _, _)| strip_trailing_slash(p) == suggested_fix);
-                    if !already_wildcarded {
-                        warnings.push(ExcludeLintWarning {
-                            kind: ExcludeLintKind::IneffectiveNegation,
-                            line_number: line_no,
-                            rule: format!("!{neg_pat}"),
-                            parent_rule: parent.clone(),
-                            suggested_fix: suggested_fix.clone(),
-                        });
-                        continue;
-                    }
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::IneffectiveNegation,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: parent.clone(),
+                        suggested_fix: suggested_fix.clone(),
+                    });
+                    continue;
                 }
                 let clean_neg = strip_trailing_slash(neg_pat.trim());
                 if let Some((_, n_idx)) = active_negations
@@ -905,36 +959,61 @@ fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
 }
 
 fn glob_segment_matches(pat: &str, text: &str, ignore_case: bool) -> bool {
-    let p_chars: Vec<char> = if ignore_case {
-        pat.to_lowercase().chars().collect()
-    } else {
-        pat.chars().collect()
+    if !pat.contains(['*', '?', '[', '\\']) {
+        return if ignore_case {
+            pat.to_lowercase() == text.to_lowercase()
+        } else {
+            pat == text
+        };
+    }
+    let to_chars = |s: &str| -> Vec<char> {
+        if ignore_case {
+            s.to_lowercase().chars().collect()
+        } else {
+            s.chars().collect()
+        }
     };
-    let t_chars: Vec<char> = if ignore_case {
-        text.to_lowercase().chars().collect()
-    } else {
-        text.chars().collect()
-    };
-    glob_segment_rec(&p_chars, &t_chars)
+    glob_segment_rec(&to_chars(pat), &to_chars(text))
 }
 
 fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
+    let stride = t.len() + 1;
+    let mut failed = if p.contains(&'*') {
+        vec![false; (p.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    glob_segment_dp(p, t, stride, &mut failed)
+}
+
+fn glob_segment_dp(mut p: &[char], t: &[char], stride: usize, failed: &mut [bool]) -> bool {
+    while p.len() >= 2 && p[0] == '*' && p[1] == '*' {
+        p = &p[1..];
+    }
     if p.is_empty() {
         return t.is_empty();
     }
+    if !failed.is_empty() {
+        let idx = p.len() * stride + t.len();
+        if failed[idx] {
+            return false;
+        }
+        failed[idx] = true;
+    }
     match p[0] {
         '*' => {
-            for skip in 0..=t.len() {
-                if glob_segment_rec(&p[1..], &t[skip..]) {
-                    return true;
-                }
-            }
-            false
+            glob_segment_dp(&p[1..], t, stride, failed)
+                || (!t.is_empty() && glob_segment_dp(p, &t[1..], stride, failed))
         }
-        '?' => !t.is_empty() && glob_segment_rec(&p[1..], &t[1..]),
+        '?' => !t.is_empty() && glob_segment_dp(&p[1..], &t[1..], stride, failed),
         // As in restic, `\` takes the next character literally; a lone `\` at the end matches
         // nothing.
-        '\\' => p.len() > 1 && !t.is_empty() && t[0] == p[1] && glob_segment_rec(&p[2..], &t[1..]),
+        '\\' => {
+            p.len() > 1
+                && !t.is_empty()
+                && t[0] == p[1]
+                && glob_segment_dp(&p[2..], &t[1..], stride, failed)
+        }
         '[' => {
             if t.is_empty() {
                 return false;
@@ -962,32 +1041,61 @@ fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
                 if negate {
                     matched = !matched;
                 }
-                matched && glob_segment_rec(&p[2 + close..], &t[1..])
+                matched && glob_segment_dp(&p[2 + close..], &t[1..], stride, failed)
             } else {
-                t[0] == '[' && glob_segment_rec(&p[1..], &t[1..])
+                t[0] == '[' && glob_segment_dp(&p[1..], &t[1..], stride, failed)
             }
         }
-        c => !t.is_empty() && t[0] == c && glob_segment_rec(&p[1..], &t[1..]),
+        c => !t.is_empty() && t[0] == c && glob_segment_dp(&p[1..], &t[1..], stride, failed),
     }
 }
 
 fn glob_components_match(pat_comps: &[&str], path_comps: &[&str], ignore_case: bool) -> bool {
+    let stride = path_comps.len() + 1;
+    let mut failed = if pat_comps.contains(&"**") {
+        vec![false; (pat_comps.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    glob_components_dp(pat_comps, path_comps, ignore_case, stride, &mut failed)
+}
+
+fn glob_components_dp(
+    mut pat_comps: &[&str],
+    path_comps: &[&str],
+    ignore_case: bool,
+    stride: usize,
+    failed: &mut [bool],
+) -> bool {
+    while pat_comps.len() >= 2 && pat_comps[0] == "**" && pat_comps[1] == "**" {
+        pat_comps = &pat_comps[1..];
+    }
     if pat_comps.is_empty() {
         return path_comps.is_empty();
     }
-    if pat_comps[0] == "**" {
-        for skip in 0..=path_comps.len() {
-            if glob_components_match(&pat_comps[1..], &path_comps[skip..], ignore_case) {
-                return true;
-            }
+    if !failed.is_empty() {
+        let idx = pat_comps.len() * stride + path_comps.len();
+        if failed[idx] {
+            return false;
         }
-        return false;
+        failed[idx] = true;
+    }
+    if pat_comps[0] == "**" {
+        return glob_components_dp(&pat_comps[1..], path_comps, ignore_case, stride, failed)
+            || (!path_comps.is_empty()
+                && glob_components_dp(pat_comps, &path_comps[1..], ignore_case, stride, failed));
     }
     if path_comps.is_empty() {
         return false;
     }
     glob_segment_matches(pat_comps[0], path_comps[0], ignore_case)
-        && glob_components_match(&pat_comps[1..], &path_comps[1..], ignore_case)
+        && glob_components_dp(
+            &pat_comps[1..],
+            &path_comps[1..],
+            ignore_case,
+            stride,
+            failed,
+        )
 }
 
 fn restic_pattern_matches(
@@ -1015,7 +1123,7 @@ fn restic_pattern_matches(
             slice
                 .last()
                 .is_some_and(|seg| glob_segment_matches(pat_comps[0], seg, ignore_case))
-        } else if trimmed.starts_with('/') {
+        } else if trimmed.starts_with('/') || pat_comps[0] == "**" {
             glob_components_match(&pat_comps, slice, ignore_case)
         } else {
             // Unanchored multi-component or wildcard pattern matches suffix OR full relative slice

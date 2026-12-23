@@ -12,7 +12,7 @@ Kirigami.Dialog {
     objectName: "removeDestinationDialog"
     // The prompt removes or discards something: «Cancel» takes the focus.
     readonly property bool cancelTakesFocus: true
-    title: Texts.labelArgs("remove_from_kestic_question", [dialog.destName])
+    title: i18n("Remove Destination?")
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
 
@@ -46,6 +46,18 @@ Kirigami.Dialog {
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 22
+        spacing: Kirigami.Units.smallSpacing
+
+        Controls.Label {
+            objectName: "removeDestinationNameLabel"
+            visible: dialog.destName !== ""
+            text: Texts.labelArgs("remove_from_kestic_question", [dialog.destName])
+            textFormat: Text.PlainText
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
         Controls.Label {
             text: i18n("Snapshots on this destination stay as they are.")
             wrapMode: Text.WordWrap

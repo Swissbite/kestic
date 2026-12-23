@@ -692,9 +692,12 @@ ActionScrollablePage {
                         Accessible.name: i18n("Filter log lines")
                         // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                         focusSequences: []
-                        Controls.ToolTip.text: rootWindow.findShortcutText
-                        Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
+                        WrappedToolTip {
+                            text: rootWindow.findShortcutText
+                            visible: logSearchField.text.length === 0 && (logSearchField.hovered || logSearchField.activeFocus)
+                                && rootWindow.findShortcutText !== ""
+                        }
                     }
 
                     Controls.ComboBox {

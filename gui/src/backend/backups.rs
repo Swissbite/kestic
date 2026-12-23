@@ -763,6 +763,12 @@ fn command_texts(
     };
     let backup_id_str = backup_id.map(QString::to_string);
     let dest_id_str = destination_id.map(QString::to_string);
+    let pending_forget_ids: std::collections::HashSet<BackupId> = state
+        .backups
+        .iter()
+        .filter(|b| b.pending_forget)
+        .map(|b| b.backup.id.clone())
+        .collect();
     render_command_texts(
         &state.config,
         &resolved,
@@ -770,6 +776,7 @@ fn command_texts(
         backup_id_str.as_deref(),
         dest_id_str.as_deref(),
         retention,
+        &pending_forget_ids,
     )
 }
 
@@ -780,6 +787,7 @@ fn render_command_texts(
     backup_id: Option<&str>,
     destination_id: Option<&str>,
     retention: Option<RetentionPolicy>,
+    pending_forget_ids: &std::collections::HashSet<BackupId>,
 ) -> String {
     let backup = backup_id
         .and_then(|id| BackupId::parse(id).ok())
@@ -813,7 +821,15 @@ fn render_command_texts(
                 config
                     .backups
                     .iter()
-                    .find(|b| b.destination_id == destination.id)
+                    .find(|b| {
+                        b.destination_id == destination.id && pending_forget_ids.contains(&b.id)
+                    })
+                    .or_else(|| {
+                        config
+                            .backups
+                            .iter()
+                            .find(|b| b.destination_id == destination.id)
+                    })
             })
             .flatten()
     });

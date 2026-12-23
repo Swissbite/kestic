@@ -385,9 +385,12 @@ Kirigami.ScrollablePage {
             // the restore area have none. Searching runs restic over every snapshot, so it
             // starts on Return only.
             focusSequences: []
-            Controls.ToolTip.text: rootWindow.findShortcutText
-            Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
             autoAccept: false
+            WrappedToolTip {
+                text: rootWindow.findShortcutText
+                visible: searchField.text.length === 0 && (searchField.hovered || searchField.activeFocus)
+                    && rootWindow.findShortcutText !== ""
+            }
             onAccepted: {
                 if (appBackend.daemon_usable && text.trim() !== "") {
                     page.endCompare();

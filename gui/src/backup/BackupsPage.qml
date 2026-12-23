@@ -226,10 +226,12 @@ Kirigami.ScrollablePage {
                         HoverHandler {
                             id: rowStatusHover
                         }
-                        Controls.ToolTip.text: row.statusTooltip
-                        Controls.ToolTip.visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
-                            && row.statusTooltip !== ""
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        WrappedToolTip {
+                            text: row.statusTooltip
+                            visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
+                                && row.statusTooltip !== ""
+                            delay: Kirigami.Units.toolTipDelay
+                        }
                     }
 
                     Controls.Label {
@@ -244,9 +246,12 @@ Kirigami.ScrollablePage {
                         HoverHandler {
                             id: rowNextHover
                         }
-                        Controls.ToolTip.text: row.nextScheduledAtTooltip
-                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        WrappedToolTip {
+                            text: row.nextScheduledAtTooltip
+                            visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
+                                && row.nextScheduledAtTooltip !== ""
+                            delay: Kirigami.Units.toolTipDelay
+                        }
                     }
 
                     Controls.Label {

@@ -837,7 +837,7 @@ Kirigami.ApplicationWindow {
                         text: Texts.label("show_command")
                         display: Controls.AbstractButton.IconOnly
                         Controls.ToolTip.visible: hovered || visualFocus
-                        Controls.ToolTip.text: text
+                        Controls.ToolTip.text: Texts.label("show_command")
                         Accessible.name: text
                         onClicked: {
                             settingsCommandDialog.cmdText = appBackend.getCommandText("version", "", "");

@@ -125,7 +125,7 @@ Kirigami.ScrollablePage {
                 text: Texts.label("show_command")
                 display: Controls.AbstractButton.IconOnly
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: text
+                Controls.ToolTip.text: Texts.label("show_command")
                 Accessible.name: text
                 enabled: page.destinationId !== ""
                 onClicked: rootWindow.openShowCommandDialog(

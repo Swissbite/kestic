@@ -1597,6 +1597,10 @@ msgid "Backup removed from Kestic"
 msgstr "Backup aus Kestic entfernt"
 
 #: gui/src/backup/RemoveBackupDialog.qml
+msgid "Remove Backup?"
+msgstr "Backup entfernen?"
+
+#: gui/src/backup/RemoveBackupDialog.qml
 msgid "Snapshots stay on the destination."
 msgstr "Snapshots bleiben auf dem Ziel."
 
@@ -3674,6 +3678,10 @@ msgid "Remove Destination"
 msgstr "Ziel entfernen"
 
 #: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Remove Destination?"
+msgstr "Ziel entfernen?"
+
+#: gui/src/destination/RemoveDestinationDialog.qml
 msgid "Snapshots on this destination stay as they are."
 msgstr "Snapshots auf diesem Ziel bleiben unverändert."
 
@@ -3699,10 +3707,6 @@ msgstr ""
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid "Run Maintenance"
 msgstr "Wartung ausführen"
-
-#: gui/src/destination/RunMaintenanceDialog.qml
-msgid "Run Maintenance on ‘%1’?"
-msgstr "Wartung für „%1“ ausführen?"
 
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid "Run Maintenance?"
@@ -5259,10 +5263,6 @@ msgstr "Versteckte Ordner anzeigen"
 #: gui/src/shared/ShowCommandDialog.qml
 msgid "Command"
 msgstr "Befehl"
-
-#: gui/src/shared/ShowCommandDialog.qml
-msgid "Command · %1"
-msgstr "Befehl · %1"
 
 #: gui/src/shared/ShowCommandDialog.qml
 msgid "restic command (without passwords):"
