@@ -11,7 +11,7 @@ Kestic lets you recover a single accidentally deleted file, an older version of 
 
 ## Quick recipes: what to click
 
-- **Recover one deleted file:** Open **Snapshots** → select your backup → use **Search** (or click a snapshot from *before* the file was deleted) → select the file → click **Restore…** (on a **Search** hit row or in a snapshot's context menu; while **Browsing**, the button is **Restore Selection…**, or **Restore All…** when everything is selected) → keep the default **Into a new folder** → click **Restore Now** → click **Open Folder**.
+- **Recover one deleted file:** Open **Snapshots** → select your backup → use **Search** (or click a snapshot from *before* the file was deleted) → select the file → click **Restore…** (on a **Search** hit row or in a snapshot's context menu; while browsing, the button is **Restore Selection…**, or **Restore All…** when everything is selected) → keep the default **Into a new folder** → click **Restore Now** → click **Open Folder**.
 - **Recover an older version of a folder:** Open **Snapshots** → select your backup → pick the date you want → browse to and select the folder → click **Restore Selection…** → restore **Into a new folder** first so you can inspect the files in Dolphin safely before replacing anything.
 
 ## Browse, compare, or search snapshots
@@ -21,7 +21,7 @@ Kestic lets you recover a single accidentally deleted file, an older version of 
    - **Browse:** Select a snapshot to look through its folders and pick specific files or folders.
    - **Compare:** Select two snapshots and click **Compare…** (`restic diff`) to see which files were added, modified, or removed between those two points in time.
    - **Search:** Type a file or folder name (or part of it, for example `.pdf` or `report`) into **Search for a file or folder** to find matching versions across snapshots when you are not sure which date still had it *(search matches literal text, not wildcards like `*`)*.
-3. While **Browsing**, click **Restore Selection…** (or **Restore All…** when the entire snapshot is selected). In **Search** hit rows and a snapshot's context menu, the action is called **Restore…**.
+3. While browsing, click **Restore Selection…** (or **Restore All…** when the entire snapshot is selected). In **Search** hit rows and a snapshot's context menu, the action is called **Restore…**.
 
 ## Choose where to restore
 

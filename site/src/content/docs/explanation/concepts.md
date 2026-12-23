@@ -67,7 +67,7 @@ If you already know `restic`, this table shows where each restic concept and act
 | `restic unlock` | Error banner → **Release Lock…** (backup/run) or **Unlock…** (destination) when a stale lock blocks a run |
 | `restic ls`, `find`, `diff`, `restore`, `mount` | **Snapshots** (browse, **Mount as Folder…**, **Search**, **Compare…**, **Restore Selection…** / **Restore All…** / **Restore…** with dry-run **Preview** before any overwrite) |
 | `restic forget <id>` + `prune` (manual deletion) | **Snapshots** → snapshot list → **Delete…** / **Delete Snapshot…** (with space-freed preview before **Delete Permanently**; see [Delete snapshots](../guides/delete-snapshots.md)) |
-| `restic key add` / `key remove` (rotation & kit check) | Destination → **Security** → **Recovery Kit** (**Test Recovery Kit…**, **Regenerate Kit…**) and **Change Repository Password…** *(rotates safely via staged `key add` + `key remove`)* |
+| `restic key add` / `key remove` (rotation & kit check) | Destination → **Security** → **Recovery Kit** (**Test Recovery Kit…**, **Renew Kit…**) and **Change Repository Password…** *(rotates safely via staged `key add` + `key remove`)* |
 | Exact command line & arguments | **Show Command** (available in `⋮` menus and action dialogs everywhere, even outside Expert Mode) and **History → Commands** |
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND`, backend env vars | Destination `⋮` → **Copy Shell Environment** (uses `kestic secret get`, never exposes plaintext secrets) |
 | Non-Kestic / untagged snapshots | **Snapshots → Other snapshots** (browsable, mountable, and restorable; kept read-only unless you opt in to unassigned retention or guided cleanup) |

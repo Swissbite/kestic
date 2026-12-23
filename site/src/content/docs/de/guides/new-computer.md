@@ -26,7 +26,7 @@ Kestic legt bereits beim Anlegen des ersten Backups ein Wiederherstellungs-Kit a
 
 > Bewahren Sie Ihr einziges Wiederherstellungs-Kit niemals auf demselben Computer, auf demselben Backup-Laufwerk oder in demselben Repository auf, das es entsperrt.
 
-<h2 id="test-recovery-kit">Wiederherstellungs-Kit prüfen und Erinnerungen einrichten</h2>
+## Wiederherstellungs-Kit prüfen und Erinnerungen einrichten
 
 Sie können jederzeit zerstörungsfrei überprüfen, ob Ihr offline aufbewahrtes Wiederherstellungs-Kit noch lesbar ist und Ihr Repository entsperrt – ohne etwas am Ziel zu verändern und ohne die Passphrase zu speichern:
 

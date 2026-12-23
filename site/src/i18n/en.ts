@@ -223,7 +223,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     powerPoints: [
       {
         term: "Expert mode",
-        text: "Raw restic excludes with linter warnings and one-click fixes for ineffective negations, missing $ before HOME/…, and duplicate or redundant rules (plus importing anchored folders into Excluded Folders and cleaning up missing folders), case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
+        text: "Raw restic excludes with rule warnings and one-click fixes for ineffective negations, missing $ before HOME/…, and duplicate or redundant rules (plus importing anchored folders into Excluded Folders and cleaning up missing folders), case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
       },
       {
         term: "Existing repositories",

@@ -26,7 +26,7 @@ Kestic creates a recovery kit during first-backup setup, and you can create or r
 
 > Never keep your only recovery kit on the same computer, on the same backup drive, or inside the same repository it unlocks.
 
-<h2 id="test-recovery-kit">Test your recovery kit and set reminders</h2>
+## Test your recovery kit and set reminders
 
 You can verify at any time that your offline recovery kit is readable and still unlocks your repository — without changing anything on the destination and without saving the passphrase:
 
