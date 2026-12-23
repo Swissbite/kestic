@@ -44,12 +44,14 @@ fn issue_772_dangling_and_typed_symlinks_in_cleanup() {
     std::fs::create_dir_all(locked_parent.join("inner")).expect("create locked/inner");
     std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
         .expect("chmod 000 locked");
-    let _guard = RestoreModeGuard(locked_parent.clone(), 0o700);
+    let _guard = RestoreModeGuard(locked_parent, 0o700);
 
     let abs_dangling_slash = format!("{}/", dangling.display());
+    let abs_dangling_dot = format!("{}/.", dangling.display());
     let folders = vec![
         "$HOME/dangling".to_string(),
         abs_dangling_slash.clone(),
+        abs_dangling_dot.clone(),
         "$HOME/file_link".to_string(),
         "$HOME/dir_link".to_string(),
         "$HOME/Dangling_Anc/child".to_string(),
@@ -59,6 +61,7 @@ fn issue_772_dangling_and_typed_symlinks_in_cleanup() {
     let lines_text = [
         "$HOME/dangling",
         &abs_dangling_slash,
+        &abs_dangling_dot,
         "$HOME/file_link",
         "$HOME/dir_link",
         "$HOME/Dangling_Anc/child",

@@ -210,6 +210,7 @@ fn issue_772_maintenance_command_prefers_pending_forget_and_omits_when_zero() {
         keep_monthly: None,
         ..RetentionPolicy::default()
     };
+    let clean_id = clean_backup.id.clone();
     let clean_tag = clean_backup.tag();
     config.backups.push(clean_backup);
 
@@ -228,7 +229,7 @@ fn issue_772_maintenance_command_prefers_pending_forget_and_omits_when_zero() {
     config.backups.push(pending_backup);
 
     let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
-    let pending_ids: HashSet<BackupId> = [pending_id].into_iter().collect();
+    let pending_ids: HashSet<BackupId> = [pending_id.clone()].into_iter().collect();
 
     // (a) pendingForgetCount > 0: prefers pending_forget backup's tag and retention policy.
     let cmd_pending = render_command_texts(
@@ -275,5 +276,26 @@ fn issue_772_maintenance_command_prefers_pending_forget_and_omits_when_zero() {
     assert!(
         cmd_zero.contains(" prune") && cmd_zero.contains(" check"),
         "(b) pendingForgetCount == 0 must still include prune and check: {cmd_zero}"
+    );
+
+    // (c) Multiple pending_forget backups on the same destination emit ForgetPlan for each.
+    let both_pending: HashSet<BackupId> = [clean_id, pending_id].into_iter().collect();
+    let cmd_both = render_command_texts(
+        &config,
+        &resolved,
+        &[
+            CommandKind::ForgetPlan,
+            CommandKind::ForgetSnapshots,
+            CommandKind::Prune,
+            CommandKind::Check,
+        ],
+        None,
+        Some(&dest_id_str),
+        None,
+        &both_pending,
+    );
+    assert!(
+        cmd_both.contains(&clean_tag) && cmd_both.contains(&pending_tag),
+        "(c) multiple pending_forget backups must each appear in ForgetPlan: {cmd_both}"
     );
 }

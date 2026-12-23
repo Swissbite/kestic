@@ -60,11 +60,6 @@ fn simple_lowercase(s: &str) -> String {
     out
 }
 
-fn trim_trailing_slashes(s: &str) -> &str {
-    let trimmed = s.trim_end_matches('/');
-    if trimmed.is_empty() { "/" } else { trimmed }
-}
-
 fn has_dangling_ancestor_symlink(target: &Path) -> bool {
     for ancestor in target.ancestors().skip(1) {
         if ancestor.as_os_str().is_empty() {
@@ -164,7 +159,7 @@ fn resolve_literal_folder_rule(trimmed: &str, home_dir: Option<&Path>) -> Option
         return Some(expand_folder_rule_path(trimmed, home_dir));
     }
     if trimmed.starts_with('/') {
-        return Some(PathBuf::from(trim_trailing_slashes(trimmed)));
+        return Some(expand_folder_rule_path(trimmed, None));
     }
     None
 }
@@ -188,7 +183,7 @@ fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Optio
         return Some(expand_folder_rule_path(&unescaped, home_dir));
     }
     if raw.starts_with('/') && !raw.contains('$') {
-        return Some(PathBuf::from(trim_trailing_slashes(&unescaped)));
+        return Some(expand_folder_rule_path(&unescaped, None));
     }
     None
 }

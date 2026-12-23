@@ -2036,8 +2036,10 @@ fn issue_772_lint_ineffective_negation_and_env_overlap_differential_restic() {
         let fake_home = env.root().join("home_alice");
         let work_dir = fake_home.join("work");
         let dir_inner = fake_home.join("dir").join("inner");
+        let sub_sub_work = fake_home.join("sub").join("sub");
         write_file(&work_dir, "secret.txt", b"secret");
         write_file(&dir_inner, "keep.txt", b"keep");
+        write_file(&sub_sub_work, "work", b"rel");
 
         let dry_run_includes = |rules_text: &str, target_file: &Path, case_name: &str| -> bool {
             let excl_file = env.root().join(format!("{case_name}.excl"));
@@ -2048,6 +2050,7 @@ fn issue_772_lint_ineffective_negation_and_env_overlap_differential_restic() {
                 .arg(&fake_home)
                 .env("HOME", &fake_home)
                 .env("USER_SUB", "home_alice")
+                .env("SUB", "sub")
                 .env("RESTIC_REPOSITORY", &env.repo_dir)
                 .env("RESTIC_PASSWORD", &env.repo_pw)
                 .env("RESTIC_CACHE_DIR", &env.rig.cache_dir)
@@ -2067,6 +2070,7 @@ fn issue_772_lint_ineffective_negation_and_env_overlap_differential_restic() {
 
         let inner_file = dir_inner.join("keep.txt");
         let work_file = work_dir.join("secret.txt");
+        let rel_work_file = sub_sub_work.join("work");
 
         // (a1) `dir` + `dir/*` + `!dir/inner`: restic excludes `dir/inner/keep.txt` -> linter warns.
         let rules_a1 = "dir\ndir/*\n!dir/inner";
@@ -2120,6 +2124,44 @@ fn issue_772_lint_ineffective_negation_and_env_overlap_differential_restic() {
         );
         assert_eq!(warn_a4[0].kind, ExcludeLintKind::IneffectiveNegation);
 
+        // (a5) `$HOME/dir` negated by `!${HOME}/dir` or `!<home>/dir` -> restic includes -> zero warnings.
+        let rules_a5_brace = "$HOME/dir\n!${HOME}/dir\n$HOME/dir/*\n!$HOME/dir/inner";
+        assert!(
+            dry_run_includes(rules_a5_brace, &inner_file, "a5_brace"),
+            "{label} (a5): restic must include dir/inner/keep.txt when `!${{HOME}}/dir` negated `$HOME/dir`"
+        );
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(rules_a5_brace)).is_empty(),
+            "{label} (a5): `!${{HOME}}/dir` negating `$HOME/dir` must not warn IneffectiveNegation"
+        );
+        let rules_a5_abs = format!(
+            "$HOME/dir\n!{}/dir\n$HOME/dir/*\n!$HOME/dir/inner",
+            fake_home.display()
+        );
+        assert!(
+            dry_run_includes(&rules_a5_abs, &inner_file, "a5_abs"),
+            "{label} (a5): restic must include dir/inner/keep.txt when `!<home>/dir` negated `$HOME/dir`"
+        );
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(&rules_a5_abs)).is_empty(),
+            "{label} (a5): `!<home>/dir` negating `$HOME/dir` must not warn IneffectiveNegation"
+        );
+
+        // (a6) `dir` + `!dir` + `d*` + `!dir/inner`: later wildcard re-excludes `dir` -> restic excludes -> warns.
+        let rules_a6 = "dir\n!dir\nd*\n!dir/inner";
+        assert!(
+            !dry_run_includes(rules_a6, &inner_file, "a6"),
+            "{label} (a6): restic must exclude dir/inner/keep.txt when `d*` re-excludes `dir`"
+        );
+        let warn_a6 = lint_exclude_rules(&ExcludeRules::from_text(rules_a6));
+        assert_eq!(
+            warn_a6.len(),
+            1,
+            "{label} (a6): re-exclusion by `d*` must still report IneffectiveNegation: {warn_a6:?}"
+        );
+        assert_eq!(warn_a6[0].kind, ExcludeLintKind::IneffectiveNegation);
+        assert_eq!(warn_a6[0].line_number, 4);
+
         // (b1) `$HOME/work` + `!<home>/work` + `$HOME/work`: line 3 is load-bearing in restic
         // (removing it includes `work/secret.txt`), so linter must emit zero DuplicateRule warnings.
         let abs_work = work_dir.to_string_lossy();
@@ -2158,6 +2200,17 @@ fn issue_772_lint_ineffective_negation_and_env_overlap_differential_restic() {
         assert!(
             lint_exclude_rules(&ExcludeRules::from_text(&rules_b3_full)).is_empty(),
             "{label} (b3): mid-path `$USER_SUB` overridden by `!<abs>/work` must not warn DuplicateRule"
+        );
+
+        // (b4) Relative env var `$SUB/work` + `!$SUB/sub/work` + `$SUB/work` (`SUB=sub`):
+        // restic excludes `sub/sub/work` with all 3 lines and includes it without line 3.
+        let rules_b4_full = "$SUB/work\n!$SUB/sub/work\n$SUB/work";
+        let rules_b4_drop = "$SUB/work\n!$SUB/sub/work";
+        assert!(!dry_run_includes(rules_b4_full, &rel_work_file, "b4_full"));
+        assert!(dry_run_includes(rules_b4_drop, &rel_work_file, "b4_drop"));
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(rules_b4_full)).is_empty(),
+            "{label} (b4): relative `$SUB/work` overridden by `!$SUB/sub/work` must not warn DuplicateRule"
         );
     }
 }

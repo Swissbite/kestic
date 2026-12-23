@@ -41,7 +41,7 @@ fn issue_772_symlinks_and_permission_denied_in_import() {
     std::fs::create_dir_all(locked_dir.join("sub")).expect("create locked/sub");
     std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o000))
         .expect("chmod 000 locked");
-    let _guard = RestoreModeGuard(locked_dir.clone(), 0o700);
+    let _guard = RestoreModeGuard(locked_dir, 0o700);
 
     let lines_text = [
         "$HOME/dangling",
