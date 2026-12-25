@@ -169,7 +169,7 @@ fn checkout_short_commit() -> String {
 /// AC-M3-11-4 (a), (b), (e): the daemon's startup line in the journal names (a) the package
 /// version, (b) the Git hash of the build, which is the checked-out commit, and (e) the PID.
 /// Before and after a package update only the commit differs, so it is the one way to see which
-/// build runs. (c) `-dirty` and (d) `unknown`: `m3_s11_build_label.rs`.
+/// build runs. (c) `-dirty` and (d) `unknown`: `build-stamp/src/{commit,version}/tests.rs`.
 #[test]
 fn s11_startup_line_names_version_and_build_commit() {
     run_isolated_test_with_keyring(

@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
 //! M4-S05: the speed of a running restore, from the growth of `bytes_restored`.
 
-use kestic_core::transfer_speed::TransferSpeed;
+use super::*;
 use time::Duration;
 use time::macros::datetime;
 

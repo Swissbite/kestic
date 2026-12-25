@@ -531,3 +531,211 @@ fn ac_m9_706_4_on_connect_due_slot_preserves_backoff_and_exhaustion() {
     assert!(exhausted.backoff_exhausted_until_next_slot);
     assert!(!exhausted.should_start_now);
 }
+
+fn zurich_tz() -> TimezoneSpec {
+    TimezoneSpec::Named("Europe/Zurich".to_string())
+}
+
+fn zdt_at(year: i16, month: i8, day: i8, hour: u8, minute: u8) -> OffsetDateTime {
+    let date = Date::new(year, month, day).expect("valid date");
+    resolve_local_slot(date, hour, minute, &zurich_tz().resolve()).expect("unique Zurich time")
+}
+
+fn anchor_destination(maintenance: MaintenanceSchedule) -> Destination {
+    let mut dest = Destination::new(
+        "NAS",
+        crate::model::DestinationKind::Local {
+            path: "/tmp/kestic-anchor-test-dest".into(),
+        },
+    )
+    .expect("dest");
+    dest.maintenance = maintenance;
+    dest
+}
+
+fn anchor_maintenance_at(
+    dest: &Destination,
+    state: &DestinationMaintenanceState,
+    now: OffsetDateTime,
+) -> DestinationMaintenanceNeed {
+    evaluate_destination_maintenance(
+        &DestinationMaintenanceEvalInput {
+            destination: dest,
+            state,
+            has_pending_forget: false,
+            global_pause: None,
+            destination_busy: false,
+            destination_reachable: true,
+            has_permanent_error: false,
+        },
+        &SystemEnvironment::desktop_connected(),
+        now,
+        &zurich_tz(),
+    )
+}
+
+fn anchor_backup_with(schedule: Schedule) -> Backup {
+    let dest = anchor_destination(MaintenanceSchedule::default());
+    let mut backup = Backup::new(
+        "Documents",
+        crate::model::Source::folder("/tmp/kestic-anchor-test-src"),
+        dest.id,
+    )
+    .expect("backup");
+    backup.schedule = schedule;
+    backup
+}
+
+fn anchor_backup_at(
+    backup: &Backup,
+    rs: &BackupRuntimeState,
+    last_success_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> BackupScheduleEvaluation {
+    evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup,
+            runtime_state: rs,
+            last_success_at,
+            overdue_anchor_at: rs.overdue_anchor_at,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: false,
+            on_connect_armed_at: None,
+        },
+        &SystemEnvironment::desktop_connected(),
+        now,
+        &zurich_tz(),
+    )
+}
+
+fn anchor_daily(hour: u8, minute: u8) -> MaintenanceEntrySchedule {
+    MaintenanceEntrySchedule::Daily {
+        time: crate::schedule::TimeOfDay::new(hour, minute).expect("valid time"),
+    }
+}
+
+/// AC-M3-01-8 (a), (b): a destination registered the day before has never run `check`; at 16:31
+/// «Verify: daily 16:32» is saved. Without the anchor the slot of the day before would count as
+/// missed (counter-check); with it there is (a) no maintenance at 16:31 and (b) the first
+/// `check` is due at 16:32.
+#[test]
+fn ac_m3_01_8_a_b_new_check_schedule_first_runs_at_its_slot() {
+    let registered = zdt_at(2026, 11, 20, 10, 0);
+    let saved = zdt_at(2026, 11, 21, 16, 31);
+    let old = MaintenanceSchedule::default();
+    let new = MaintenanceSchedule {
+        check: anchor_daily(16, 32),
+        ..MaintenanceSchedule::default()
+    };
+    let dest = anchor_destination(new.clone());
+    let mut state = DestinationMaintenanceState {
+        baseline_at: Some(registered),
+        ..DestinationMaintenanceState::default()
+    };
+    assert!(
+        anchor_maintenance_at(&dest, &state, saved).check_due,
+        "counter-check: without the anchor yesterday's slot would be caught up"
+    );
+
+    anchor_changed_maintenance_schedules(&mut state, &old, &new, saved);
+    let at_save = anchor_maintenance_at(&dest, &state, saved);
+    assert!(!at_save.due_now, "(a) no maintenance at 16:31");
+    let at_slot = anchor_maintenance_at(&dest, &state, zdt_at(2026, 11, 21, 16, 32));
+    assert!(at_slot.check_due, "(b) first check due at 16:32");
+}
+
+/// AC-M3-01-8 (c), (d), (e): a backup «daily 12:00» that last succeeded yesterday 12:00 is
+/// changed to «daily 14:00» today at 15:00. Without the anchor today's 14:00 would be caught up at
+/// once and tomorrow would be overdue (counter-checks); with it (c) nothing starts at 15:00,
+/// (d) the next run is due tomorrow at 14:00 and (e) the overdue count starts at the change, so
+/// tomorrow's slot is the only missed one and the backup is not overdue.
+#[test]
+fn ac_m3_01_8_c_d_e_changed_backup_schedule_does_not_catch_up_at_once() {
+    let last_success = zdt_at(2026, 11, 20, 12, 0);
+    let changed = zdt_at(2026, 11, 21, 15, 0);
+    let backup = anchor_backup_with(Schedule::Daily {
+        time: crate::schedule::TimeOfDay::new(14, 0).expect("valid time"),
+    });
+    let mut rs = BackupRuntimeState {
+        baseline_at: Some(zdt_at(2026, 11, 1, 9, 0)),
+        ..BackupRuntimeState::default()
+    };
+    assert!(
+        anchor_backup_at(&backup, &rs, Some(last_success), changed).should_start_now,
+        "counter-check: without the anchor today's 14:00 would be caught up"
+    );
+    let tomorrow_1400 = zdt_at(2026, 11, 22, 14, 0);
+    assert!(
+        anchor_backup_at(&backup, &rs, Some(last_success), tomorrow_1400).is_overdue,
+        "counter-check: without the anchor tomorrow would be overdue"
+    );
+
+    anchor_backup_schedule_at(&mut rs, changed);
+    assert!(
+        !anchor_backup_at(&backup, &rs, Some(last_success), changed).should_start_now,
+        "(c) nothing starts at 15:00"
+    );
+    let tomorrow = anchor_backup_at(&backup, &rs, Some(last_success), tomorrow_1400);
+    assert_eq!(
+        tomorrow.due_slot,
+        Some(tomorrow_1400),
+        "(d) next run tomorrow at 14:00"
+    );
+    assert_eq!(
+        tomorrow.missed_slots_for_overdue, 1,
+        "(e) overdue count starts at the change"
+    );
+}
+
+/// AC-M3-01-8 (f), (g): switching a backup from «manual only» to «daily 12:00» at 15:00 still
+/// counts from the switch: (f) nothing starts at 15:00 and (g) the first run is due tomorrow at
+/// 12:00.
+#[test]
+fn ac_m3_01_8_f_g_switch_from_manual_only_counts_from_the_switch() {
+    let switched = zdt_at(2026, 11, 21, 15, 0);
+    let backup = anchor_backup_with(Schedule::Daily {
+        time: crate::schedule::TimeOfDay::new(12, 0).expect("valid time"),
+    });
+    let mut rs = BackupRuntimeState::default();
+    anchor_backup_schedule_at(&mut rs, switched);
+    assert!(
+        !anchor_backup_at(&backup, &rs, None, switched).should_start_now,
+        "(f) nothing starts at 15:00"
+    );
+    let tomorrow = anchor_backup_at(&backup, &rs, None, zdt_at(2026, 11, 22, 12, 0));
+    assert_eq!(
+        tomorrow.due_slot,
+        Some(zdt_at(2026, 11, 22, 12, 0)),
+        "(g) first run tomorrow at 12:00"
+    );
+}
+
+/// AC-M3-01-8 (h): only the verify schedule changes on Monday 10:00 while Sunday's clean-up slot
+/// was missed: the clean-up schedule keeps its anchor and still catches up its missed slot, while
+/// the changed verify schedule is not due.
+#[test]
+fn ac_m3_01_8_h_unchanged_schedule_keeps_its_anchor() {
+    let last_prune = zdt_at(2026, 11, 15, 12, 0);
+    let changed = zdt_at(2026, 11, 23, 10, 0);
+    let old = MaintenanceSchedule::default();
+    let new = MaintenanceSchedule {
+        check: anchor_daily(9, 0),
+        ..MaintenanceSchedule::default()
+    };
+    let dest = anchor_destination(new.clone());
+    let mut state = DestinationMaintenanceState {
+        baseline_at: Some(zdt_at(2026, 11, 1, 9, 0)),
+        last_prune_at: Some(last_prune),
+        ..DestinationMaintenanceState::default()
+    };
+    anchor_changed_maintenance_schedules(&mut state, &old, &new, changed);
+    let need = anchor_maintenance_at(&dest, &state, changed);
+    assert!(need.prune_due, "(h) missed clean-up slot still caught up");
+    assert!(!need.check_due, "changed verify schedule not due");
+}

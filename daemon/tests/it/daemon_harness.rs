@@ -8,12 +8,16 @@
 
 use crate::common;
 use common::daemon_rig::{
-    DaemonRig, TEST_SCHEDULER_TICK_INTERVAL, TestDaemonOpts, sandbox_run_config, spawn_test_daemon,
+    DaemonRig, TEST_SCHEDULER_TICK_INTERVAL, TestDaemonOpts, TickClock, sandbox_run_config,
+    spawn_test_daemon,
 };
 use common::fakes::StdFakes;
 use common::isolation::{latest_variant, run_isolated_test};
 use common::restic_spy::ResticWrapper;
+use common::state_wait::{backup_summary, wait_for_state};
+use kestic_core::model::{RunKind, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_daemon::service::DaemonRunConfig;
 use kestic_test_support::wait::wait_until_within;
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
@@ -312,6 +316,78 @@ fn test_daemon_fast_scheduler_tick_interval() {
                 fast_start.elapsed()
             );
             rig_fast.daemon.stop();
+        },
+    );
+}
+
+/// #788-4: `TestDaemonOpts::new` keeps `enable_meta_snapshots = false` for transition parity,
+/// while `TestDaemonOpts::with_meta_snapshots` matches `DaemonRunConfig::default()` (`true`) and
+/// `DaemonRig::start_with_meta` writes a metadata snapshot for a newly added backup.
+#[test]
+fn test_daemon_meta_snapshots_parity_constructors() {
+    run_isolated_test(
+        "test_daemon_meta_snapshots_parity_constructors",
+        "KESTIC_788_META_PARITY_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let clock = Arc::new(TickClock::new(datetime!(2026-12-01 10:00:00 UTC)));
+
+            // (a) TestDaemonOpts::new keeps enable_meta_snapshots off during transition
+            assert!(
+                !TestDaemonOpts::new("meta-off", KESTIC_BUS_NAME, &variant.bin, clock.clone())
+                    .enable_meta_snapshots,
+                "(a) TestDaemonOpts::new defaults enable_meta_snapshots to false"
+            );
+
+            // (b) TestDaemonOpts::with_meta_snapshots matches DaemonRunConfig::default() (true)
+            let prod_default = DaemonRunConfig::default().enable_meta_snapshots;
+            assert!(
+                prod_default,
+                "(b) production DaemonRunConfig::default() enables metadata snapshots"
+            );
+            assert_eq!(
+                TestDaemonOpts::with_meta_snapshots(
+                    "meta-on",
+                    KESTIC_BUS_NAME,
+                    &variant.bin,
+                    clock
+                )
+                .enable_meta_snapshots,
+                prod_default,
+                "(b) TestDaemonOpts::with_meta_snapshots matches production default"
+            );
+
+            // (c) DaemonRig::start_with_meta writes a metadata snapshot and clears meta_pending
+            let rig = DaemonRig::start_with_meta(
+                root,
+                &variant,
+                "MetaParity",
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| o.enable_monitors = false,
+            );
+            let fx = rig.add_backup("MetaParity", |_| {});
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "metadata snapshot written and finished ok",
+                |s| {
+                    !backup_summary(s, &fx.backup.id).meta_pending
+                        && s.recent_runs.iter().any(|r| {
+                            matches!(r.kind(), RunKind::Meta { backup_id: Some(b) } if b == fx.backup.id)
+                                && r.status() == RunStatus::Ok
+                        })
+                },
+            );
+            let runs = rig.daemon.client.get_state().expect("GetState").recent_runs;
+            assert!(
+                runs.iter().any(|r| {
+                    matches!(r.kind(), RunKind::Meta { backup_id: Some(b) } if b == fx.backup.id)
+                        && r.status() == RunStatus::Ok
+                }),
+                "(c) RunKind::Meta run finished Ok for the new backup"
+            );
+            rig.daemon.stop();
         },
     );
 }

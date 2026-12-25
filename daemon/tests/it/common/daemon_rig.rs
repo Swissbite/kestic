@@ -121,7 +121,8 @@ pub struct TestDaemonOpts<'a> {
     pub gui_binary: Option<PathBuf>,
     /// The `-F` file of every ssh call of the daemon; `None` keeps the default of ssh.
     pub ssh_config: Option<PathBuf>,
-    /// The scheduler writes metadata snapshots; provisional default pending #788-4 decision.
+    /// Whether the scheduler writes metadata snapshots (off by default in [`Self::new`];
+    /// enabled in [`Self::with_meta_snapshots`] and [`DaemonRig::start_with_meta`]).
     pub enable_meta_snapshots: bool,
     /// Injectable journal reader for diagnostic export tests.
     pub journal_reader: Option<Arc<dyn JournalReader>>,
@@ -163,6 +164,19 @@ impl<'a> TestDaemonOpts<'a> {
             journal_reader: None,
             scheduler_tick_interval: TEST_SCHEDULER_TICK_INTERVAL,
             scheduler_tick_counter: None,
+        }
+    }
+
+    /// Like [`Self::new`], with metadata snapshots enabled to match [`DaemonRunConfig::default`].
+    pub fn with_meta_snapshots(
+        sub_name: &'a str,
+        bus_name: &'a str,
+        restic_bin: &'a Path,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            enable_meta_snapshots: true,
+            ..Self::new(sub_name, bus_name, restic_bin, clock)
         }
     }
 
@@ -390,6 +404,20 @@ impl DaemonRig {
             start,
             configure,
         )
+    }
+
+    /// Like [`Self::start`], with metadata snapshots enabled to match [`DaemonRunConfig::default`].
+    pub fn start_with_meta(
+        root: &Path,
+        variant: &ResticVariant,
+        base: &str,
+        start: OffsetDateTime,
+        configure: impl FnOnce(&mut TestDaemonOpts<'_>),
+    ) -> Self {
+        Self::start(root, variant, base, start, |o| {
+            o.enable_meta_snapshots = true;
+            configure(o);
+        })
     }
 
     /// Like [`Self::start`], but with an explicit sandbox sub-directory `sub` below `root` and
