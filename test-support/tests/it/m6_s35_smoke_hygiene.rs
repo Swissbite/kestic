@@ -471,3 +471,128 @@ fn ac_m6_35_6_smoke_shared_macros_and_tables() {
         legacy.join("\n")
     );
 }
+
+/// Wave 1C (#791): `smoke_finish` guards `g_smoke_failed`, split files are registered, and
+/// functions in split/touched C++ smoke files stay at most 150 lines.
+#[test]
+fn wave_1c_smoke_splits_and_guards() {
+    let root = workspace_root();
+    let smoke_dir = root.join("gui/src/smoke");
+    assert!(
+        !smoke_dir.join("smoke_m2.cpp").exists(),
+        "smoke_m2.cpp should be replaced by domain-named split files"
+    );
+    let build_rs = fs::read_to_string(root.join("gui/build.rs")).expect("read gui/build.rs");
+    for rel in [
+        "src/smoke/smoke_backup_excludes.cpp",
+        "src/smoke/smoke_backup_exclude_picker.cpp",
+        "src/smoke/smoke_backup_retention.cpp",
+        "src/smoke/smoke_input_self_check.cpp",
+    ] {
+        assert!(root.join("gui").join(rel).is_file(), "missing {rel}");
+        assert!(
+            build_rs.contains(rel),
+            "gui/build.rs SMOKE_CPP_FILES missing {rel}"
+        );
+    }
+
+    let helper = fs::read_to_string(smoke_dir.join("smoke_helper.cpp")).expect("read smoke_helper.cpp");
+    let finish_start = helper.find("void smoke_finish(").expect("smoke_finish in smoke_helper.cpp");
+    let exit0 = helper[finish_start..].find("QCoreApplication::exit(0)").expect("exit(0) in smoke_finish");
+    assert!(
+        helper[finish_start..finish_start + exit0].contains("g_smoke_failed"),
+        "smoke_finish must guard g_smoke_failed before calling QCoreApplication::exit(0)"
+    );
+
+    let wave_1c_files = [
+        "gui/src/smoke/smoke_backup_excludes.cpp",
+        "gui/src/smoke/smoke_backup_exclude_picker.cpp",
+        "gui/src/smoke/smoke_backup_retention.cpp",
+        "gui/src/smoke/smoke_input_self_check.cpp",
+        "gui/src/smoke/smoke_m1.cpp",
+        "gui/src/smoke/smoke_m4_restore.cpp",
+        "gui/src/smoke/smoke_m6_a11y_dialogs.cpp",
+        "gui/src/smoke/smoke_m6_onboarding.cpp",
+        "gui/src/smoke/smoke_m7_s573.cpp",
+        "gui/src/smoke/smoke_m8_s551.cpp",
+        "gui/src/smoke/smoke_m8_s552.cpp",
+        "gui/src/smoke/smoke_layout_invariants.cpp",
+    ];
+    let mut oversized = Vec::new();
+    for rel in wave_1c_files {
+        let text = fs::read_to_string(root.join(rel)).expect("read wave 1c smoke file");
+        let lines: Vec<&str> = text.lines().collect();
+        let mut depth: i32 = 0;
+        let mut ns_depth: i32 = 0;
+        let mut fn_start: Option<usize> = None;
+        let mut in_raw_str = false;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if in_raw_str {
+                if trimmed.contains(")QML\"") {
+                    in_raw_str = false;
+                }
+                continue;
+            }
+            if trimmed.contains("R\"QML(") {
+                in_raw_str = true;
+                continue;
+            }
+            if trimmed.starts_with("//") || trimmed.starts_with('#') {
+                continue;
+            }
+            if trimmed.starts_with("namespace ") && trimmed.ends_with('{') {
+                ns_depth += 1;
+                depth += 1;
+                continue;
+            }
+            if depth == ns_depth
+                && fn_start.is_none()
+                && trimmed.contains('(')
+                && !trimmed.ends_with(';')
+                && !trimmed.starts_with("struct ")
+                && !trimmed.starts_with("class ")
+                && !trimmed.starts_with("using ")
+            {
+                fn_start = Some(idx + 1);
+            }
+            let mut in_str = false;
+            let mut esc = false;
+            for ch in line.chars() {
+                if in_str {
+                    if esc {
+                        esc = false;
+                    } else if ch == '\\' {
+                        esc = true;
+                    } else if ch == '"' {
+                        in_str = false;
+                    }
+                    continue;
+                }
+                if ch == '"' {
+                    in_str = true;
+                } else if ch == '{' {
+                    depth += 1;
+                } else if ch == '}' {
+                    depth -= 1;
+                }
+            }
+            if depth < ns_depth {
+                ns_depth = depth;
+            }
+            if depth == ns_depth
+                && let Some(start) = fn_start.take()
+            {
+                let len = (idx + 1) - start + 1;
+                if len > 150 {
+                    oversized.push(format!("{rel}:{start}-{}: {len} lines", idx + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        oversized.is_empty(),
+        "Wave 1C C++ smoke functions exceed 150 lines:\n{}",
+        oversized.join("\n")
+    );
+}

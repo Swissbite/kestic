@@ -346,13 +346,15 @@ int s01_restic_outdated_checks(QQuickWindow* w, const QString& lang, const QStri
     return 0;
 }
 
-int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
-    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
-    const bool expect_other_repo = qEnvironmentVariable("KESTIC_SMOKE_OTHER_REPO") == QLatin1String("1");
-    const bool expert_mode = qEnvironmentVariable("KESTIC_SMOKE_EXPERT") == QLatin1String("1");
-    CHECK(17130, !folder.isEmpty() && !password.isEmpty(), "KESTIC_SMOKE_* not set");
-
+int s01_ux_wizard_steps_1_to_4(
+    QQuickWindow* w,
+    const QString& lang,
+    const QString& folder,
+    const QString& password,
+    bool expect_other_repo,
+    bool expert_mode,
+    QObject*& wizard
+) {
     QQuickItem* setup_btn = nullptr;
     CHECK(17131, wait_until([&] {
         finish_incubation(w);
@@ -360,7 +362,6 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     }, 5000), "welcome setupFirstBackupButton not visible");
     CHECK(17132, click_ui_item(w, setup_btn, "Set Up First Backup"), "click setupFirstBackupButton");
 
-    QObject* wizard = nullptr;
     CHECK(17133, wait_until([&] {
         finish_incubation(w);
         return !pages_moving(w) && (wizard = lookup<QObject>(w, "newBackupWizard")) != nullptr;
@@ -414,7 +415,6 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     const QString expected_prefill = QFileInfo(folder).fileName();
     CHECK_EQ(17146, name_field->property("text").toString(), expected_prefill,
         "AC-M6-01-12(e): Name prefilled from folder basename");
-    // AC-M6-01-12(a): Next runs connection test and advances on success without clicking Test Connection first.
     CHECK(17147, next->isEnabled() && click_ui_item(w, next, "Step 3 Next"), "AC-M6-01-12(a): Next runs test");
     CHECK(17148, wait_until([&] {
         finish_incubation(w);
@@ -444,7 +444,18 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     settle(w);
     CHECK(17153, click_ui_item(w, stored, "Stored Check"), "confirm kit stored");
     CHECK(17154, click_ui_item(w, next, "Step 4 Next"), "advance to step 5");
+    return 0;
+}
 
+int s01_ux_summary_excludes_dialog(
+    QQuickWindow* w,
+    QObject* wizard,
+    const QString& lang,
+    const QString& out_path,
+    bool expert_mode,
+    bool& finished_early
+) {
+    finished_early = false;
     CHECK(17155, wait_until([&] {
         finish_incubation(w);
         return wizard->property("currentStage").toString() == QLatin1String("summary");
@@ -527,11 +538,8 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
                 && picker_dlg->property("breadcrumbs").toList().size() == 1;
         }, 2000), "AC-M8-549-4: Backspace returns to root");
         QQuickItem* confirm_btn = lookup(picker_win, "excludePickerConfirmAction");
-        CHECK(54959, confirm_btn && confirm_btn->isEnabled(),
-            "AC-M8-549-4: excludePickerConfirmAction enabled");
-        tab_to(picker_win, [&] {
-            return picker_win->activeFocusItem() == confirm_btn;
-        });
+        CHECK(54959, confirm_btn && confirm_btn->isEnabled(), "AC-M8-549-4: excludePickerConfirmAction enabled");
+        tab_to(picker_win, [&] { return picker_win->activeFocusItem() == confirm_btn; });
         send_key(picker_win, Qt::Key_Space);
         CHECK(54961, wait_until([&] { return !picker_win->isVisible(); }, 3000),
             "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
@@ -543,6 +551,7 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         if (!out_path.isEmpty()) {
             CHECK(54964, save_screenshot(w, out_path), "wizard exclude picker screenshot");
         }
+        finished_early = true;
         return 0;
     }
     CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
@@ -553,8 +562,7 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     picker_win->requestActivate();
     wait_until([&] { return picker_win->isActive(); }, 1000);
     send_key(picker_win, Qt::Key_Escape);
-    CHECK(54915, wait_until([&] { return !picker_win->isVisible(); }, 3000),
-        "wizExcludeFolderPickerDialog closes on Esc");
+    CHECK(54915, wait_until([&] { return !picker_win->isVisible(); }, 3000), "wizExcludeFolderPickerDialog closes on Esc");
     CHECK(54919, excl_dlg->property("opened").toBool(),
         "AC-M8-549-4(c): Esc on wizExcludeFolderPickerDialog keeps wizExcludeFoldersDialog open");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
@@ -562,8 +570,7 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(54916, list->property("count").toInt() == count_before,
         "Issue #549: addExcludedFolderUrl normalizes and deduplicates $HOME/.cache");
     const QStringList multi_folders{QStringLiteral("/tmp/extra-multi-1"), QStringLiteral("/tmp/extra-multi-2"), QStringLiteral("/tmp/extra-multi-1")};
-    QMetaObject::invokeMethod(wizard, "addExcludedFolders",
-        Q_ARG(QVariant, multi_folders));
+    QMetaObject::invokeMethod(wizard, "addExcludedFolders", Q_ARG(QVariant, multi_folders));
     CHECK(54917, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
         "Issue #549: addExcludedFolders adds multiple folders with deduplication");
     QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before + 1));
@@ -575,7 +582,10 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         "folder list dialog finishes closing");
     CHECK(171601, !excl_label->property("text").toString().contains(QLatin1String("Downloads")),
         "AC-M6-01-14(b): summary excludes label updated after removal");
+    return 0;
+}
 
+int s01_ux_submit_and_closing(QQuickWindow* w, QObject* wizard, const QString& lang, const QString& out_path) {
     QQuickItem* start_now = lookup(w, "wizBackupStartNowButton");
     QQuickItem* save_later = lookup(w, "wizBackupSaveLaterButton");
     QQuickItem* show_cmd_btn = lookup(w, "wizBackupShowCommandButton");
@@ -591,8 +601,6 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171604, show_cmd_btn && show_cmd_btn->isEnabled(),
         "NewBackupWizard summary: Show Command enabled when idle");
 
-    // Verify busy indicator & disabled footer/inputs while submitting («Save, Back Up Later») and
-    // clean hiding on error.
     wizard->setProperty("submittingStartImmediately", false);
     wizard->setProperty("submitting", true);
     m4::scroll_into_view(submitting_row);
@@ -618,7 +626,6 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171608, save_screenshot(w, m4::screenshot_variant(out_path, "-submitting")),
         "submitting busy indicator screenshot");
 
-    // Also verify post-kit-activation status texts («Saving backup…» / «Saving and starting backup…»).
     wizard->setProperty("kitActivationDone", true);
     CHECK_EQ(1716081, submitting_label ? submitting_label->property("text").toString() : QString(),
         m3::loc(lang, "Saving backup\u2026", "Backup wird gespeichert\u2026"),
@@ -679,6 +686,23 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     settle(w);
     CHECK(17168, save_screenshot(w, out_path), "ux refinements overview screenshot");
     return 0;
+}
+
+int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    const bool expect_other_repo = qEnvironmentVariable("KESTIC_SMOKE_OTHER_REPO") == QLatin1String("1");
+    const bool expert_mode = qEnvironmentVariable("KESTIC_SMOKE_EXPERT") == QLatin1String("1");
+    CHECK(17130, !folder.isEmpty() && !password.isEmpty(), "KESTIC_SMOKE_* not set");
+
+    QObject* wizard = nullptr;
+    CHECK_RC(s01_ux_wizard_steps_1_to_4(w, lang, folder, password, expect_other_repo, expert_mode, wizard));
+    bool finished_early = false;
+    CHECK_RC(s01_ux_summary_excludes_dialog(w, wizard, lang, out_path, expert_mode, finished_early));
+    if (finished_early) {
+        return 0;
+    }
+    return s01_ux_submit_and_closing(w, wizard, lang, out_path);
 }
 
 int s01_source_other_repo_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {

@@ -273,11 +273,8 @@ inline int search_with_keyboard(const Ctx& c, const QString& text) {
 // items of a lower layer that changed under an open dialog are drawn over it in a screenshot;
 // the desktop renders whole frames.
 inline void repaint_fully(QQuickWindow* w) {
-    const QSize size = w->size();
-    w->resize(size.width() + 1, size.height());
-    wait_ms(100); // quiet window: one frame at the other size
-    w->resize(size);
-    wait_ms(300); // quiet window: the frames at the old size repaint everything
+    repaint_whole_window(w);
+    finish_incubation(w);
 }
 
 // Scrolls the Flickables around `item` that have more content than they show, so that `item`

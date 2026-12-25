@@ -1043,26 +1043,12 @@ QQuickItem* current_row(QQuickWindow* w, const char* name) {
     return list->property("currentItem").value<QQuickItem*>();
 }
 
-// AC-M6-41-7: the restore dialog of two files.
-int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
-    const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK(1530, !home.isEmpty(), "«Home» is listed");
-    switch_tab(w, 4);
-    call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
-    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(1531, wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000), "«Home» has a snapshot");
-    call(w, "openSnapshotBrowser", { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
-    QObject* browse = lookup<QObject>(w, "snapshotBrowseModel");
-    auto* browse_model = qobject_cast<QAbstractItemModel*>(browse);
-    CHECK(1532, wait_until([&] { return browse_model && browse_model->rowCount() >= 2; }, 30000),
-        "the snapshot shows two entries");
-    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 0));
-    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 1));
-    settle(w);
-
-    QStringList ring;
-    QStringList rows;
-    QStringList options;
+int restore_scene_open_and_check_options(
+    QQuickWindow* w,
+    QStringList& ring,
+    QStringList& options,
+    QObject*& dlg_out
+) {
     QQuickItem* show = lookup(w, "showSelectionButton");
     CHECK(1533, show && show->isVisible() && show->isEnabled(), "«Show Selection» is offered");
     press_on(w, show);
@@ -1101,7 +1087,6 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         }
     }
     QObject* model = preview_model(dlg);
-
     QObject* new_folder = lookup<QObject>(w, "restoreNewFolderRadio");
     const QString target = model->property("target_dir").toString();
     if (!description_of(new_folder).contains(target)) {
@@ -1122,6 +1107,34 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         options << QStringLiteral("«Original location» is described \"%1\", without \"%2\"")
                        .arg(description_of(original), original_dir);
     }
+    dlg_out = dlg;
+    return 0;
+}
+
+// AC-M6-41-7: the restore dialog of two files.
+int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const QString home = backup_id(w, QStringLiteral("Home"));
+    CHECK(1530, !home.isEmpty(), "«Home» is listed");
+    switch_tab(w, 4);
+    call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    CHECK(1531, wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000), "«Home» has a snapshot");
+    call(w, "openSnapshotBrowser", { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
+    QObject* browse = lookup<QObject>(w, "snapshotBrowseModel");
+    auto* browse_model = qobject_cast<QAbstractItemModel*>(browse);
+    CHECK(1532, wait_until([&] { return browse_model && browse_model->rowCount() >= 2; }, 30000),
+        "the snapshot shows two entries");
+    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 0));
+    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 1));
+    settle(w);
+
+    QStringList ring;
+    QStringList rows;
+    QStringList options;
+    QObject* dlg = nullptr;
+    CHECK_RC(restore_scene_open_and_check_options(w, ring, options, dlg));
+    Q_UNUSED(dlg);
+
     QQuickItem* list_button = lookup(w, "restoreListButton");
     CHECK(1540, list_button && click_ui_item(w, list_button, "list"), "the list of files opens");
     CHECK(1541, wait_until([&] { return m3::count_visible(w, "restorePreviewList") == 1; }, 3000),

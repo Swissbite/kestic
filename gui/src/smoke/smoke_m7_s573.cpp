@@ -28,16 +28,12 @@ namespace kestic::smoke {
 
 namespace {
 
-int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
-    const QString beta = qEnvironmentVariable("KESTIC_SMOKE_BETA_ID");
-    const QString ro = qEnvironmentVariable("KESTIC_SMOKE_RO_ID");
-    const QString broken = qEnvironmentVariable("KESTIC_SMOKE_BROKEN_ID");
-    CHECK(19101, !beta.isEmpty() && !ro.isEmpty() && !broken.isEmpty(),
-          "KESTIC_SMOKE_BETA_ID / RO_ID / BROKEN_ID missing");
-    CHECK(19102, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
-          "backupsModel did not load");
-
-    // 1. Open BackupDetailPage for the second backup (Beta) and press Return on showSnapshotsButton.
+int unify_snapshots_open_and_layout(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& beta,
+    const QString& out_path
+) {
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, beta));
     CHECK(19103, wait_until([&] {
         finish_incubation(w);
@@ -77,8 +73,6 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     CHECK(19110, cmd_act != nullptr && cmd_act->property("enabled").toBool(),
           "restoreSnapshotsShowCommandAction missing or disabled");
 
-    // UI review check: search field stays readable (never crushed to 'Da...') and never overlaps
-    // the action buttons beside it in wide mode.
     QQuickItem* search_field = lookup(w, "snapshotSearchField");
     CHECK(19128, search_field != nullptr && search_field->width() >= 200.0,
           "snapshotSearchField was crushed below readable width");
@@ -105,7 +99,6 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
         }
     }
 
-    // V-06: data-driven labels on breadcrumb, RestorePage, and RestoreSnapshotsPage use PlainText.
     QQuickItem* crumb_lbl = lookup(w, "breadcrumbCurrentLabel");
     CHECK(19129, crumb_lbl != nullptr && crumb_lbl->property("textFormat").toInt() == Qt::PlainText,
           "breadcrumbCurrentLabel missing Text.PlainText");
@@ -120,10 +113,16 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             "RestorePage backup title/subtitle missing Text.PlainText");
     }
 
-    CHECK_RC(shot(w, out_path, 19111));
+    return shot(w, out_path, 19111);
+}
 
-    // 2. Refresh models (fires onModelsUpdated), then switch in-tab to a read-only backup and back.
-    //    `backupData` must stay bound to `backupId` so Delete... disables on read-only and re-enables on Beta.
+int unify_snapshots_models_and_dirty_guard(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& beta,
+    const QString& ro
+) {
+    QObject* del_act = lookup<QObject>(w, "restoreDeleteSnapshotsAction");
     QMetaObject::invokeMethod(backend, "modelsUpdated");
     QCoreApplication::processEvents();
     QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, ro));
@@ -148,7 +147,6 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             && del_act->property("enabled").toBool();
     }, 10000), "Switching back to writable Beta did not re-enable restoreDeleteSnapshotsAction");
 
-    // 3. In narrow mode, Esc pops back to RestorePage and re-opening focuses RestoreSnapshotsPage.
     if (w->property("narrowMode").toBool()) {
         auto* stack = w->property("pageStack").value<QObject*>();
         CHECK(19112, stack != nullptr && stack->property("depth").toInt() == 2,
@@ -167,8 +165,6 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
         }, 3000), "Re-opening RestoreSnapshotsPage in narrow mode did not focus it");
     }
 
-    // 4. guardDirtyNavigation blocks switching to Restore when an editor on Backups is dirty
-    //    (Cancel keeps editor, Save persists & switches, Discard drops & switches).
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, beta));
     CHECK(19114, wait_until([&] {
         finish_incubation(w);
@@ -195,14 +191,12 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     CHECK(19119, w->property("activeTab").toInt() == 1,
           "activeTab left Backups despite dirty editor");
 
-    // Cancelling with Esc keeps the user on the dirty editor.
     send_key(w, Qt::Key_Escape);
     CHECK(19120, wait_until([&] { return is_closed(guard_dlg); }, 2000),
           "Esc did not close unsavedTabSwitchDialog");
     CHECK(19121, w->property("activeTab").toInt() == 1 && lookup(w, "backupExcludesEditPage") != nullptr,
           "Cancel did not stay on dirty BackupExcludesEditPage");
 
-    // Saving proceeds directly to RestoreSnapshotsPage for Beta.
     QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, beta));
     CHECK(19136, wait_until([&] { return is_open(guard_dlg); }, 2000),
           "unsavedTabSwitchDialog did not reopen for Save");
@@ -216,8 +210,15 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             && p != nullptr && p->isVisible() && p->property("backupId").toString() == beta
             && !pages_moving(w);
     }, 5000), "Saving dirty editor did not open RestoreSnapshotsPage for Beta");
+    return 0;
+}
 
-    // Make editor dirty again and verify Discard also proceeds to RestoreSnapshotsPage.
+int unify_snapshots_discard_and_broken(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& beta,
+    const QString& broken
+) {
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, beta));
     CHECK(19139, wait_until([&] {
         finish_incubation(w);
@@ -225,17 +226,19 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             && !pages_moving(w);
     }, 5000), "BackupDetailPage did not reopen before Discard check");
     QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, beta));
+    QQuickItem* excl_page = nullptr;
     CHECK(19140, wait_until([&] {
         finish_incubation(w);
         excl_page = lookup(w, "backupExcludesEditPage");
         return excl_page != nullptr && excl_page->isVisible() && !pages_moving(w);
     }, 5000), "BackupExcludesEditPage did not reopen for Discard check");
-    cache_cb = tab_to(w, "excludeCachesCheckbox", 25);
+    QQuickItem* cache_cb = tab_to(w, "excludeCachesCheckbox", 25);
     CHECK(19141, cache_cb != nullptr, "excludeCachesCheckbox not reachable for Discard check");
     send_key(w, Qt::Key_Return);
     CHECK(19142, wait_until([&] { return excl_page->property("dirty").toBool(); }, 2000),
           "BackupExcludesEditPage did not become dirty for Discard check");
     QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, beta));
+    QObject* guard_dlg = lookup<QObject>(w, "unsavedTabSwitchDialog");
     CHECK(19122, wait_until([&] { return is_open(guard_dlg); }, 2000),
           "unsavedTabSwitchDialog did not reopen for Discard");
     QObject* discard_act = guard_dlg->findChild<QObject*>(QStringLiteral("unsavedDiscardAction"));
@@ -249,7 +252,6 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             && !pages_moving(w);
     }, 5000), "Discarding dirty editor did not open RestoreSnapshotsPage for Beta");
 
-    // 5. Mouse click on showSnapshotsButton for a broken backup shows LiteralMessage error + Help action.
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, broken));
     CHECK(19125, wait_until([&] {
         finish_incubation(w);
@@ -275,6 +277,20 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     }, 10000), "Broken backup did not show LiteralMessage restoreSnapshotsError and restoreSnapshotsHelpAction");
 
     return 0;
+}
+
+int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
+    const QString beta = qEnvironmentVariable("KESTIC_SMOKE_BETA_ID");
+    const QString ro = qEnvironmentVariable("KESTIC_SMOKE_RO_ID");
+    const QString broken = qEnvironmentVariable("KESTIC_SMOKE_BROKEN_ID");
+    CHECK(19101, !beta.isEmpty() && !ro.isEmpty() && !broken.isEmpty(),
+          "KESTIC_SMOKE_BETA_ID / RO_ID / BROKEN_ID missing");
+    CHECK(19102, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+
+    CHECK_RC(unify_snapshots_open_and_layout(w, backend, beta, out_path));
+    CHECK_RC(unify_snapshots_models_and_dirty_guard(w, backend, beta, ro));
+    return unify_snapshots_discard_and_broken(w, backend, beta, broken);
 }
 
 int restore_placeholder_checks(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
@@ -715,61 +731,32 @@ void run_m8_s555_unreachable_refresh_scene(
     smoke_finish("M8", warnings.get());
 }
 
-static int cross_tab_transition_checks(
-    QQuickWindow* w,
-    QObject* backend,
-    const QString& out_path,
-    const QString& lang)
-{
-    const QString alpha = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_ID");
-    const QString dest = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
-    const QString alpha_run = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_RUN_ID");
-    const QString older_run = qEnvironmentVariable("KESTIC_SMOKE_OLDER_RUN_ID");
-    const QString run_detail_hold = qEnvironmentVariable("KESTIC_SMOKE_RUN_DETAIL_HOLD");
-    const QString snapshots_hold = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOTS_HOLD");
-    const QString ls_hold = qEnvironmentVariable("KESTIC_SMOKE_LS_HOLD");
-    const QString loading_shot = qEnvironmentVariable("KESTIC_SMOKE_LOADING_SHOT");
-    const QString run_prefix = m3::loc(lang, "Run on ", "Lauf vom ");
-    const QString run_fallback = m3::loc(lang, "Run Details", "Laufdetails");
-    const QString loading_text = m3::loc(lang, "Loading\u2026", "Wird geladen\u2026");
-    const QString loading_snaps_text = m3::loc(lang, "Loading snapshots\u2026", "Snapshots werden geladen\u2026");
+struct TransitionCtx {
+    QQuickWindow* w;
+    QObject* backend;
+    QObject* stack;
+    QQuickItem* cv;
+    QString alpha;
+    QString dest;
+    QString alpha_run;
+    QString older_run;
+    QString run_detail_hold;
+    QString snapshots_hold;
+    QString ls_hold;
+    QString loading_shot;
+    QString run_prefix;
+    QString run_fallback;
+    QString loading_text;
+    QString loading_snaps_text;
+    bool narrow = false;
+    int narrow_w = 432;
 
-    CHECK(66101, !alpha.isEmpty() && !dest.isEmpty() && !alpha_run.isEmpty(),
-          "KESTIC_SMOKE_ALPHA_ID / DEST_ID / ALPHA_RUN_ID missing");
-    CHECK(66102, wait_until([&] {
-        return lookup(w, "overviewPage") != nullptr
-            && !backup_id_at(w, 0).isEmpty()
-            && !destination_id_at(w, 0).isEmpty();
-    }, 10000), "models did not load on overviewPage");
-
-    auto* stack = w->property("pageStack").value<QObject*>();
-    auto* wiz_stack = lookup<QObject>(w, "wizardPageStack");
-    CHECK2(66103, stack != nullptr, wiz_stack != nullptr, "pageStack or wizardPageStack missing");
-    auto* cv = stack->property("columnView").value<QQuickItem*>();
-    auto* wiz_cv = wiz_stack->property("columnView").value<QQuickItem*>();
-    CHECK2(66104, cv != nullptr, wiz_cv != nullptr, "pageStack or wizardPageStack columnView missing");
-    // Issue #677: both PageRow stacks disable ColumnView slide/cross-fade globally.
-    CHECK(66105, cv->property("scrollDuration").toInt() == 0,
-          qPrintable(QStringLiteral("pageStack scrollDuration=%1 (expected 0)").arg(cv->property("scrollDuration").toInt())));
-    CHECK(66106, wiz_cv->property("scrollDuration").toInt() == 0,
-          qPrintable(QStringLiteral("wizardPageStack scrollDuration=%1 (expected 0)").arg(wiz_cv->property("scrollDuration").toInt())));
-
-    const bool narrow = w->property("narrowMode").toBool();
-    const int narrow_w = qMax(432, w->minimumWidth());
-    if (narrow && w->width() != narrow_w) {
-        w->resize(narrow_w, 600);
-        CHECK(66107, wait_until([&] {
-            finish_incubation(w);
-            return w->width() == narrow_w && w->property("narrowMode").toBool();
-        }, 3000), "window did not resize to narrow width");
-    }
-
-    auto stack_page = [&](int idx) -> QQuickItem* {
+    QQuickItem* stack_page(int idx) const {
         const QQmlListReference pages(stack, "items");
         return idx >= 0 && idx < pages.count() ? qobject_cast<QQuickItem*>(pages.at(idx)) : nullptr;
-    };
+    }
 
-    auto assert_fits_width = [&](QQuickItem* item, const char* label, int code) -> int {
+    int assert_fits_width(QQuickItem* item, const char* label, int code) const {
         CHECK(code, item != nullptr && item->isVisible() && item->width() > 0.0,
               qPrintable(QStringLiteral("%1 missing or invisible").arg(QLatin1String(label))));
         const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
@@ -777,9 +764,9 @@ static int cross_tab_transition_checks(
               qPrintable(QStringLiteral("%1 clipped horizontally: [%2, %3] outside [0, %4]")
                   .arg(QLatin1String(label)).arg(r.left()).arg(r.right()).arg(w->width())));
         return 0;
-    };
+    }
 
-    auto assert_loading_placeholder = [&](const char* name, const QString& expected, int code) -> int {
+    int assert_loading_placeholder(const char* name, const QString& expected, int code) const {
         QQuickItem* ph = lookup(w, name);
         CHECK(code, ph != nullptr && ph->isVisible() && ph->opacity() >= 0.999,
               qPrintable(QStringLiteral("%1 not visible/opaque").arg(QLatin1String(name))));
@@ -799,18 +786,13 @@ static int cross_tab_transition_checks(
         }
         CHECK(code, saw_bar, qPrintable(QStringLiteral("%1 missing visible indeterminate ProgressBar").arg(QLatin1String(name))));
         return 0;
-    };
+    }
 
-    auto check_transition = [&](const char* label,
-                                int expected_tab,
-                                int expected_depth,
-                                const char* root_name,
-                                const char* middle_name,
-                                const char* target_name,
-                                const std::function<bool()>& perform_jump,
-                                const std::function<int(QQuickItem*)>& on_frame_0 = {}) -> int {
+    int check_transition(const char* label, int expected_tab, int expected_depth,
+                         const char* root_name, const char* middle_name, const char* target_name,
+                         const std::function<bool()>& perform_jump,
+                         const std::function<int(QQuickItem*)>& on_frame_0 = {}) const {
         CHECK(66110, perform_jump(), label);
-
         QQuickItem* root_page = stack_page(0);
         QQuickItem* target_page = stack_page(expected_depth - 1);
         QQuickItem* middle_page = expected_depth == 3 ? stack_page(1) : nullptr;
@@ -890,9 +872,9 @@ static int cross_tab_transition_checks(
             }
         }
         return 0;
-    };
+    }
 
-    auto assert_run_header_frame0 = [&](QQuickItem* rd, const char* label, const QString& expected_run_id) -> int {
+    int assert_run_header_frame0(QQuickItem* rd, const char* label, const QString& expected_run_id) const {
         const QString title = rd->property("title").toString();
         CHECK(66170, title.startsWith(run_prefix) && title != run_fallback,
               qPrintable(QStringLiteral("%1: frame-0 title was '%2' (expected '%3...')").arg(QLatin1String(label), title, run_prefix)));
@@ -911,9 +893,9 @@ static int cross_tab_transition_checks(
         CHECK(66176, !backend->property("selected_run_log_path").toString().isEmpty(),
               qPrintable(QStringLiteral("%1: frame-0 log path empty").arg(QLatin1String(label))));
         return 0;
-    };
+    }
 
-    auto open_alpha_backup = [&]() -> bool {
+    bool open_alpha_backup() const {
         QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
         return wait_until([&] {
             finish_incubation(w);
@@ -921,9 +903,9 @@ static int cross_tab_transition_checks(
             return detail && detail->isVisible() && detail->property("backupId").toString() == alpha
                 && !pages_moving(w);
         }, 5000);
-    };
+    }
 
-    auto pop_and_check_root = [&](const char* root_name, const char* focus_obj, int code) -> int {
+    int pop_and_check_root(const char* root_name, const char* focus_obj, int code) const {
         send_key(w, Qt::Key_Escape);
         CHECK(code, wait_until([&] {
             finish_incubation(w);
@@ -936,275 +918,329 @@ static int cross_tab_transition_checks(
                 && f != nullptr && f->objectName() == QLatin1String(focus_obj);
         }, 5000), qPrintable(QStringLiteral("Esc did not return to %1 with focus on %2").arg(QLatin1String(root_name), QLatin1String(focus_obj))));
         return 0;
-    };
+    }
+};
 
-    // (a) Overview -> Backups + BackupDetail
-    CHECK_RC(check_transition("(a) openBackupDetailById", 1, 2,
+static int cross_tab_jumps_and_wide(const TransitionCtx& c, const QString& out_path) {
+    CHECK_RC(c.check_transition("(a) openBackupDetailById", 1, 2,
         "backupsListPage", nullptr, "backupDetailPage", [&]() {
-            return QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
+            return QMetaObject::invokeMethod(c.w, "openBackupDetailById", Q_ARG(QVariant, c.alpha));
         }));
-    // (b) BackupDetail -> Destinations + DestinationDetail
-    CHECK_RC(check_transition("(b) openDestinationDetailById", 2, 2,
+    CHECK_RC(c.check_transition("(b) openDestinationDetailById", 2, 2,
         "destinationsListPage", nullptr, "destinationDetailPage", [&]() {
-            return QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest));
+            return QMetaObject::invokeMethod(c.w, "openDestinationDetailById", Q_ARG(QVariant, c.dest));
         }));
-    // (c) BackupDetail «Show All Snapshots» -> Snapshots + RestoreSnapshots
-    CHECK(66148, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (c)");
-    CHECK(66149, wait_until([&] { finish_incubation(w); auto* b = lookup(w, "showSnapshotsButton"); return b && b->isVisible(); }, 5000),
+    CHECK(66148, c.open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (c)");
+    CHECK(66149, wait_until([&] { finish_incubation(c.w); auto* b = lookup(c.w, "showSnapshotsButton"); return b && b->isVisible(); }, 5000),
           "showSnapshotsButton did not appear");
-    CHECK_RC(check_transition("(c) showSnapshotsButton", 4, 2,
+    CHECK_RC(c.check_transition("(c) showSnapshotsButton", 4, 2,
         "restorePage", nullptr, "restoreSnapshotsPage", [&]() {
-            QQuickItem* btn = lookup(w, "showSnapshotsButton");
-            return btn && click_ui_item(w, btn, "showSnapshotsButton");
+            QQuickItem* btn = lookup(c.w, "showSnapshotsButton");
+            return btn && click_ui_item(c.w, btn, "showSnapshotsButton");
         }));
-    // (d) BackupDetail «View Last Run» -> History + RunDetail (frame-0 real title)
-    CHECK(66168, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (d)");
-    CHECK(66169, wait_until([&] { finish_incubation(w); auto* r = lookup(w, "viewLastRunRow"); return r && r->isVisible(); }, 5000),
+    CHECK(66168, c.open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (d)");
+    CHECK(66169, wait_until([&] { finish_incubation(c.w); auto* r = lookup(c.w, "viewLastRunRow"); return r && r->isVisible(); }, 5000),
           "viewLastRunRow did not appear");
-    CHECK_RC(check_transition("(d) viewLastRunRow", 3, 2,
+    CHECK_RC(c.check_transition("(d) viewLastRunRow", 3, 2,
         "historyPage", nullptr, "runDetailPage", [&]() {
-            QQuickItem* row = lookup(w, "viewLastRunRow");
-            return row && click_ui_item(w, row, "viewLastRunRow");
-        }, [&](QQuickItem* rd) { return assert_run_header_frame0(rd, "(d) viewLastRunRow", alpha_run); }));
-    CHECK_RC(shot(w, out_path, 66185));
+            QQuickItem* row = lookup(c.w, "viewLastRunRow");
+            return row && click_ui_item(c.w, row, "viewLastRunRow");
+        }, [&](QQuickItem* rd) { return c.assert_run_header_frame0(rd, "(d) viewLastRunRow", c.alpha_run); }));
+    CHECK_RC(shot(c.w, out_path, 66185));
 
-    // (e) BackupDetail snapshot preview row -> Snapshots + RestoreSnapshots + RestoreBrowse
-    CHECK(66198, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (e)");
-    CHECK(66199, wait_until([&] { finish_incubation(w); auto* r = lookup(w, "snapshotPreviewRow0"); return r && r->isVisible(); }, 10000),
+    CHECK(66198, c.open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (e)");
+    CHECK(66199, wait_until([&] { finish_incubation(c.w); auto* r = lookup(c.w, "snapshotPreviewRow0"); return r && r->isVisible(); }, 10000),
           "snapshotPreviewRow0 did not appear");
-    CHECK_RC(check_transition("(e) snapshotPreviewRow0", 4, 3,
+    CHECK_RC(c.check_transition("(e) snapshotPreviewRow0", 4, 3,
         "restorePage", "restoreSnapshotsPage", "restoreBrowsePage", [&]() {
-            QQuickItem* row0 = lookup(w, "snapshotPreviewRow0");
-            return row0 && click_ui_item(w, row0, "snapshotPreviewRow0");
+            QQuickItem* row0 = lookup(c.w, "snapshotPreviewRow0");
+            return row0 && click_ui_item(c.w, row0, "snapshotPreviewRow0");
         }));
-
-    if (narrow) {
-        CHECK(66220, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreBrowsePage");
+    if (c.narrow) {
+        CHECK(66220, QMetaObject::invokeMethod(c.w, "popSubPage"), "popSubPage failed from restoreBrowsePage");
         CHECK(66221, wait_until([&] {
-            finish_incubation(w);
-            QQuickItem* snaps = stack_page(1);
-            return stack->property("depth").toInt() == 2
-                && stack->property("currentIndex").toInt() == 1
+            finish_incubation(c.w);
+            QQuickItem* snaps = c.stack_page(1);
+            return c.stack->property("depth").toInt() == 2
+                && c.stack->property("currentIndex").toInt() == 1
                 && snaps != nullptr && snaps->objectName() == QLatin1String("restoreSnapshotsPage")
                 && snaps->isEnabled()
-                && std::abs(cv->property("contentX").toReal() - snaps->x()) <= 1.0
-                && !pages_moving(w);
+                && std::abs(c.cv->property("contentX").toReal() - snaps->x()) <= 1.0
+                && !pages_moving(c.w);
         }, 5000), "Back from restoreBrowsePage did not return to restoreSnapshotsPage");
-        CHECK(66222, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreSnapshotsPage");
+        CHECK(66222, QMetaObject::invokeMethod(c.w, "popSubPage"), "popSubPage failed from restoreSnapshotsPage");
         CHECK(66223, wait_until([&] {
-            finish_incubation(w);
-            QQuickItem* rp = stack_page(0);
-            return stack->property("depth").toInt() == 1
-                && stack->property("currentIndex").toInt() == 0
+            finish_incubation(c.w);
+            QQuickItem* rp = c.stack_page(0);
+            return c.stack->property("depth").toInt() == 1
+                && c.stack->property("currentIndex").toInt() == 0
                 && rp != nullptr && rp->objectName() == QLatin1String("restorePage") && rp->isEnabled()
-                && !pages_moving(w)
-                && std::abs(cv->property("contentX").toReal()) <= 1.0;
+                && !pages_moving(c.w)
+                && std::abs(c.cv->property("contentX").toReal()) <= 1.0;
         }, 5000), "Second Back did not return to restorePage at contentX=0");
-    }
-
-    if (!narrow) {
-        CHECK(66230, QMetaObject::invokeMethod(w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 0)),
-              "wide navigateToBreadcrumbIndex(0) failed");
-        CHECK(66231, wait_until([&] { finish_incubation(w); return stack->property("depth").toInt() == 2 && !pages_moving(w); }, 5000),
-              "wide navigateToBreadcrumbIndex(0) did not settle at depth 2");
-        CHECK(66232, cv->property("scrollDuration").toInt() == 0, "wide breadcrumb scrollDuration must stay 0");
-        CHECK(66233, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1)), "wide switchTab(1) failed");
-        CHECK(66234, wait_until([&] {
-            finish_incubation(w);
-            return w->property("activeTab").toInt() == 1 && stack->property("depth").toInt() == 2 && !pages_moving(w);
-        }, 5000), "wide switchTab(1) did not settle at depth 2");
-        CHECK(66235, cv->property("scrollDuration").toInt() == 0, "wide switchTab(1) scrollDuration must stay 0");
         return 0;
     }
 
-    // Narrow-mode same-tab pushes (#677): History -> RunDetail with held GetRunDetail.
-    CHECK(66300, !run_detail_hold.isEmpty() && !snapshots_hold.isEmpty()
-          && !ls_hold.isEmpty() && !older_run.isEmpty(), "hold/older_run env vars missing");
-    CHECK(66301, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 3)), "switchTab(3) failed");
+    CHECK(66230, QMetaObject::invokeMethod(c.w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 0)),
+          "wide navigateToBreadcrumbIndex(0) failed");
+    CHECK(66231, wait_until([&] { finish_incubation(c.w); return c.stack->property("depth").toInt() == 2 && !pages_moving(c.w); }, 5000),
+          "wide navigateToBreadcrumbIndex(0) did not settle at depth 2");
+    CHECK(66232, c.cv->property("scrollDuration").toInt() == 0, "wide breadcrumb scrollDuration must stay 0");
+    CHECK(66233, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 1)), "wide switchTab(1) failed");
+    CHECK(66234, wait_until([&] {
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 1 && c.stack->property("depth").toInt() == 2 && !pages_moving(c.w);
+    }, 5000), "wide switchTab(1) did not settle at depth 2");
+    CHECK(66235, c.cv->property("scrollDuration").toInt() == 0, "wide switchTab(1) scrollDuration must stay 0");
+    return 0;
+}
+
+static int cross_tab_narrow_run_detail_hold(const TransitionCtx& c) {
+    CHECK(66300, !c.run_detail_hold.isEmpty() && !c.snapshots_hold.isEmpty()
+          && !c.ls_hold.isEmpty() && !c.older_run.isEmpty(), "hold/older_run env vars missing");
+    CHECK(66301, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 3)), "switchTab(3) failed");
     CHECK(66302, wait_until([&] {
-        finish_incubation(w);
-        return w->property("activeTab").toInt() == 3 && stack->property("depth").toInt() == 1
-            && lookup(w, "historyPage") != nullptr;
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 3 && c.stack->property("depth").toInt() == 1
+            && lookup(c.w, "historyPage") != nullptr;
     }, 5000), "History tab did not settle at depth 1");
-    QAbstractItemModel* runs_model = model_named(w, "runsModel");
+    QAbstractItemModel* runs_model = model_named(c.w, "runsModel");
     CHECK(66370, runs_model != nullptr && runs_model->rowCount() >= 2, "expected >= 2 runs in runsModel");
-    const QString prev_run_id = backend->property("selected_run_id").toString();
+    const QString prev_run_id = c.backend->property("selected_run_id").toString();
     const QString row1_run_id = role_value(runs_model, 1, "runId").toString();
     CHECK(66371, !row1_run_id.isEmpty() && row1_run_id != prev_run_id, "row 1 must differ from previously opened run");
-    CHECK(66303, tab_to(w, "runListItem", 25) != nullptr, "Tab did not reach runListItem");
-    send_key(w, Qt::Key_Down);
-    QFile rd_hold(run_detail_hold);
+    CHECK(66303, tab_to(c.w, "runListItem", 25) != nullptr, "Tab did not reach runListItem");
+    send_key(c.w, Qt::Key_Down);
+    QFile rd_hold(c.run_detail_hold);
     CHECK(66304, rd_hold.open(QIODevice::WriteOnly), "failed to create run_detail hold file");
     rd_hold.close();
-    CHECK_RC(check_transition("same-tab History -> RunDetail", 3, 2,
+    CHECK_RC(c.check_transition("same-tab History -> RunDetail", 3, 2,
         "historyPage", nullptr, "runDetailPage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "runDetailPage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "runDetailPage") != nullptr;
         }, [&](QQuickItem* rd) {
-            CHECK_RC(assert_run_header_frame0(rd, "same-tab History -> RunDetail", row1_run_id));
+            CHECK_RC(c.assert_run_header_frame0(rd, "same-tab History -> RunDetail", row1_run_id));
             CHECK(66305, rd->property("detailLoading").toBool(), "detailLoading should be true while held");
             CHECK(66306, !rd->property("showLoadingIndicator").toBool(), "spinner must be suppressed on frame 0");
-            QAbstractItemModel* logs_m = model_named(w, "runLogsModel");
+            QAbstractItemModel* logs_m = model_named(c.w, "runLogsModel");
             CHECK(66316, logs_m != nullptr && logs_m->rowCount() == 0, "stale log rows visible on frame 0");
-            CHECK_EQ(66317, backend->property("selected_run_commands_json").toString(), QStringLiteral("[]"), "frame-0 commands_json");
-            CHECK_EQ(66318, backend->property("selected_run_unreadable_json").toString(), QStringLiteral("[]"), "frame-0 unreadable_json");
-            CHECK_EQ(66319, backend->property("selected_run_clean_up_json").toString(), QStringLiteral("[]"), "frame-0 clean_up_json");
-            CHECK(66372, backend->property("selected_run_error_summary").toString().isEmpty()
-                  && backend->property("selected_run_error_kind").toString().isEmpty()
-                  && backend->property("selected_run_error_action").toString().isEmpty()
-                  && backend->property("selected_run_error_raw").toString().isEmpty()
-                  && backend->property("selected_run_transparent_command").toString().isEmpty(),
+            CHECK_EQ(66317, c.backend->property("selected_run_commands_json").toString(), QStringLiteral("[]"), "frame-0 commands_json");
+            CHECK_EQ(66318, c.backend->property("selected_run_unreadable_json").toString(), QStringLiteral("[]"), "frame-0 unreadable_json");
+            CHECK_EQ(66319, c.backend->property("selected_run_clean_up_json").toString(), QStringLiteral("[]"), "frame-0 clean_up_json");
+            CHECK(66372, c.backend->property("selected_run_error_summary").toString().isEmpty()
+                  && c.backend->property("selected_run_error_kind").toString().isEmpty()
+                  && c.backend->property("selected_run_error_action").toString().isEmpty()
+                  && c.backend->property("selected_run_error_raw").toString().isEmpty()
+                  && c.backend->property("selected_run_transparent_command").toString().isEmpty(),
                   "detail-only error/command fields not cleared on frame 0");
             return 0;
         }));
-    QObject* rd_tabs = lookup<QObject>(w, "runDetailTabBar");
+    QObject* rd_tabs = lookup<QObject>(c.w, "runDetailTabBar");
     CHECK(66307, rd_tabs != nullptr, "runDetailTabBar missing");
     rd_tabs->setProperty("currentIndex", 1);
     QCoreApplication::processEvents();
-    CHECK(66308, lookup(w, "runLogEmptyPlaceholder") && !lookup(w, "runLogEmptyPlaceholder")->isVisible(),
+    CHECK(66308, lookup(c.w, "runLogEmptyPlaceholder") && !lookup(c.w, "runLogEmptyPlaceholder")->isVisible(),
           "runLogEmptyPlaceholder flashed while loading");
     rd_tabs->setProperty("currentIndex", 2);
     QCoreApplication::processEvents();
-    CHECK(66309, lookup(w, "runCommandsEmptyPlaceholder") && !lookup(w, "runCommandsEmptyPlaceholder")->isVisible(),
+    CHECK(66309, lookup(c.w, "runCommandsEmptyPlaceholder") && !lookup(c.w, "runCommandsEmptyPlaceholder")->isVisible(),
           "runCommandsEmptyPlaceholder flashed while loading");
     CHECK(66310, wait_until([&] {
-        QQuickItem* rd = lookup(w, "runDetailPage");
+        QQuickItem* rd = lookup(c.w, "runDetailPage");
         return rd && rd->property("showLoadingIndicator").toBool();
     }, 2000), "delayed loading indicator did not activate");
-    CHECK_RC(assert_loading_placeholder("runCommandsLoadingPlaceholder", loading_text, 66311));
+    CHECK_RC(c.assert_loading_placeholder("runCommandsLoadingPlaceholder", c.loading_text, 66311));
     rd_tabs->setProperty("currentIndex", 1);
     QCoreApplication::processEvents();
-    CHECK_RC(assert_loading_placeholder("runLogLoadingPlaceholder", loading_text, 66312));
-    QFile::remove(run_detail_hold);
+    CHECK_RC(c.assert_loading_placeholder("runLogLoadingPlaceholder", c.loading_text, 66312));
+    QFile::remove(c.run_detail_hold);
     CHECK(66313, wait_until([&] {
-        QQuickItem* rd = lookup(w, "runDetailPage");
-        const QString cmds = backend->property("selected_run_commands_json").toString();
+        QQuickItem* rd = lookup(c.w, "runDetailPage");
+        const QString cmds = c.backend->property("selected_run_commands_json").toString();
         return rd && !rd->property("detailLoading").toBool() && !rd->property("showLoadingIndicator").toBool()
             && !cmds.isEmpty() && cmds != QLatin1String("[]");
     }, 10000), "RunDetail did not finish loading commands after releasing hold");
     rd_tabs->setProperty("currentIndex", 0);
     QCoreApplication::processEvents();
-    CHECK(66314, wait_until([&] { return holds_focus(w, lookup(w, "runDetailPage")); }, 3000),
+    CHECK(66314, wait_until([&] { return holds_focus(c.w, lookup(c.w, "runDetailPage")); }, 3000),
           "focus did not land inside runDetailPage");
-    CHECK_RC(pop_and_check_root("historyPage", "runListItem", 66315));
+    return c.pop_and_check_root("historyPage", "runListItem", 66315);
+}
 
-    // Backups -> BackupDetail: fresh push, then wide->narrow reuse + resize guard.
-    CHECK(66320, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1)), "switchTab(1) failed");
+static int cross_tab_narrow_backups_and_dest(const TransitionCtx& c) {
+    CHECK(66320, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 1)), "switchTab(1) failed");
     CHECK(66321, wait_until([&] {
-        finish_incubation(w);
-        return w->property("activeTab").toInt() == 1 && stack->property("depth").toInt() == 1;
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 1 && c.stack->property("depth").toInt() == 1;
     }, 5000), "Backups tab did not settle at depth 1");
-    CHECK(66322, tab_to(w, "backupListItem", 25) != nullptr, "Tab did not reach backupListItem");
-    CHECK_RC(check_transition("same-tab Backups -> BackupDetail (push)", 1, 2,
+    CHECK(66322, tab_to(c.w, "backupListItem", 25) != nullptr, "Tab did not reach backupListItem");
+    CHECK_RC(c.check_transition("same-tab Backups -> BackupDetail (push)", 1, 2,
         "backupsListPage", nullptr, "backupDetailPage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "backupDetailPage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "backupDetailPage") != nullptr;
         }));
-    CHECK(66323, wait_until([&] { return holds_focus(w, lookup(w, "backupDetailPage")); }, 3000),
+    CHECK(66323, wait_until([&] { return holds_focus(c.w, lookup(c.w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (push)");
-    CHECK_RC(pop_and_check_root("backupsListPage", "backupListItem", 66324));
+    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem", 66324));
 
-    w->resize(1000, 600);
-    CHECK(66325, wait_until([&] { finish_incubation(w); return !w->property("narrowMode").toBool(); }, 3000),
+    c.w->resize(1000, 600);
+    CHECK(66325, wait_until([&] { finish_incubation(c.w); return !c.w->property("narrowMode").toBool(); }, 3000),
           "window did not switch to wide mode");
-    CHECK(66326, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1)), "wide switchTab(1) failed");
+    CHECK(66326, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 1)), "wide switchTab(1) failed");
     CHECK(66327, wait_until([&] {
-        finish_incubation(w);
-        return w->property("activeTab").toInt() == 1 && stack->property("depth").toInt() == 2
-            && stack->property("currentIndex").toInt() == 0;
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 1 && c.stack->property("depth").toInt() == 2
+            && c.stack->property("currentIndex").toInt() == 0;
     }, 5000), "wide Backups tab did not settle at depth 2, index 0");
-    w->resize(narrow_w, 600);
-    CHECK(66328, wait_until([&] { finish_incubation(w); return w->property("narrowMode").toBool(); }, 3000),
+    c.w->resize(c.narrow_w, 600);
+    CHECK(66328, wait_until([&] { finish_incubation(c.w); return c.w->property("narrowMode").toBool(); }, 3000),
           "window did not return to narrow mode");
     CHECK(66329, wait_until([&] {
-        return std::abs(cv->property("contentX").toReal()) <= 1.0
-            && stack_page(0) && stack_page(0)->isEnabled();
+        return std::abs(c.cv->property("contentX").toReal()) <= 1.0
+            && c.stack_page(0) && c.stack_page(0)->isEnabled();
     }, 2000), "wide->narrow resize oscillated contentX or disabled backupsListPage");
-    CHECK(66330, tab_to(w, "backupListItem", 25) != nullptr, "Tab did not reach backupListItem after resize");
-    CHECK_RC(check_transition("same-tab Backups -> BackupDetail (reuse)", 1, 2,
+    CHECK(66330, tab_to(c.w, "backupListItem", 25) != nullptr, "Tab did not reach backupListItem after resize");
+    CHECK_RC(c.check_transition("same-tab Backups -> BackupDetail (reuse)", 1, 2,
         "backupsListPage", nullptr, "backupDetailPage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "backupDetailPage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "backupDetailPage") != nullptr;
         }));
-    CHECK(66331, wait_until([&] { return holds_focus(w, lookup(w, "backupDetailPage")); }, 3000),
+    CHECK(66331, wait_until([&] { return holds_focus(c.w, lookup(c.w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (reuse)");
-    CHECK_RC(pop_and_check_root("backupsListPage", "backupListItem", 66332));
+    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem", 66332));
 
-    // Destinations -> DestinationDetail.
-    CHECK(66340, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 2)), "switchTab(2) failed");
+    CHECK(66340, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 2)), "switchTab(2) failed");
     CHECK(66341, wait_until([&] {
-        finish_incubation(w);
-        return w->property("activeTab").toInt() == 2 && stack->property("depth").toInt() == 1;
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 2 && c.stack->property("depth").toInt() == 1;
     }, 5000), "Destinations tab did not settle at depth 1");
-    CHECK(66342, tab_to(w, "destinationListItem", 25) != nullptr, "Tab did not reach destinationListItem");
-    CHECK_RC(check_transition("same-tab Destinations -> DestinationDetail", 2, 2,
+    CHECK(66342, tab_to(c.w, "destinationListItem", 25) != nullptr, "Tab did not reach destinationListItem");
+    CHECK_RC(c.check_transition("same-tab Destinations -> DestinationDetail", 2, 2,
         "destinationsListPage", nullptr, "destinationDetailPage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "destinationDetailPage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "destinationDetailPage") != nullptr;
         }));
-    CHECK(66343, wait_until([&] { return holds_focus(w, lookup(w, "destinationDetailPage")); }, 3000),
+    CHECK(66343, wait_until([&] { return holds_focus(c.w, lookup(c.w, "destinationDetailPage")); }, 3000),
           "focus did not land inside destinationDetailPage");
-    CHECK_RC(pop_and_check_root("destinationsListPage", "destinationListItem", 66344));
+    return c.pop_and_check_root("destinationsListPage", "destinationListItem", 66344);
+}
 
-    // Snapshots -> RestoreSnapshots with held `restic snapshots` (432 px loading state + shot).
-    QFile sn_hold(snapshots_hold);
+static int cross_tab_narrow_snapshots_and_browse(const TransitionCtx& c) {
+    QFile sn_hold(c.snapshots_hold);
     CHECK(66350, sn_hold.open(QIODevice::WriteOnly), "failed to create snapshots hold file");
     sn_hold.close();
-    CHECK(66351, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 4)), "switchTab(4) failed");
+    CHECK(66351, QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 4)), "switchTab(4) failed");
     CHECK(66352, wait_until([&] {
-        finish_incubation(w);
-        return w->property("activeTab").toInt() == 4 && stack->property("depth").toInt() == 1;
+        finish_incubation(c.w);
+        return c.w->property("activeTab").toInt() == 4 && c.stack->property("depth").toInt() == 1;
     }, 5000), "Snapshots tab did not settle at depth 1");
-    CHECK(66353, tab_to(w, "restoreBackupListItem", 25) != nullptr, "Tab did not reach restoreBackupListItem");
-    CHECK_RC(check_transition("same-tab Restore -> RestoreSnapshots", 4, 2,
+    CHECK(66353, tab_to(c.w, "restoreBackupListItem", 25) != nullptr, "Tab did not reach restoreBackupListItem");
+    CHECK_RC(c.check_transition("same-tab Restore -> RestoreSnapshots", 4, 2,
         "restorePage", nullptr, "restoreSnapshotsPage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "restoreSnapshotsPage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "restoreSnapshotsPage") != nullptr;
         }));
-    CHECK(66354, backend->property("restore_snapshots_loading").toBool(),
+    CHECK(66354, c.backend->property("restore_snapshots_loading").toBool(),
           "restore_snapshots_loading should be true while held");
-    CHECK_RC(assert_loading_placeholder("restoreSnapshotsLoading", loading_snaps_text, 66355));
-    if (!loading_shot.isEmpty()) {
-        CHECK_RC(shot(w, loading_shot, 66356));
+    CHECK_RC(c.assert_loading_placeholder("restoreSnapshotsLoading", c.loading_snaps_text, 66355));
+    if (!c.loading_shot.isEmpty()) {
+        CHECK_RC(shot(c.w, c.loading_shot, 66356));
     }
-    QFile::remove(snapshots_hold);
+    QFile::remove(c.snapshots_hold);
     CHECK(66357, wait_until([&] {
-        finish_incubation(w);
-        QQuickItem* ph = lookup(w, "restoreSnapshotsLoading");
-        return !backend->property("restore_snapshots_loading").toBool()
+        finish_incubation(c.w);
+        QQuickItem* ph = lookup(c.w, "restoreSnapshotsLoading");
+        return !c.backend->property("restore_snapshots_loading").toBool()
             && ph != nullptr && !ph->isVisible()
-            && m3::count_visible(w, "restoreSnapshotListItem") >= 1;
+            && m3::count_visible(c.w, "restoreSnapshotListItem") >= 1;
     }, 15000), "RestoreSnapshots did not finish loading after releasing hold");
-    CHECK(66358, wait_until([&] { return holds_focus(w, lookup(w, "restoreSnapshotsPage")); }, 3000),
+    CHECK(66358, wait_until([&] { return holds_focus(c.w, lookup(c.w, "restoreSnapshotsPage")); }, 3000),
           "focus did not land inside restoreSnapshotsPage");
 
-    // RestoreSnapshots -> RestoreBrowse with held `restic ls` (QueryStatus.qml 432 px loading check).
-    QFile browse_hold(ls_hold);
+    QFile browse_hold(c.ls_hold);
     CHECK(66360, browse_hold.open(QIODevice::WriteOnly), "failed to create ls hold file");
     browse_hold.close();
-    QQuickItem* snap_row = tab_to(w, "restoreSnapshotListItem", 20);
+    QQuickItem* snap_row = tab_to(c.w, "restoreSnapshotListItem", 20);
     CHECK(66361, snap_row != nullptr, "Tab did not reach restoreSnapshotListItem");
-    CHECK_RC(check_transition("same-tab RestoreSnapshots -> RestoreBrowse", 4, 3,
+    CHECK_RC(c.check_transition("same-tab RestoreSnapshots -> RestoreBrowse", 4, 3,
         "restorePage", "restoreSnapshotsPage", "restoreBrowsePage", [&]() {
-            send_key(w, Qt::Key_Return);
-            return lookup(w, "restoreBrowsePage") != nullptr;
+            send_key(c.w, Qt::Key_Return);
+            return lookup(c.w, "restoreBrowsePage") != nullptr;
         }));
-    CHECK_RC(assert_loading_placeholder("browseLoadingPlaceholder", loading_text, 66362));
-    QFile::remove(ls_hold);
+    CHECK_RC(c.assert_loading_placeholder("browseLoadingPlaceholder", c.loading_text, 66362));
+    QFile::remove(c.ls_hold);
     CHECK(66363, wait_until([&] {
-        finish_incubation(w);
-        QQuickItem* ph = lookup(w, "browseLoadingPlaceholder");
-        return ph != nullptr && !ph->isVisible() && m3::count_visible(w, "browseEntryRow") >= 1;
+        finish_incubation(c.w);
+        QQuickItem* ph = lookup(c.w, "browseLoadingPlaceholder");
+        return ph != nullptr && !ph->isVisible() && m3::count_visible(c.w, "browseEntryRow") >= 1;
     }, 15000), "RestoreBrowse did not finish loading after releasing ls hold");
-    send_key(w, Qt::Key_Escape);
+    send_key(c.w, Qt::Key_Escape);
     CHECK(66364, wait_until([&] {
-        finish_incubation(w);
-        return stack->property("depth").toInt() == 2 && stack->property("currentIndex").toInt() == 1
-            && lookup(w, "restoreSnapshotsPage") != nullptr;
+        finish_incubation(c.w);
+        return c.stack->property("depth").toInt() == 2 && c.stack->property("currentIndex").toInt() == 1
+            && lookup(c.w, "restoreSnapshotsPage") != nullptr;
     }, 5000), "Esc from restoreBrowsePage did not return to restoreSnapshotsPage");
-    CHECK_RC(pop_and_check_root("restorePage", "restoreBackupListItem", 66359));
+    return c.pop_and_check_root("restorePage", "restoreBackupListItem", 66359);
+}
 
-    return 0;
+static int cross_tab_transition_checks(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& lang)
+{
+    TransitionCtx c;
+    c.w = w;
+    c.backend = backend;
+    c.alpha = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_ID");
+    c.dest = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    c.alpha_run = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_RUN_ID");
+    c.older_run = qEnvironmentVariable("KESTIC_SMOKE_OLDER_RUN_ID");
+    c.run_detail_hold = qEnvironmentVariable("KESTIC_SMOKE_RUN_DETAIL_HOLD");
+    c.snapshots_hold = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOTS_HOLD");
+    c.ls_hold = qEnvironmentVariable("KESTIC_SMOKE_LS_HOLD");
+    c.loading_shot = qEnvironmentVariable("KESTIC_SMOKE_LOADING_SHOT");
+    c.run_prefix = m3::loc(lang, "Run on ", "Lauf vom ");
+    c.run_fallback = m3::loc(lang, "Run Details", "Laufdetails");
+    c.loading_text = m3::loc(lang, "Loading\u2026", "Wird geladen\u2026");
+    c.loading_snaps_text = m3::loc(lang, "Loading snapshots\u2026", "Snapshots werden geladen\u2026");
+
+    CHECK(66101, !c.alpha.isEmpty() && !c.dest.isEmpty() && !c.alpha_run.isEmpty(),
+          "KESTIC_SMOKE_ALPHA_ID / DEST_ID / ALPHA_RUN_ID missing");
+    CHECK(66102, wait_until([&] {
+        return lookup(w, "overviewPage") != nullptr
+            && !backup_id_at(w, 0).isEmpty()
+            && !destination_id_at(w, 0).isEmpty();
+    }, 10000), "models did not load on overviewPage");
+
+    c.stack = w->property("pageStack").value<QObject*>();
+    auto* wiz_stack = lookup<QObject>(w, "wizardPageStack");
+    CHECK2(66103, c.stack != nullptr, wiz_stack != nullptr, "pageStack or wizardPageStack missing");
+    c.cv = c.stack->property("columnView").value<QQuickItem*>();
+    auto* wiz_cv = wiz_stack->property("columnView").value<QQuickItem*>();
+    CHECK2(66104, c.cv != nullptr, wiz_cv != nullptr, "pageStack or wizardPageStack columnView missing");
+    CHECK(66105, c.cv->property("scrollDuration").toInt() == 0,
+          qPrintable(QStringLiteral("pageStack scrollDuration=%1 (expected 0)").arg(c.cv->property("scrollDuration").toInt())));
+    CHECK(66106, wiz_cv->property("scrollDuration").toInt() == 0,
+          qPrintable(QStringLiteral("wizardPageStack scrollDuration=%1 (expected 0)").arg(wiz_cv->property("scrollDuration").toInt())));
+
+    c.narrow = w->property("narrowMode").toBool();
+    c.narrow_w = qMax(432, w->minimumWidth());
+    if (c.narrow && w->width() != c.narrow_w) {
+        w->resize(c.narrow_w, 600);
+        CHECK(66107, wait_until([&] {
+            finish_incubation(w);
+            return w->width() == c.narrow_w && w->property("narrowMode").toBool();
+        }, 3000), "window did not resize to narrow width");
+    }
+
+    CHECK_RC(cross_tab_jumps_and_wide(c, out_path));
+    if (!c.narrow) {
+        return 0;
+    }
+    CHECK_RC(cross_tab_narrow_run_detail_hold(c));
+    CHECK_RC(cross_tab_narrow_backups_and_dest(c));
+    return cross_tab_narrow_snapshots_and_browse(c);
 }
 
 void run_m8_s661_cross_tab_transition_scene(

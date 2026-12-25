@@ -293,18 +293,7 @@ void scene_e2e_edit_reinit(const Scene& s) {
 }
 
 // Keyboard-only walk through every page, dialog and wizard (NFR-09, `AC-M0-11-*`).
-void scene_keyboard_navigation(const Scene& s) {
-    QQuickWindow* window = s.window;
-    QObject* backend = s.backend;
-    const auto& warnings = s.warnings;
-    const QString& out_path = s.out_path;
-
-    // A page that goes away while QML still builds part of it asynchronously (the overview's
-    // kit hints, list delegates) leaves that creation unfinished, and the engine warns about it
-    // when it is destroyed. Opening a page can replace another, so every step below that opens,
-    // replaces or closes a page, a wizard or the settings window first finishes those creations.
-
-    // 1. OverviewPage -> Tab reaches overviewBackupCard -> Return opens BackupDetailPage
+void kbd_overview_and_backup_detail(QQuickWindow* window) {
     SMOKE_CHECK("M1 keyboard", 167, finish_incubation(window),
         "asynchronous QML creation did not finish before the first overview is replaced");
     QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 0));
@@ -317,7 +306,6 @@ void scene_keyboard_navigation(const Scene& s) {
     SMOKE_CHECK("M1 keyboard", 102, child_item(window, "backupDetailPage"),
         "Return on overviewBackupCard did not open BackupDetailPage");
 
-    // 2. BackupDetailPage -> Tab reaches all 5 rows -> Return on showSnapshotsButton switches to Restore tab with RestoreSnapshotsPage focused
     const QStringList detail_rows = {
         QStringLiteral("showSnapshotsButton"),
         QStringLiteral("editSourceRow"),
@@ -358,8 +346,9 @@ void scene_keyboard_navigation(const Scene& s) {
         finish_incubation(window);
         return child_item(window, "backupDetailPage") != nullptr && window->property("activeTab").toInt() == 1;
     }, 3000);
+}
 
-    // 3. BackupExcludesEditPage -> Simple Mode CheckBox toggles once on Return, dirty Esc -> unsaved dialog -> Esc, then Expert Mode TextArea Tab escape
+void kbd_excludes_page(QQuickWindow* window, QObject* backend) {
     QQuickItem* excl_row = tab_to(window, "editExcludesRow", 25);
     SMOKE_CHECK("M1 keyboard", 107, excl_row, "Could not Tab to editExcludesRow");
     SMOKE_CHECK("M1 keyboard", 179, finish_incubation(window),
@@ -382,14 +371,12 @@ void scene_keyboard_navigation(const Scene& s) {
     SMOKE_CHECK_OPENED("M1 keyboard", 115, unsaved_dlg, "Esc on dirty BackupExcludesEditPage did not open unsavedExcludesDialog");
     press_until(window, Qt::Key_Escape, [&] { return is_closed(unsaved_dlg); }, 1000);
     SMOKE_CHECK_CLOSED("M1 keyboard", 116, unsaved_dlg, "Esc did not close unsavedExcludesDialog");
-    // Restore checkbox to clean state
     cache_cb->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
     send_key(window, Qt::Key_Return);
     wait_until([&] { return cache_cb->property("checked").toBool() == cb0; }, 1000);
     SMOKE_CHECK2("M1 keyboard", 117, cache_cb->property("checked").toBool() == cb0, !excl_page->property("dirty").toBool(),
         "Second Return did not restore excludeCachesCheckbox to clean state");
-    // Enable Expert Mode temporarily to verify excludesTextArea Tab-escape
     const bool prev_expert_mode = backend->property("expert_mode").toBool();
     if (!prev_expert_mode) {
         QMetaObject::invokeMethod(backend, "updateExpertMode", Q_ARG(bool, true));
@@ -413,8 +400,9 @@ void scene_keyboard_navigation(const Scene& s) {
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000);
     SMOKE_CHECK("M1 keyboard", 118, !child_item(window, "backupExcludesEditPage"),
         "Clean Esc did not close BackupExcludesEditPage");
+}
 
-    // 4. NavigationTabButton Return + HistoryPage Issues Chip single toggle + RunDetailPage tabs & TextArea & Show Command Esc
+void kbd_history_and_run_detail(QQuickWindow* window, QObject* backend) {
     QQuickItem* hist_tab = tab_to_text(window, "History", 25);
     SMOKE_CHECK("M1 keyboard", 119, hist_tab, "Tab did not reach History NavigationTabButton");
     SMOKE_CHECK("M1 keyboard", 170, finish_incubation(window),
@@ -438,22 +426,18 @@ void scene_keyboard_navigation(const Scene& s) {
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 125, wait_until([&] { return child_item(window, "runDetailPage") != nullptr; }, 2000),
         "Return on runListItem did not open RunDetailPage");
-    // The run's detail (its commands and logs among it) arrives from the daemon after the page opened.
     wait_until([&] {
         QQuickItem* rd = child_item(window, "runDetailPage");
         return rd != nullptr
             && !rd->property("detailLoading").toBool()
             && !backend->property("selected_run_title").toString().isEmpty();
     }, 10000);
-    // The selected row must use the selection text colour, or it is unreadable on a
-    // light selection in the dark theme.
     {
         QQuickItem* title = child_item(run_row, "runRowTitle");
         SMOKE_CHECK3("M1 keyboard", 155, title, run_row->property("highlighted").toBool(), title->property("color").value<QColor>() == run_row->property("selectedTextColor").value<QColor>(),
             "selected run row title does not use the selection text colour");
     }
 
-    // RunDetailPage TabBar arrow navigation + Tab 1 Log controls + Tab 2 Commands TextArea escape + Show Command Esc
     QQuickItem* first_subtab = tab_to_text(window, "Result", 25);
     QObject* tab_bar = child_object(window, "runDetailTabBar");
     SMOKE_CHECK2("M1 keyboard", 126, first_subtab, tab_bar, "Tab did not reach Result TabButton on RunDetailPage");
@@ -462,7 +446,6 @@ void scene_keyboard_navigation(const Scene& s) {
         "Right arrow on RunDetail TabBar did not switch to Log tab (1)");
     SMOKE_CHECK4("M1 keyboard", 128, tab_to(window, "runLogSearchField", 10), tab_to(window, "runLogFilterCombo", 10), tab_to_text(window, "Copy Log", 10), tab_to_text(window, "Open Log File", 10),
         "Tab chain on RunDetail Log tab did not reach all toolbar controls");
-    // Next Tab enters runLogsListView item
     QQuickItem* logs_view = child_item(window, "runLogsListView");
     press_tab(window);
     if (logs_view && logs_view->isVisible()) {
@@ -498,8 +481,9 @@ void scene_keyboard_navigation(const Scene& s) {
     } else {
         SMOKE_FAIL("M1 keyboard", 136, "runDetailShowCommandAction missing");
     }
+}
 
-    // 5. Wizards: NewBackupWizard Step 3 TextArea Tab escape + Esc, AddDestinationWizard clean & dirty Esc
+void kbd_wizards(QQuickWindow* window) {
     SMOKE_CHECK("M1 keyboard", 181, finish_incubation(window),
         "asynchronous QML creation did not finish before NewBackupWizard opens");
     QMetaObject::invokeMethod(window, "openNewBackupWizard", Q_ARG(QVariant, false));
@@ -546,8 +530,9 @@ void scene_keyboard_navigation(const Scene& s) {
         "asynchronous QML creation did not finish before the dirty AddDestinationWizard closes");
     QMetaObject::invokeMethod(window, "closeWizardLayer");
     wait_until([&] { return !window->property("inWizardLayer").toBool(); }, 1000);
+}
 
-    // 6. SettingsDialog: Tab -> expertModeSwitch single toggle on Return -> resticSourceDialog -> Esc closes dialog, second Esc closes SettingsWindow
+void kbd_settings_and_final_focus(QQuickWindow* window, QObject* backend) {
     SMOKE_CHECK("M1 keyboard", 184, finish_incubation(window),
         "asynchronous QML creation did not finish before SettingsDialog opens");
     QMetaObject::invokeMethod(window, "openSettingsWindow");
@@ -578,7 +563,6 @@ void scene_keyboard_navigation(const Scene& s) {
     press_until(sw, Qt::Key_Escape, [&] { return !sw->isVisible(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 152, !sw->isVisible(), "Second Esc in SettingsDialog did not close SettingsDialog window");
 
-    // Return to Overview and focus overviewBackupCard so the artifact screenshot also captures the visible 2px focus ring
     window->requestActivate();
     SMOKE_CHECK("M1 keyboard", 175, finish_incubation(window),
         "asynchronous QML creation did not finish before the overview replaces the History pages");
@@ -592,8 +576,431 @@ void scene_keyboard_navigation(const Scene& s) {
         "overviewBackupCard lost activeFocus across idle state sync");
     SMOKE_CHECK("M1 keyboard", 176, finish_incubation(window),
         "asynchronous QML creation did not finish before the screenshot and the end of the run");
+}
 
-    smoke_finish("M1 keyboard", warnings.get(), window, out_path);
+void scene_keyboard_navigation(const Scene& s) {
+    kbd_overview_and_backup_detail(s.window);
+    if (g_smoke_failed) return;
+    kbd_excludes_page(s.window, s.backend);
+    if (g_smoke_failed) return;
+    kbd_history_and_run_detail(s.window, s.backend);
+    if (g_smoke_failed) return;
+    kbd_wizards(s.window);
+    if (g_smoke_failed) return;
+    kbd_settings_and_final_focus(s.window, s.backend);
+    if (g_smoke_failed) return;
+    smoke_finish("M1 keyboard", s.warnings.get(), s.window, s.out_path);
+}
+
+struct DispatchCtx {
+    QQmlApplicationEngine& engine;
+    QQuickWindow* window;
+    QObject* backend;
+    QQuickItem* top_nav;
+    const std::shared_ptr<QStringList>& warnings;
+    const QString& scen;
+    const QString& out_path;
+    const QString& lang;
+    qint64 since_load_ms;
+    QQuickWindow*& screenshot_target;
+    bool& finished;
+};
+
+void run_m1_setup(QQuickWindow* window, QObject* backend, const QString& scen) {
+    using SetupFn = void (*)(QQuickWindow*, QObject*);
+    static const NamedScenario<SetupFn> kSetups[] = {
+        { "backups-detail-show-cmd", [](QQuickWindow* w, QObject*) {
+            wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+            QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1));
+        } },
+        { "destinations-reassign", [](QQuickWindow* w, QObject*) {
+            wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+            const QString bid = backup_id_at(w, 0);
+            if (!bid.isEmpty()) {
+                QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, bid));
+                QMetaObject::invokeMethod(w, "openBackupReassignPage", Q_ARG(QVariant, bid));
+            }
+        } },
+        { "snapshots-previous", [](QQuickWindow* w, QObject*) {
+            QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1));
+            wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+            const QString bid = backup_id_at(w, 0);
+            if (!bid.isEmpty()) {
+                QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, bid));
+            }
+        } },
+        { "history-run-detail", [](QQuickWindow* w, QObject*) {
+            QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 3));
+            wait_until([&] { return !run_id_at(w, 0).isEmpty(); }, 5000);
+            const QString rid = run_id_at(w, 0);
+            if (!rid.isEmpty()) {
+                QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, rid));
+            }
+        } },
+        { "manual-run-blocked", [](QQuickWindow* w, QObject* b) {
+            wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+            const QString bid = backup_id_at(w, 0);
+            if (!bid.isEmpty()) {
+                QMetaObject::invokeMethod(b, "startBackup", Q_ARG(QString, bid));
+            }
+        } },
+        { "wizard-validation", [](QQuickWindow* w, QObject*) {
+            QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+        } },
+        { "e2e-edit-reinit-and-nested-wizard", [](QQuickWindow* w, QObject*) {
+            wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
+            const QString did = destination_id_at(w, 0);
+            if (!did.isEmpty()) {
+                QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 2));
+                QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, did));
+            }
+        } },
+        { "settings", [](QQuickWindow* w, QObject*) {
+            QMetaObject::invokeMethod(w, "openSettingsWindow");
+        } },
+    };
+    if (auto* setup = find_scenario(kSetups, scen)) {
+        setup(window, backend);
+    }
+}
+
+void verify_m1_common_invariants(QQuickWindow* window, const QString& mode, const QString& lang) {
+    SMOKE_CHECK("M1", 11, window->title() == QLatin1String("Kestic"),
+        QStringLiteral("expected title 'Kestic', got '%1'").arg(window->title()));
+    auto* top_nav = child_item(window, "topNavBar");
+    auto* bottom_nav = child_item(window, "bottomNavBar");
+    SMOKE_CHECK2("M1", 12, top_nav, bottom_nav, "NavigationTabBars missing");
+
+    const bool de = lang == QLatin1String("de") || lang.startsWith(QLatin1String("de_"));
+    const QString overview_label = de ? QStringLiteral("Übersicht") : QStringLiteral("Overview");
+    const QString restore_label = QStringLiteral("Snapshots");
+    const QStringList required_tabs = de
+        ? QStringList { overview_label, restore_label, QStringLiteral("Backups"), QStringLiteral("Ziele"), QStringLiteral("Verlauf") }
+        : QStringList { overview_label, restore_label, QStringLiteral("Backups"), QStringLiteral("Destinations"), QStringLiteral("History") };
+
+    const bool in_wizard = window->property("inWizardLayer").toBool();
+    if (in_wizard) {
+        SMOKE_CHECK2("M1", 13, !top_nav->isVisible(), !bottom_nav->isVisible(), "NavigationTabBar must be hidden inside wizard layer");
+    } else if (mode == QLatin1String("narrow")) {
+        SMOKE_CHECK2("M1", 12030, !top_nav->isVisible(), bottom_nav->isVisible(), "expected bottomNavBar visible in narrow mode");
+        SMOKE_CHECK("M1", 14, verify_tab_bar_labels(bottom_nav, 5, required_tabs), "bottomNavBar tab labels missing or truncated");
+    } else {
+        SMOKE_CHECK("M1", 15, verify_tab_bar_labels(top_nav, 5, required_tabs), "topNavBar tab labels missing or truncated");
+    }
+
+    if (!in_wizard) {
+        QList<QQuickItem*> nav_items;
+        collect_visual_descendants(mode == QLatin1String("narrow") ? bottom_nav : top_nav, nav_items);
+        auto tab_x = [&](const QString& label) -> qreal {
+            for (QQuickItem* it : std::as_const(nav_items)) {
+                if (it->isVisible() && it->property("truncated").isValid()
+                        && it->property("text").toString() == label) {
+                    return it->mapToScene(QPointF(0, 0)).x();
+                }
+            }
+            return -1;
+        };
+        const qreal overview_x = tab_x(overview_label);
+        const qreal restore_x = tab_x(restore_label);
+        const qreal backups_x = tab_x(QStringLiteral("Backups"));
+        SMOKE_CHECK("M1", 16, overview_x >= 0, "Overview tab missing");
+        SMOKE_CHECK("M1", 19, restore_x > overview_x, "Restore tab must follow Overview");
+        SMOKE_CHECK("M1", 18, backups_x > restore_x, "Restore tab must come before Backups");
+    }
+
+    QObject* hamburger = child_object(window, "hamburgerMenu");
+    SMOKE_CHECK("M1", 156, hamburger, "hamburgerMenu missing");
+    QList<QObject*> objs;
+    collect_all_qobjects(hamburger, objs);
+    const QStringList forbidden_items {
+        QStringLiteral("New Backup"), QStringLiteral("Neues Backup"),
+        QStringLiteral("Add Destination"), QStringLiteral("Ziel hinzufügen"),
+        QStringLiteral("Quit Kestic"), QStringLiteral("Kestic beenden"),
+    };
+    for (QObject* o : std::as_const(objs)) {
+        const QString txt = o->property("text").toString();
+        for (const QString& forbidden : forbidden_items) {
+            SMOKE_CHECK("M1", 17, !txt.contains(forbidden), QStringLiteral("forbidden hamburger item '%1'").arg(txt));
+        }
+    }
+}
+
+using DispatchFn = void (*)(const DispatchCtx&);
+
+bool dispatch_m1_prefix(const DispatchCtx& ctx) {
+    static const NamedScenario<DispatchFn> kPrefixDispatch[] = {
+        { "m2-", [](const DispatchCtx& d) {
+            run_m2_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+            d.finished = true;
+        } },
+        { "m3-", [](const DispatchCtx& d) {
+            run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+            d.finished = true;
+        } },
+        { "m4-", [](const DispatchCtx& d) {
+            run_m4_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+            d.finished = true;
+        } },
+        { "m5-", [](const DispatchCtx& d) {
+            run_m5_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+            d.finished = true;
+        } },
+        { "m6-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m7-s385-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m7-s573-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m7-s579-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m7-701-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m7-", [](const DispatchCtx& d) {
+            run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+            d.finished = true;
+        } },
+        { "m8-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m9-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "m15-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
+        { "blocking-", [](const DispatchCtx& d) {
+            const QString expected_kind = d.scen.mid(QStringLiteral("blocking-").size());
+            const QString actual_kind = d.backend->property("blocking_kind").toString();
+            SMOKE_CHECK("M1", 22, actual_kind == expected_kind,
+                QStringLiteral("expected blocking_kind='%1', got '%2'").arg(expected_kind, actual_kind));
+            if (expected_kind == QLatin1String("restic_unavailable")) {
+                QObject* dl_action = child_object(d.window, "downloadResticAction");
+                SMOKE_CHECK_ENABLED("M1", 23, dl_action, "Download restic action must be offered while restic is unusable");
+            }
+        } },
+    };
+    if (auto* fn = find_scenario_by_prefix(kPrefixDispatch, ctx.scen)) {
+        fn(ctx);
+        return true;
+    }
+    return false;
+}
+
+void dispatch_m1_show_cmd(const DispatchCtx& d) {
+    wait_until([&] {
+        QObject* act = child_object(d.window, "backupDetailShowCommandAction");
+        return act && act->property("enabled").toBool();
+    }, 5000);
+    QObject* show_cmd = child_object(d.window, "backupDetailShowCommandAction");
+    SMOKE_CHECK_ENABLED("M1", 24, show_cmd, "Show Command action on BackupDetailPage must be enabled even when expert_mode=false");
+    trigger(show_cmd);
+    SMOKE_CHECK("M1", 166, wait_until([&] { return child_object(d.window, "showCommandTextArea") != nullptr; }, 2000),
+        "Show Command dialog did not open");
+    QObject* cmd_area = child_object(d.window, "showCommandTextArea");
+    const QString cmd_text = cmd_area ? cmd_area->property("text").toString() : QString();
+    QString unfolded = cmd_text;
+    unfolded.replace(QStringLiteral("\\\n"), QString());
+    SMOKE_CHECK2("M1", 25, cmd_area,
+        cmd_text.contains(QStringLiteral(" \\\n"))
+            && !cmd_text.endsWith(QLatin1Char('\\'))
+            && unfolded.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
+            && unfolded.contains(QStringLiteral(" backup "))
+            && unfolded.contains(QStringLiteral("--dry-run --no-lock"))
+            && unfolded.contains(QStringLiteral("<snapshot-id>")),
+        QStringLiteral("Show Command dialog missing expected backup/forget commands: '%1'").arg(cmd_text));
+    smoke_finish("M1", nullptr, d.screenshot_target, d.out_path);
+    d.finished = true;
+}
+
+void dispatch_m1_reassign(const DispatchCtx& d) {
+    QObject* switch_act = child_object(d.window, "switchDestinationAction");
+    SMOKE_CHECK_DISABLED("M1", 26, switch_act, "Switch Destination must be disabled before selecting a destination");
+    QObject* page = child_object(d.window, "backupReassignPage");
+    QObject* current_dest = child_object(d.window, "reassignCurrentDestLabel");
+    QObject* dlg = child_object(d.window, "confirmReassignDialog");
+    QObject* question = child_object(d.window, "confirmReassignQuestionLabel");
+    QObject* detail = child_object(d.window, "confirmReassignDetailLabel");
+    const QString expected_title = d.lang.startsWith(QLatin1String("de"))
+        ? QStringLiteral("Ziel wechseln?")
+        : QStringLiteral("Switch Destination?");
+    SMOKE_CHECK2("M1", 73301, current_dest,
+        current_dest->property("textFormat").toInt() == Qt::PlainText,
+        "V-06: reassignCurrentDestLabel must use Text.PlainText");
+    SMOKE_CHECK5("M1", 73302, page && dlg,
+        dlg->property("title").toString() == expected_title,
+        dlg->property("subtitle").toString().isEmpty(),
+        question && question->property("textFormat").toInt() == Qt::PlainText,
+        detail && detail->property("textFormat").toInt() == Qt::PlainText,
+        "V-06: confirmReassignDialog must keep static title, empty subtitle, and plain-text child labels");
+    page->setProperty("selectedDestName", QStringLiteral("USB & <b>Disk</b>"));
+    QMetaObject::invokeMethod(dlg, "open");
+    SMOKE_CHECK_OPENED("M1", 73303, dlg, "confirmReassignDialog did not open");
+    SMOKE_CHECK2("M1", 73304,
+        question->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
+        detail->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
+        "V-06: confirmReassignDialog child labels must hold literal destination name");
+}
+
+bool dispatch_m1_exact(const DispatchCtx& ctx) {
+    static const NamedScenario<DispatchFn> kExactDispatch[] = {
+        { "input-self-check", [](const DispatchCtx& d) {
+            run_input_self_check_scenario(d.window, d.warnings, d.out_path);
+            d.finished = true;
+        } },
+        { "welcome", [](const DispatchCtx& d) {
+            wait_until([&] { return !d.backend->property("state_loading").toBool(); }, 5000);
+            QQuickItem* wv = child_item(d.window, "welcomeView");
+            SMOKE_CHECK_VISIBLE("M1", 20, wv, "welcomeView should be visible when unconfigured");
+        } },
+        { "overview", [](const DispatchCtx& d) {
+            QQuickItem* ov = child_item(d.window, "overviewContent");
+            SMOKE_CHECK_VISIBLE("M1", 21, ov, "overviewContent should be visible");
+        } },
+        { "backups-detail-show-cmd", dispatch_m1_show_cmd },
+        { "destinations-reassign", dispatch_m1_reassign },
+        { "snapshots-previous", [](const DispatchCtx& d) {
+            QQuickItem* snap_list = child_item(d.window, "restoreSnapshotsListView");
+            SMOKE_CHECK("M1", 27, snap_list, "restoreSnapshotsListView not found");
+            const QString earlier_header_prefix = (d.lang == QLatin1String("de_CH") || d.lang == QLatin1String("de_LI"))
+                ? QString::fromUtf8("Frühere Snapshots auf «")
+                : (d.lang == QLatin1String("de") || d.lang.startsWith(QLatin1String("de_")))
+                    ? QString::fromUtf8("Frühere Snapshots auf „")
+                    : QStringLiteral("Earlier snapshots on ‘");
+            const bool found_prev_header = wait_until([&] {
+                QList<QQuickItem*> snap_items;
+                collect_visual_descendants(snap_list, snap_items);
+                for (QQuickItem* it : std::as_const(snap_items)) {
+                    if (it->objectName() == QLatin1String("restoreSnapshotSectionHeader")
+                        && it->property("text").toString().contains(earlier_header_prefix)) {
+                        return true;
+                    }
+                }
+                return false;
+            }, 5000);
+            SMOKE_CHECK("M1", 28, found_prev_header, "previous destination snapshots section header not found");
+        } },
+        { "history-run-detail", [](const DispatchCtx& d) {
+            QObject* tab_bar = child_object(d.window, "runDetailTabBar");
+            QObject* show_cmd = child_object(d.window, "runDetailShowCommandAction");
+            SMOKE_CHECK4("M1", 29, tab_bar, tab_bar->property("count").toInt() == 3, show_cmd, show_cmd->property("enabled").toBool(),
+                "RunDetailPage 3 tabs or Show Command missing");
+        } },
+        { "manual-run-blocked", [](const DispatchCtx& d) {
+            QQuickItem* banner = child_item(d.window, "manualRunBlockedBanner");
+            wait_until([&] { return banner && banner->isVisible(); }, 10000);
+            SMOKE_CHECK3("M1", 30, banner, banner->isVisible(), !d.backend->property("manual_run_blocked_message").toString().isEmpty(),
+                "ManualRunBlocked inline banner not shown");
+        } },
+        { "wizard-validation", [](const DispatchCtx& d) {
+            QObject* wiz = child_object(d.window, "addDestinationWizard");
+            QObject* next_btn = child_object(d.window, "wizDestNextButton");
+            SMOKE_CHECK2("M1", 31, wiz, next_btn, "AddDestinationWizard not opened");
+            wiz->setProperty("step", 2);
+            QCoreApplication::processEvents();
+            QQuickItem* name_err = child_item(d.window, "wizDestNameError");
+            QQuickItem* loc_err = child_item(d.window, "wizDestLocationError");
+            SMOKE_CHECK5("M1", 32, name_err, !name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
+                "wizard validation errors / disabled Next not enforced");
+        } },
+        { "quit-dialog", [](const DispatchCtx& d) {
+            QObject* dlg = child_object(d.window, "quitConfirmDialog");
+            SMOKE_CHECK_VISIBLE("M1", 33, dlg, "quitConfirmDialog must open when --confirm-quit is passed");
+            QObject* msg = child_object(d.window, "quitConfirmMessageLabel");
+            SMOKE_CHECK2("M1", 73305, msg, msg->property("textFormat").toInt() == Qt::PlainText,
+                "V-06: quitConfirmMessageLabel must use Text.PlainText");
+        } },
+        { "settings", [](const DispatchCtx& d) {
+            auto* sw = d.window->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+            SMOKE_CHECK_VISIBLE("M1", 34, sw, "settingsWindow not visible");
+            QObject* dl_btn = child_object(sw, "downloadResticButton");
+            SMOKE_CHECK_VISIBLE("M1", 35, dl_btn, "Download restic button must be offered while restic is unusable");
+            SMOKE_CHECK_ENABLED("M1", 157, dl_btn, "Download restic button must be enabled while restic is unusable");
+            d.screenshot_target = sw;
+        } },
+        { "destinations-empty", [](const DispatchCtx& d) {
+            scene_destinations_empty({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
+            d.finished = true;
+        } },
+        { "e2e-wizard-backup", [](const DispatchCtx& d) {
+            scene_e2e_wizard_backup({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
+            d.finished = true;
+        } },
+        { "e2e-first-backup", [](const DispatchCtx& d) {
+            scene_e2e_first_backup({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
+            d.finished = true;
+        } },
+        { "e2e-edit-reinit-and-nested-wizard", [](const DispatchCtx& d) {
+            scene_e2e_edit_reinit({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
+            d.finished = true;
+        } },
+        { "keyboard-navigation", [](const DispatchCtx& d) {
+            scene_keyboard_navigation({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
+            d.finished = true;
+        } },
+    };
+    if (auto* fn = find_scenario(kExactDispatch, ctx.scen)) {
+        fn(ctx);
+        return true;
+    }
+    return false;
+}
+
+void run_m1_smoke_check(
+    QQmlApplicationEngine& engine,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& scen,
+    const QString& out_path,
+    const QString& mode,
+    const QString& lang,
+    qint64 since_load_ms
+) {
+    SMOKE_CHECK("M1", 2, wait_until([&] { return !engine.rootObjects().isEmpty(); }, 5000), "no root objects loaded");
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
+    SMOKE_CHECK("M1", 4, window, "root object is not a QQuickWindow");
+    QObject* backend = child_object(window, "appBackend");
+    SMOKE_CHECK("M1", 5, backend, "appBackend not found");
+
+    if (mode == QLatin1String("narrow")) {
+        QMetaObject::invokeMethod(window, "resizeToMinWidthForSmoke");
+    }
+
+    run_m1_setup(window, backend, scen);
+    wait_until([&] { return child_item(window, "topNavBar") != nullptr; }, 2000);
+    finish_incubation(window);
+    wait_until([&] { return !pages_moving(window); }, 2000);
+
+    if (!warnings->isEmpty()) {
+        smoke_finish("M1", warnings.get());
+        return;
+    }
+
+    verify_m1_common_invariants(window, mode, lang);
+    if (g_smoke_failed) return;
+
+    auto* top_nav = child_item(window, "topNavBar");
+    QQuickWindow* screenshot_target = window;
+    bool finished = false;
+    const DispatchCtx ctx{engine, window, backend, top_nav, warnings, scen, out_path, lang, since_load_ms, screenshot_target, finished};
+    if (!dispatch_m1_prefix(ctx) && !dispatch_m1_exact(ctx)) {
+        smoke_fail("M1", 79102, QStringLiteral("unknown smoke scenario: %1").arg(scen));
+        return;
+    }
+    if (!finished && !g_smoke_failed) {
+        smoke_finish("M1", nullptr, screenshot_target, out_path);
+    }
 }
 
 } // namespace
@@ -609,12 +1016,7 @@ void install_m1_smoke_check(
     const QString out_path = QString::fromUtf8(screenshot_path.data(), static_cast<qsizetype>(screenshot_path.size()));
     const QString mode = QString::fromUtf8(layout_mode.data(), static_cast<qsizetype>(layout_mode.size()));
     const QString lang = QString::fromUtf8(expected_lang.data(), static_cast<qsizetype>(expected_lang.size()));
-    // Numbers and sizes follow the formats locale; the smoke stands in for a system whose formats
-    // match its language, because the test image has only the en_US glibc locale.
     QLocale::setDefault(QLocale(lang));
-    // Plasma's platform theme takes the icon theme from `[Icons] Theme` in kdeglobals (Breeze
-    // Dark brings breeze-dark); the offscreen run has no platform theme, so the smoke applies it.
-    // Only the user's file (the test's isolated config folder), never one below /etc/xdg.
     const QString kdeglobals = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/kdeglobals");
     if (QFile::exists(kdeglobals)) {
@@ -624,418 +1026,18 @@ void install_m1_smoke_check(
         }
     }
     auto warnings = std::make_shared<QStringList>();
-    // Time since before the window loaded: a main thread that waits while loading shows here.
     auto since_load = std::make_shared<QElapsedTimer>();
     since_load->start();
     finish_incubation_on_quit(engine);
 
-    QObject::connect(
-        &engine,
-        &QQmlEngine::warnings,
-        &engine,
-        [warnings](const QList<QQmlError>& qml_warnings) {
-            for (const auto& err : qml_warnings) {
-                warnings->append(err.toString());
-            }
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine, [warnings](const QList<QQmlError>& qml_warnings) {
+        for (const auto& err : qml_warnings) {
+            warnings->append(err.toString());
         }
-    );
+    });
 
     QTimer::singleShot(0, &engine, [&engine, warnings, scen, out_path, mode, lang, since_load]() {
-        SMOKE_CHECK("M1", 2, wait_until([&] { return !engine.rootObjects().isEmpty(); }, 5000), "no root objects loaded");
-        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
-        SMOKE_CHECK("M1", 4, window, "root object is not a QQuickWindow");
-        QObject* backend = child_object(window, "appBackend");
-        SMOKE_CHECK("M1", 5, backend, "appBackend not found");
-
-        if (mode == QLatin1String("narrow")) {
-            QMetaObject::invokeMethod(window, "resizeToMinWidthForSmoke");
-        }
-
-        using SetupFn = void (*)(QQuickWindow*, QObject*);
-        static const NamedScenario<SetupFn> kSetups[] = {
-            { "backups-detail-show-cmd", [](QQuickWindow* w, QObject*) {
-                wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
-                QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1));
-            } },
-            { "destinations-reassign", [](QQuickWindow* w, QObject*) {
-                wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
-                const QString bid = backup_id_at(w, 0);
-                if (!bid.isEmpty()) {
-                    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, bid));
-                    QMetaObject::invokeMethod(w, "openBackupReassignPage", Q_ARG(QVariant, bid));
-                }
-            } },
-            { "snapshots-previous", [](QQuickWindow* w, QObject*) {
-                QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1));
-                wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
-                const QString bid = backup_id_at(w, 0);
-                if (!bid.isEmpty()) {
-                    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, bid));
-                }
-            } },
-            { "history-run-detail", [](QQuickWindow* w, QObject*) {
-                QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 3));
-                wait_until([&] { return !run_id_at(w, 0).isEmpty(); }, 5000);
-                const QString rid = run_id_at(w, 0);
-                if (!rid.isEmpty()) {
-                    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, rid));
-                }
-            } },
-            { "manual-run-blocked", [](QQuickWindow* w, QObject* b) {
-                wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
-                const QString bid = backup_id_at(w, 0);
-                if (!bid.isEmpty()) {
-                    QMetaObject::invokeMethod(b, "startBackup", Q_ARG(QString, bid));
-                }
-            } },
-            { "wizard-validation", [](QQuickWindow* w, QObject*) {
-                QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
-            } },
-            { "e2e-edit-reinit-and-nested-wizard", [](QQuickWindow* w, QObject*) {
-                wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
-                const QString did = destination_id_at(w, 0);
-                if (!did.isEmpty()) {
-                    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 2));
-                    QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, did));
-                }
-            } },
-            { "settings", [](QQuickWindow* w, QObject*) {
-                QMetaObject::invokeMethod(w, "openSettingsWindow");
-            } },
-        };
-        if (auto* setup = find_scenario(kSetups, scen)) {
-            setup(window, backend);
-        }
-
-        // Wait for initial QML creation and page transition after navigation setup.
-        wait_until([&] { return child_item(window, "topNavBar") != nullptr; }, 2000);
-        finish_incubation(window);
-        wait_until([&] { return !pages_moving(window); }, 2000);
-
-        if (!warnings->isEmpty()) {
-            smoke_finish("M1", warnings.get());
-            return;
-        }
-
-            SMOKE_CHECK("M1", 11, window->title() == QLatin1String("Kestic"),
-                QStringLiteral("expected title 'Kestic', got '%1'").arg(window->title()));
-
-            // Common M1 invariants across main window scenarios
-            auto* top_nav = child_item(window, "topNavBar");
-            auto* bottom_nav = child_item(window, "bottomNavBar");
-            SMOKE_CHECK2("M1", 12, top_nav, bottom_nav, "NavigationTabBars missing");
-
-            const bool de = lang == QLatin1String("de") || lang.startsWith(QLatin1String("de_"));
-            const QString overview_label = de ? QStringLiteral("Übersicht") : QStringLiteral("Overview");
-            const QString restore_label = QStringLiteral("Snapshots");
-            const QStringList required_tabs = de
-                ? QStringList {
-                    overview_label,
-                    restore_label,
-                    QStringLiteral("Backups"),
-                    QStringLiteral("Ziele"),
-                    QStringLiteral("Verlauf"),
-                }
-                : QStringList {
-                    overview_label,
-                    restore_label,
-                    QStringLiteral("Backups"),
-                    QStringLiteral("Destinations"),
-                    QStringLiteral("History"),
-                };
-
-            const bool in_wizard = window->property("inWizardLayer").toBool();
-            if (in_wizard) {
-                SMOKE_CHECK2("M1", 13, !top_nav->isVisible(), !bottom_nav->isVisible(), "NavigationTabBar must be hidden inside wizard layer");
-            } else if (mode == QLatin1String("narrow")) {
-                SMOKE_CHECK2("M1", 12030, !top_nav->isVisible(), bottom_nav->isVisible(), "expected bottomNavBar visible in narrow mode");
-                SMOKE_CHECK("M1", 14, verify_tab_bar_labels(bottom_nav, 5, required_tabs), "bottomNavBar tab labels missing or truncated");
-            } else {
-                SMOKE_CHECK("M1", 15, verify_tab_bar_labels(top_nav, 5, required_tabs), "topNavBar tab labels missing or truncated");
-            }
-
-            // AC-M4-01-6 (a): «Restore» sits between «Overview» and «Backups» in the tab bar.
-            if (!in_wizard) {
-                QList<QQuickItem*> nav_items;
-                collect_visual_descendants(mode == QLatin1String("narrow") ? bottom_nav : top_nav, nav_items);
-                auto tab_x = [&](const QString& label) -> qreal {
-                    for (QQuickItem* it : std::as_const(nav_items)) {
-                        if (it->isVisible() && it->property("truncated").isValid()
-                                && it->property("text").toString() == label) {
-                            return it->mapToScene(QPointF(0, 0)).x();
-                        }
-                    }
-                    return -1;
-                };
-                const qreal overview_x = tab_x(overview_label);
-                const qreal restore_x = tab_x(restore_label);
-                const qreal backups_x = tab_x(QStringLiteral("Backups"));
-                SMOKE_CHECK("M1", 16, overview_x >= 0, "Overview tab missing");
-                SMOKE_CHECK("M1", 19, restore_x > overview_x, "Restore tab must follow Overview");
-                SMOKE_CHECK("M1", 18, backups_x > restore_x, "Restore tab must come before Backups");
-            }
-
-            {
-                QObject* hamburger = child_object(window, "hamburgerMenu");
-                SMOKE_CHECK("M1", 156, hamburger, "hamburgerMenu missing");
-                QList<QObject*> objs;
-                collect_all_qobjects(hamburger, objs);
-                const QStringList forbidden_items {
-                    QStringLiteral("New Backup"),
-                    QStringLiteral("Neues Backup"),
-                    QStringLiteral("Add Destination"),
-                    QStringLiteral("Ziel hinzufügen"),
-                    QStringLiteral("Quit Kestic"),
-                    QStringLiteral("Kestic beenden"),
-                };
-                for (QObject* o : std::as_const(objs)) {
-                    const QString txt = o->property("text").toString();
-                    for (const QString& forbidden : forbidden_items) {
-                        SMOKE_CHECK("M1", 17, !txt.contains(forbidden), QStringLiteral("forbidden hamburger item '%1'").arg(txt));
-                    }
-                }
-            }
-
-            QQuickWindow* screenshot_target = window;
-
-            struct DispatchCtx {
-                QQmlApplicationEngine& engine;
-                QQuickWindow* window;
-                QObject* backend;
-                QQuickItem* top_nav;
-                const std::shared_ptr<QStringList>& warnings;
-                const QString& scen;
-                const QString& out_path;
-                const QString& lang;
-                qint64 since_load_ms;
-                QQuickWindow*& screenshot_target;
-                bool& finished;
-            };
-            using DispatchFn = void (*)(const DispatchCtx&);
-            static const NamedScenario<DispatchFn> kPrefixDispatch[] = {
-                { "m2-", [](const DispatchCtx& d) {
-                    run_m2_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
-                    d.finished = true;
-                } },
-                { "m3-", [](const DispatchCtx& d) {
-                    run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
-                    d.finished = true;
-                } },
-                { "m4-", [](const DispatchCtx& d) {
-                    run_m4_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
-                    d.finished = true;
-                } },
-                { "m5-", [](const DispatchCtx& d) {
-                    run_m5_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
-                    d.finished = true;
-                } },
-                { "m6-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-s385-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-s573-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-s579-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-700-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-701-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m7-", [](const DispatchCtx& d) {
-                    run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
-                    d.finished = true;
-                } },
-                { "m8-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m9-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "m15-", [](const DispatchCtx& d) {
-                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
-                    d.finished = true;
-                } },
-                { "blocking-", [](const DispatchCtx& d) {
-                    const QString expected_kind = d.scen.mid(QStringLiteral("blocking-").size());
-                    const QString actual_kind = d.backend->property("blocking_kind").toString();
-                    SMOKE_CHECK("M1", 22, actual_kind == expected_kind,
-                        QStringLiteral("expected blocking_kind='%1', got '%2'").arg(expected_kind, actual_kind));
-                    if (expected_kind == QLatin1String("restic_unavailable")) {
-                        QObject* dl_action = child_object(d.window, "downloadResticAction");
-                        SMOKE_CHECK_ENABLED("M1", 23, dl_action, "Download restic action must be offered while restic is unusable");
-                    }
-                } },
-            };
-            static const NamedScenario<DispatchFn> kExactDispatch[] = {
-                { "welcome", [](const DispatchCtx& d) {
-                    wait_until([&] { return !d.backend->property("state_loading").toBool(); }, 5000);
-                    QQuickItem* wv = child_item(d.window, "welcomeView");
-                    SMOKE_CHECK_VISIBLE("M1", 20, wv, "welcomeView should be visible when unconfigured");
-                } },
-                { "overview", [](const DispatchCtx& d) {
-                    QQuickItem* ov = child_item(d.window, "overviewContent");
-                    SMOKE_CHECK_VISIBLE("M1", 21, ov, "overviewContent should be visible");
-                } },
-                { "backups-detail-show-cmd", [](const DispatchCtx& d) {
-                    wait_until([&] {
-                        QObject* act = child_object(d.window, "backupDetailShowCommandAction");
-                        return act && act->property("enabled").toBool();
-                    }, 5000);
-                    QObject* show_cmd = child_object(d.window, "backupDetailShowCommandAction");
-                    SMOKE_CHECK_ENABLED("M1", 24, show_cmd, "Show Command action on BackupDetailPage must be enabled even when expert_mode=false");
-                    trigger(show_cmd);
-                    SMOKE_CHECK("M1", 166, wait_until([&] { return child_object(d.window, "showCommandTextArea") != nullptr; }, 2000),
-                        "Show Command dialog did not open");
-                    QObject* cmd_area = child_object(d.window, "showCommandTextArea");
-                    const QString cmd_text = cmd_area ? cmd_area->property("text").toString() : QString();
-                    QString unfolded = cmd_text;
-                    unfolded.replace(QStringLiteral("\\\n"), QString());
-                    SMOKE_CHECK2("M1", 25, cmd_area,
-                        cmd_text.contains(QStringLiteral(" \\\n"))
-                            && !cmd_text.endsWith(QLatin1Char('\\'))
-                            && unfolded.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
-                            && unfolded.contains(QStringLiteral(" backup "))
-                            && unfolded.contains(QStringLiteral("--dry-run --no-lock"))
-                            && unfolded.contains(QStringLiteral("<snapshot-id>")),
-                        QStringLiteral("Show Command dialog missing expected backup/forget commands: '%1'").arg(cmd_text));
-                    smoke_finish("M1", nullptr, d.screenshot_target, d.out_path);
-                    d.finished = true;
-                } },
-                { "destinations-reassign", [](const DispatchCtx& d) {
-                    QObject* switch_act = child_object(d.window, "switchDestinationAction");
-                    SMOKE_CHECK_DISABLED("M1", 26, switch_act, "Switch Destination must be disabled before selecting a destination");
-                    QObject* page = child_object(d.window, "backupReassignPage");
-                    QObject* current_dest = child_object(d.window, "reassignCurrentDestLabel");
-                    QObject* dlg = child_object(d.window, "confirmReassignDialog");
-                    QObject* question = child_object(d.window, "confirmReassignQuestionLabel");
-                    QObject* detail = child_object(d.window, "confirmReassignDetailLabel");
-                    const QString expected_title = d.lang.startsWith(QLatin1String("de"))
-                        ? QStringLiteral("Ziel wechseln?")
-                        : QStringLiteral("Switch Destination?");
-                    SMOKE_CHECK2("M1", 73301, current_dest,
-                        current_dest->property("textFormat").toInt() == Qt::PlainText,
-                        "V-06: reassignCurrentDestLabel must use Text.PlainText");
-                    SMOKE_CHECK5("M1", 73302, page && dlg,
-                        dlg->property("title").toString() == expected_title,
-                        dlg->property("subtitle").toString().isEmpty(),
-                        question && question->property("textFormat").toInt() == Qt::PlainText,
-                        detail && detail->property("textFormat").toInt() == Qt::PlainText,
-                        "V-06: confirmReassignDialog must keep static title, empty subtitle, and plain-text child labels");
-                    page->setProperty("selectedDestName", QStringLiteral("USB & <b>Disk</b>"));
-                    QMetaObject::invokeMethod(dlg, "open");
-                    SMOKE_CHECK_OPENED("M1", 73303, dlg, "confirmReassignDialog did not open");
-                    SMOKE_CHECK2("M1", 73304,
-                        question->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
-                        detail->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
-                        "V-06: confirmReassignDialog child labels must hold literal destination name");
-                } },
-                { "snapshots-previous", [](const DispatchCtx& d) {
-                    QQuickItem* snap_list = child_item(d.window, "restoreSnapshotsListView");
-                    SMOKE_CHECK("M1", 27, snap_list, "restoreSnapshotsListView not found");
-                    const QString earlier_header_prefix = (d.lang == QLatin1String("de_CH") || d.lang == QLatin1String("de_LI"))
-                        ? QString::fromUtf8("Frühere Snapshots auf «")
-                        : (d.lang == QLatin1String("de") || d.lang.startsWith(QLatin1String("de_")))
-                            ? QString::fromUtf8("Frühere Snapshots auf „")
-                            : QStringLiteral("Earlier snapshots on ‘");
-                    const bool found_prev_header = wait_until([&] {
-                        QList<QQuickItem*> snap_items;
-                        collect_visual_descendants(snap_list, snap_items);
-                        for (QQuickItem* it : std::as_const(snap_items)) {
-                            if (it->objectName() == QLatin1String("restoreSnapshotSectionHeader")
-                                && it->property("text").toString().contains(earlier_header_prefix)) {
-                                return true;
-                            }
-                        }
-                        return false;
-                    }, 5000);
-                    SMOKE_CHECK("M1", 28, found_prev_header, "previous destination snapshots section header not found");
-                } },
-                { "history-run-detail", [](const DispatchCtx& d) {
-                    QObject* tab_bar = child_object(d.window, "runDetailTabBar");
-                    QObject* show_cmd = child_object(d.window, "runDetailShowCommandAction");
-                    SMOKE_CHECK4("M1", 29, tab_bar, tab_bar->property("count").toInt() == 3, show_cmd, show_cmd->property("enabled").toBool(),
-                        "RunDetailPage 3 tabs or Show Command missing");
-                } },
-                { "manual-run-blocked", [](const DispatchCtx& d) {
-                    QQuickItem* banner = child_item(d.window, "manualRunBlockedBanner");
-                    // The refusal arrives once the daemon answered.
-                    wait_until([&] { return banner && banner->isVisible(); }, 10000);
-                    SMOKE_CHECK3("M1", 30, banner, banner->isVisible(), !d.backend->property("manual_run_blocked_message").toString().isEmpty(),
-                        "ManualRunBlocked inline banner not shown");
-                } },
-                { "wizard-validation", [](const DispatchCtx& d) {
-                    QObject* wiz = child_object(d.window, "addDestinationWizard");
-                    QObject* next_btn = child_object(d.window, "wizDestNextButton");
-                    SMOKE_CHECK2("M1", 31, wiz, next_btn, "AddDestinationWizard not opened");
-                    wiz->setProperty("step", 2);
-                    QCoreApplication::processEvents();
-                    QQuickItem* name_err = child_item(d.window, "wizDestNameError");
-                    QQuickItem* loc_err = child_item(d.window, "wizDestLocationError");
-                    // The empty name is only refused after an input or a try to go on.
-                    SMOKE_CHECK5("M1", 32, name_err, !name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
-                        "wizard validation errors / disabled Next not enforced");
-                } },
-                { "quit-dialog", [](const DispatchCtx& d) {
-                    QObject* dlg = child_object(d.window, "quitConfirmDialog");
-                    SMOKE_CHECK_VISIBLE("M1", 33, dlg, "quitConfirmDialog must open when --confirm-quit is passed");
-                    QObject* msg = child_object(d.window, "quitConfirmMessageLabel");
-                    SMOKE_CHECK2("M1", 73305, msg, msg->property("textFormat").toInt() == Qt::PlainText,
-                        "V-06: quitConfirmMessageLabel must use Text.PlainText");
-                } },
-                { "settings", [](const DispatchCtx& d) {
-                    auto* sw = d.window->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
-                    SMOKE_CHECK_VISIBLE("M1", 34, sw, "settingsWindow not visible");
-                    QObject* dl_btn = child_object(sw, "downloadResticButton");
-                    SMOKE_CHECK_VISIBLE("M1", 35, dl_btn, "Download restic button must be offered while restic is unusable");
-                    SMOKE_CHECK_ENABLED("M1", 157, dl_btn, "Download restic button must be enabled while restic is unusable");
-                    d.screenshot_target = sw;
-                } },
-                { "destinations-empty", [](const DispatchCtx& d) {
-                    scene_destinations_empty({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
-                    d.finished = true;
-                } },
-                { "e2e-wizard-backup", [](const DispatchCtx& d) {
-                    scene_e2e_wizard_backup({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
-                    d.finished = true;
-                } },
-                { "e2e-first-backup", [](const DispatchCtx& d) {
-                    scene_e2e_first_backup({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
-                    d.finished = true;
-                } },
-                { "e2e-edit-reinit-and-nested-wizard", [](const DispatchCtx& d) {
-                    scene_e2e_edit_reinit({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
-                    d.finished = true;
-                } },
-                { "keyboard-navigation", [](const DispatchCtx& d) {
-                    scene_keyboard_navigation({d.window, d.backend, d.top_nav, d.warnings, d.out_path});
-                    d.finished = true;
-                } },
-            };
-
-            bool finished = false;
-            const DispatchCtx ctx{engine, window, backend, top_nav, warnings, scen, out_path, lang, since_load->elapsed(), screenshot_target, finished};
-            if (auto* fn = find_scenario_by_prefix(kPrefixDispatch, scen)) {
-                fn(ctx);
-            } else if (auto* fn = find_scenario(kExactDispatch, scen)) {
-                fn(ctx);
-            }
-            if (!finished) {
-                smoke_finish("M1", nullptr, screenshot_target, out_path);
-            }
+        run_m1_smoke_check(engine, warnings, scen, out_path, mode, lang, since_load->elapsed());
     });
 }
 

@@ -739,7 +739,10 @@ impl qobject::KesticApp {
             Lane::slow("availability"),
             move |client| client.check_availability(force).is_ok(),
             |_| false,
-            |_, _| request_refresh(),
+            |mut this, _| {
+                request_refresh();
+                this.as_mut().availability_checked();
+            },
         );
     }
 
