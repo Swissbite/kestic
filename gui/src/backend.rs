@@ -133,6 +133,10 @@ pub(crate) mod qobject {
         #[cxx_name = "modelsUpdated"]
         fn models_updated(self: Pin<&mut KesticApp>);
 
+        #[qsignal]
+        #[cxx_name = "availabilityChecked"]
+        fn availability_checked(self: Pin<&mut KesticApp>);
+
         /// The daemon answered the call `request` that an invokable started: `ok` and, where the
         /// call has one, its result (JSON or an id).
         #[qsignal]

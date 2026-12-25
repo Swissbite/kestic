@@ -6,6 +6,7 @@
 #include "src/smoke/smoke_m5_util.h"
 
 #include <QFile>
+#include <qsignalspy.h>
 
 namespace kestic::smoke {
 
@@ -276,9 +277,19 @@ int scenario_restic_versions(const Ctx& c) {
     QQuickItem* custom = lookup(sw, "resticSourceCustomRadio");
     CHECK(5929, click_ui_item(sw, custom, "Custom path"), "click on «Custom path» failed");
     set_text(sw, "customResticPathField", QStringLiteral("/opt/restic/restic"));
+    const QMetaObject* meta = c.backend->metaObject();
+    const int avail_sig_idx = meta->indexOfSignal("availabilityChecked()");
+    const int models_sig_idx = meta->indexOfSignal("modelsUpdated()");
+    CHECK2(79103, avail_sig_idx >= 0, models_sig_idx >= 0,
+           "availabilityChecked() or modelsUpdated() signal missing");
+    QSignalSpy avail_spy(c.backend, meta->method(avail_sig_idx));
+    QSignalSpy models_spy(c.backend, meta->method(models_sig_idx));
     QMetaObject::invokeMethod(c.backend, "checkAvailability", Q_ARG(bool, true));
-    // quiet window: verify checkAvailability result arriving off the main thread does not reset the dialog choice
-    wait_ms(2000);
+    CHECK(79104, wait_until([&] { return avail_spy.count() >= 1; }, 10000),
+          "checkAvailability(true) did not complete");
+    CHECK(79109, models_spy.count() >= 1,
+          "checkAvailability(true) emitted availabilityChecked() before modelsUpdated()");
+    QCoreApplication::processEvents();
     CHECK(5930, custom->property("checked").toBool() && !automatic->property("checked").toBool(),
           "a new status reset the choice in the source dialog");
     CHECK_EQ(5931, lookup(sw, "customResticPathField")->property("text").toString(), QStringLiteral("/opt/restic/restic"),
@@ -445,11 +456,19 @@ int scenario_restic_source_keep_automatic(const Ctx& c) {
           "app-managed restic did not register as installed");
 
     // 4. Confirm the GUI did not auto-switch to «Managed by Kestic» after the download ended.
-    // quiet window: verify no delayed auto-switch runs after the install transitions to "done"
-    wait_ms(600);
+    const QMetaObject* meta = c.backend->metaObject();
+    const int avail_sig_idx = meta->indexOfSignal("availabilityChecked()");
+    const int models_sig_idx = meta->indexOfSignal("modelsUpdated()");
+    CHECK2(79105, avail_sig_idx >= 0, models_sig_idx >= 0,
+           "availabilityChecked() or modelsUpdated() signal missing");
+    QSignalSpy avail_spy(c.backend, meta->method(avail_sig_idx));
+    QSignalSpy models_spy(c.backend, meta->method(models_sig_idx));
     QMetaObject::invokeMethod(c.backend, "checkAvailability", Q_ARG(bool, true));
-    // quiet window: wait for the async checkAvailability reply to confirm no switch fires
-    wait_ms(300);
+    CHECK(79106, wait_until([&] { return avail_spy.count() >= 1; }, 10000),
+          "checkAvailability(true) did not complete after download");
+    CHECK(79110, models_spy.count() >= 1,
+          "checkAvailability(true) emitted availabilityChecked() before modelsUpdated() after download");
+    QCoreApplication::processEvents();
     CHECK_EQ(73720, c.backend->property("restic_provider_kind").toString(), QStringLiteral("automatic"),
              "#151: source must stay Automatic after download completes");
     CHECK_EQ(73721, shown_text(sw, "resticSourceLabel"),

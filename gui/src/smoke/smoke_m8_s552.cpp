@@ -32,18 +32,16 @@ bool wait_action_ready(QObject* backend, QObject* action)
     }, 5000);
 }
 
-int mount_checks(
+int mount_open_context_and_banner(
     QQuickWindow* w,
     QObject* backend,
     const QString& out_path,
-    const QString& lang)
-{
-    CHECK(24801, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
-          "overviewPage did not appear");
-    CHECK(24802, backend != nullptr, "appBackend missing");
-
-    // Switch to Snapshots tab; in wide mode with 1 backup it auto-opens RestoreSnapshotsPage,
-    // while in narrow single-column mode we activate the first backup in restoreBackupsListView.
+    const QString& lang,
+    const QString& expected_mount_label,
+    const QString& expected_open_in_folder_label,
+    const QString& expected_snap_suffix,
+    QSignalSpy& open_spy
+) {
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 4));
     if (!wait_until([&] { return child_item(w, "restoreSnapshotsPage") != nullptr; }, 1500)) {
         QQuickItem* list = nullptr;
@@ -59,19 +57,6 @@ int mount_checks(
         }, 5000), "restoreSnapshotsPage did not appear in narrow mode");
     }
 
-    const QString expected_mount_label =
-        (lang == "de") ? QStringLiteral("Als Ordner einhängen…") : QStringLiteral("Mount as Folder…");
-    const QString expected_open_in_folder_label =
-        (lang == "de") ? QStringLiteral("Im Ordner öffnen") : QStringLiteral("Open in Folder");
-    const QString snap_short_id = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOT_SHORT_ID");
-    CHECK(24853, !snap_short_id.isEmpty(), "KESTIC_SMOKE_SNAPSHOT_SHORT_ID missing");
-    const QString expected_snap_suffix = QStringLiteral("/ids/") + snap_short_id;
-    const QMetaObject* backend_meta = backend->metaObject();
-    const int open_sig_idx = backend_meta->indexOfSignal("mountOpenFolderRequested(QString)");
-    CHECK(24854, open_sig_idx >= 0, "mountOpenFolderRequested signal missing");
-    QSignalSpy open_spy(backend, backend_meta->method(open_sig_idx));
-
-    // Check snapshotContextMenu mountSnapshotMenuItem unmounted label before mounting.
     QQuickItem* snap_list_pre = nullptr;
     CHECK(24855, wait_until([&] {
         snap_list_pre = child_item(w, "restoreSnapshotsListView");
@@ -93,7 +78,6 @@ int mount_checks(
     CHECK(24858, wait_until([&] { return is_closed(ctx_menu); }, 2000),
           "snapshotContextMenu did not close after unmounted check");
 
-    // Trigger Mount as Folder… via restoreMountAction.
     QObject* mount_action = child_object(w, "restoreMountAction");
     CHECK(24804, mount_action != nullptr, "restoreMountAction missing");
     CHECK(24847, mount_action->property("text").toString() == expected_mount_label,
@@ -102,7 +86,6 @@ int mount_checks(
           "restoreMountAction remained disabled or mount_busy");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
-    // Active mount banner appears with literal destination name, Open Folder (snapshots/), Show Command, and Unmount.
     QQuickItem* banner = nullptr;
     CHECK(24806, wait_until([&] {
         banner = lookup<QQuickItem>(w, "activeMountBanner");
@@ -127,8 +110,6 @@ int mount_checks(
     CHECK(24849, mount_action->property("text").toString() == expected_open_in_folder_label,
           "restoreMountAction should switch to Open in Folder when mounted");
 
-    // Check snapshotContextMenu mountSnapshotMenuItem switches to Open in Folder when mounted,
-    // and triggering it emits mountOpenFolderRequested with the snapshot path while banner stays /snapshots.
     open_spy.clear();
     snap_row->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Menu);
@@ -156,7 +137,6 @@ int mount_checks(
         CHECK_RC(shot(w, out_path, 24814));
     }
 
-    // Show Command displays exact restic mount call without --no-lock.
     QObject* show_cmd = lookup<QObject>(w, "activeMountShowCommandAction");
     CHECK(24807, show_cmd != nullptr, "activeMountShowCommandAction missing");
     QMetaObject::invokeMethod(show_cmd, "trigger");
@@ -170,14 +150,12 @@ int mount_checks(
     CHECK(24810, cmd_text.contains("restic") && cmd_text.contains("mount") && !cmd_text.contains("--no-lock"),
           "unexpected mount command text");
 
-    // Close ShowCommandDialog with Esc.
     send_key(w, Qt::Key_Escape);
     CHECK(24811, wait_until([&] {
         auto* dlg = child_object(w, "showCommandDialog");
         return dlg == nullptr || !dlg->property("visible").toBool();
     }, 5000), "showCommandDialog did not close");
 
-    // Unmount via activeMountUnmountAction.
     QObject* unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24812, unmount_action != nullptr, "activeMountUnmountAction missing");
     CHECK(24870, wait_action_ready(backend, unmount_action),
@@ -186,8 +164,19 @@ int mount_checks(
     CHECK(24813, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "activeMountBanner did not clear after unmount");
+    Q_UNUSED(lang);
+    return 0;
+}
 
-    // Open the snapshot in RestoreBrowsePage and test restoreBrowseMountAction.
+int mount_browse_and_open_folder(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& expected_mount_label,
+    const QString& expected_open_in_folder_label,
+    const QString& expected_snap_suffix,
+    QSignalSpy& open_spy
+) {
     QQuickItem* snap_list = nullptr;
     CHECK(24824, wait_until([&] {
         snap_list = child_item(w, "restoreSnapshotsListView");
@@ -225,7 +214,6 @@ int mount_checks(
         return browse_mount_action->property("text").toString() == expected_open_in_folder_label
             && browse_mount_action->property("displayHint").toInt() == 0;
     }, 5000), "restoreBrowseMountAction did not promote to visible Open in Folder when mounted");
-    // Triggering Open in Folder while already mounted opens the snapshot folder directly without remounting.
     open_spy.clear();
     CHECK(24871, wait_action_ready(backend, browse_mount_action),
           "restoreBrowseMountAction remained disabled or mount_busy before Open in Folder");
@@ -247,9 +235,15 @@ int mount_checks(
     CHECK(24829, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "unmount after browse mount failed");
+    return 0;
+}
 
-    // AC-M8-625-3: Unmount when folder is busy opens confirmation dialog; Cancel keeps mount;
-    // confirming Force Unmount calls ForceUnmountDestination and clears banner.
+int mount_busy_and_fuse_errors(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& lang
+) {
     const QString busy_marker_path = qEnvironmentVariable("KESTIC_SMOKE_UNMOUNT_BUSY_MARKER");
     CHECK(24830, !busy_marker_path.isEmpty(), "KESTIC_SMOKE_UNMOUNT_BUSY_MARKER missing");
     {
@@ -281,7 +275,6 @@ int mount_checks(
     CHECK(24836, backend->property("active_mount_count").toInt() == 1,
           "active mount must remain active when MountBusy dialog opens");
 
-    // Cancel takes initial focus (cancelTakesFocus = true) and Return cancels without unmounting.
     const QString expected_cancel = (lang == "de") ? QStringLiteral("Abbrechen") : QStringLiteral("Cancel");
     CHECK(24843, wait_until([&] {
         QQuickItem* f = a11y::focused(w);
@@ -293,7 +286,6 @@ int mount_checks(
     CHECK(24838, backend->property("active_mount_count").toInt() == 1,
           "mount must stay active after cancelling force unmount");
 
-    // Re-trigger Unmount and confirm Force Unmount.
     QObject* reopen_unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24844, reopen_unmount_action != nullptr, "activeMountUnmountAction missing on reopen");
     CHECK(24875, wait_action_ready(backend, reopen_unmount_action),
@@ -314,7 +306,6 @@ int mount_checks(
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "ForceUnmountDestination did not clear active mount");
 
-    // AC-M8-552-5 (c): Trigger FuseUnavailable error, close banner, and re-trigger to verify binding survives close.
     const QString marker_path = qEnvironmentVariable("KESTIC_SMOKE_FUSE_FAIL_MARKER");
     CHECK(24817, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");
     {
@@ -348,9 +339,36 @@ int mount_checks(
         QQuickItem* banner_again = child_item(w, "mountErrorBanner");
         return banner_again != nullptr && banner_again->property("visible").toBool();
     }, 5000), "mountErrorBanner did not reappear after closing");
-
-    Q_UNUSED(lang);
     return 0;
+}
+
+int mount_checks(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& lang)
+{
+    CHECK(24801, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
+          "overviewPage did not appear");
+    CHECK(24802, backend != nullptr, "appBackend missing");
+
+    const QString expected_mount_label =
+        (lang == "de") ? QStringLiteral("Als Ordner einhängen…") : QStringLiteral("Mount as Folder…");
+    const QString expected_open_in_folder_label =
+        (lang == "de") ? QStringLiteral("Im Ordner öffnen") : QStringLiteral("Open in Folder");
+    const QString snap_short_id = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOT_SHORT_ID");
+    CHECK(24853, !snap_short_id.isEmpty(), "KESTIC_SMOKE_SNAPSHOT_SHORT_ID missing");
+    const QString expected_snap_suffix = QStringLiteral("/ids/") + snap_short_id;
+    const QMetaObject* backend_meta = backend->metaObject();
+    const int open_sig_idx = backend_meta->indexOfSignal("mountOpenFolderRequested(QString)");
+    CHECK(24854, open_sig_idx >= 0, "mountOpenFolderRequested signal missing");
+    QSignalSpy open_spy(backend, backend_meta->method(open_sig_idx));
+
+    CHECK_RC(mount_open_context_and_banner(w, backend, out_path, lang,
+        expected_mount_label, expected_open_in_folder_label, expected_snap_suffix, open_spy));
+    CHECK_RC(mount_browse_and_open_folder(w, backend, out_path,
+        expected_mount_label, expected_open_in_folder_label, expected_snap_suffix, open_spy));
+    return mount_busy_and_fuse_errors(w, backend, out_path, lang);
 }
 
 } // namespace

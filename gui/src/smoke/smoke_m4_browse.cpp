@@ -348,7 +348,9 @@ int scenario_browse_leave(const Ctx& c) {
     Browse b = browse_page(w);
     CHECK(5609, b.model->property("state").toString() == QLatin1String("running"),
         "the folder is still loading (restic ls held)");
-    wait_ms(1500); // quiet window: the held folder stays loading
+    const QString armed = qEnvironmentVariable("KESTIC_SMOKE_HOLD_ARMED_FILE");
+    CHECK(79107, !armed.isEmpty() && wait_until([&] { return QFile::exists(armed); }, 10000),
+        "held restic ls did not arm its SIGTERM trap");
     QQuickItem* back = visible_item(w, "breadcrumbBackButton");
     CHECK(5610, back != nullptr, "breadcrumbBackButton missing");
     CHECK(5611, click_ui_item(w, back, "breadcrumb back"), "back button could not be clicked");
@@ -568,7 +570,9 @@ int scenario_search_cancel(const Ctx& c) {
     CHECK(5906, wait_until([&] { return visible_item(w, "searchCancelButton") != nullptr; }, 10000),
         "the running search shows «Cancel»");
     finish_incubation(w);
-    wait_ms(1500); // quiet window: the held search keeps running
+    const QString armed = qEnvironmentVariable("KESTIC_SMOKE_HOLD_ARMED_FILE");
+    CHECK(79108, !armed.isEmpty() && wait_until([&] { return QFile::exists(armed); }, 10000),
+        "held restic find did not arm its SIGTERM trap");
     QQuickItem* cancel = visible_item(w, "searchCancelButton");
     CHECK(5907, cancel != nullptr, "«Cancel» still shown while restic find is held");
     CHECK(5908, click_ui_item(w, cancel, "cancel search"), "«Cancel» could not be clicked");

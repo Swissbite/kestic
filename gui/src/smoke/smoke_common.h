@@ -46,6 +46,7 @@ bool verify_tab_bar_labels(
     const QStringList& required_labels
 );
 
+void repaint_whole_window(QQuickWindow* window);
 bool save_screenshot(QQuickWindow* window, const QString& out_path);
 
 QQuickItem* find_visible_item_by_text(
@@ -76,23 +77,11 @@ QString wait_click_ready(QQuickWindow* window, QQuickItem* item, int timeout_ms 
 // release. Returns why the press did not reach the item, or an empty string. Prints nothing.
 QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms = kClickReadyMs);
 
-// Checks the click helper on a throwaway overlay: a target centred on (0,0) gets the hover and
-// two separate clicks, and a click on a covered target fails naming the cover. Returns what
-// failed, or an empty string.
-QString input_self_check(QQuickWindow* window);
-
-// Checks that a click on a target that is still sliding lands once, where it stopped.
-QString moving_target_self_check(QQuickWindow* window);
-
-// Checks that a click on a target outside an open modal popup fails naming the popup.
-QString modal_popup_self_check(QQuickWindow* window);
-
-// Checks that a click on a target outside a modal popup that is closing waits until it is gone
-// and then lands once, also when a label lies over the target.
-QString closing_popup_self_check(QQuickWindow* window);
-
-// Checks that a click on a label lying over a mouse area beside it lands on that mouse area.
-QString label_target_self_check(QQuickWindow* window);
+void run_input_self_check_scenario(
+    QQuickWindow* window,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path
+);
 
 bool click_ui_item(QQuickWindow* window, QQuickItem* item, const char* label);
 
@@ -191,6 +180,7 @@ void send_mouse(QWindow* window, QPointF scene, Qt::MouseButton button, QEvent::
 
 // Ends the smoke run with a failure: prints `<tag> smoke failed (<code>): <msg>` and quits the event
 // loop with `code`.
+extern bool g_smoke_failed;
 void smoke_fail(const char* tag, int code, const QString& msg);
 
 // Ends the smoke run successfully. Prints and fails with exit code 3 when `warnings` (optional)
@@ -537,6 +527,21 @@ bool wizard_closed(QQuickWindow* w);
 // The objects below `w` (object and item tree) with a QString property containing `secret`,
 // as «objectName.property».
 QStringList secret_holders(QQuickWindow* w, const QString& secret);
+
+struct M2Scene {
+    QQuickWindow* window;
+    QObject* backend;
+    std::shared_ptr<QStringList> warnings;
+    QString out_path;
+    QString lang;
+};
+
+void scene_dry_run_preview(const M2Scene& s);
+void scene_retention_editor_preview_confirm(const M2Scene& s);
+void scene_keyboard_nav(const M2Scene& s);
+void scene_exit3_unreadable_and_add_exclude(const M2Scene& s);
+void scene_drive_unmounted_nested_and_full_config(const M2Scene& s);
+void scene_exclude_picker(const M2Scene& s);
 
 void run_m2_smoke_scenario(
     QQmlApplicationEngine& engine,

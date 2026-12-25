@@ -773,11 +773,9 @@ int assert_window_layout_invariants(
     return violations.isEmpty() ? 0 : fail_code;
 }
 
-QString layout_invariants_self_check(QQuickWindow* window) {
-    if (!window) {
-        return QStringLiteral("null window");
-    }
-    const char* const kProbeQml = R"QML(
+namespace {
+
+const char* const kProbeQml = R"QML(
         import QtQuick
         import QtQuick.Controls as Controls
         Item {
@@ -997,54 +995,26 @@ QString layout_invariants_self_check(QQuickWindow* window) {
         }
     )QML";
 
-    QObject* created = create_in_window(window, kProbeQml);
-    auto* probe = qobject_cast<QQuickItem*>(created);
-    if (!probe) {
-        delete created;
-        return QStringLiteral("failed to instantiate layout self-check probe");
+bool probe_has_rule(const QList<LayoutViolation>& list, const char* obj, const char* rule) {
+    const QString o = QString::fromLatin1(obj);
+    const QString r = QString::fromLatin1(rule);
+    for (const LayoutViolation& v : list) {
+        if (v.object_name == o && v.rule == r) {
+            return true;
+        }
     }
-    probe->setParentItem(window->contentItem());
-    settle_for_layout(window, probe);
+    return false;
+}
 
-    auto cleanup = [&]() {
-        if (QObject* dlg = child_object(probe, "probeOversizedDialog")) {
-            QMetaObject::invokeMethod(dlg, "close");
-        }
-        if (QObject* tip = child_object(probe, "probeTooltip")) {
-            QMetaObject::invokeMethod(tip, "close");
-        }
-        probe->setParentItem(nullptr);
-        delete probe;
-        QCoreApplication::processEvents();
-    };
-
-    LayoutInvariantOptions opts;
-    opts.screen_name = QStringLiteral("self-check");
-    opts.layout_mode = QStringLiteral("probe");
-    opts.lang = QStringLiteral("en");
-
-    // 1. Clean box (hidden overflow, smokeAllowElide, horizontal ScrollView, horizontal ListView).
+QString layout_self_check_boxes(QQuickWindow* window, QQuickItem* probe, const LayoutInvariantOptions& opts) {
     auto* clean = child_item(probe, "probeCleanBox");
     const auto clean_v = check_page_layout_invariants(window, clean, clean, opts);
     if (!clean_v.isEmpty()) {
-        const QString msg = QStringLiteral("clean probe reported unexpected violation: %1").arg(clean_v.first().format());
-        cleanup();
-        return msg;
+        return QStringLiteral("clean probe reported unexpected violation: %1").arg(clean_v.first().format());
     }
 
-    // 2. Bad box must catch every defect category and bypass case.
     auto* bad = child_item(probe, "probeBadBox");
     const auto bad_v = check_page_layout_invariants(window, bad, bad, opts);
-    auto has_rule = [&](const QList<LayoutViolation>& list, const char* obj, const char* rule) {
-        const QString o = QString::fromLatin1(obj);
-        const QString r = QString::fromLatin1(rule);
-        for (const LayoutViolation& v : list) {
-            if (v.object_name == o && v.rule == r) {
-                return true;
-            }
-        }
-        return false;
-    };
     const std::pair<const char*, const char*> required_bad[] = {
         { "probeOverflowRight", "right-overflow" },
         { "probePaintedOverflow", "painted-width-overflow" },
@@ -1058,71 +1028,94 @@ QString layout_invariants_self_check(QQuickWindow* window) {
         { "probeVertGridBtn", "right-overflow" },
     };
     for (const auto& [obj, rule] : required_bad) {
-        if (!has_rule(bad_v, obj, rule)) {
-            const QString msg = QStringLiteral("self-check missed %1 on %2")
-                .arg(QLatin1String(rule), QLatin1String(obj));
-            cleanup();
-            return msg;
+        if (!probe_has_rule(bad_v, obj, rule)) {
+            return QStringLiteral("self-check missed %1 on %2").arg(QLatin1String(rule), QLatin1String(obj));
         }
     }
 
-    // 3. Object-name allowlist opt-out must silence probeUnexpectedTrunc.
     LayoutInvariantOptions opt_out_opts = opts;
     opt_out_opts.allow_elide_objects << QStringLiteral("probeUnexpectedTrunc");
     const auto opt_v = check_page_layout_invariants(window, bad, bad, opt_out_opts);
-    if (has_rule(opt_v, "probeUnexpectedTrunc", "text-truncated")) {
-        cleanup();
+    if (probe_has_rule(opt_v, "probeUnexpectedTrunc", "text-truncated")) {
         return QStringLiteral("allow_elide_objects failed to opt out probeUnexpectedTrunc");
     }
 
-    // 4. Vertical scrollbar overlap must be caught.
     auto* sb_flick = child_item(probe, "probeScrollbarFlick");
     auto* sb_content = sb_flick ? qvariant_cast<QQuickItem*>(sb_flick->property("contentItem")) : nullptr;
     if (!sb_flick || !sb_content) {
-        cleanup();
         return QStringLiteral("probeScrollbarFlick or its contentItem missing");
     }
     const auto sb_v = check_page_layout_invariants(window, sb_content, sb_flick, opts);
-    if (!has_rule(sb_v, "probeUnderScrollbarBtn", "scrollbar-overlap")) {
-        cleanup();
+    if (!probe_has_rule(sb_v, "probeUnderScrollbarBtn", "scrollbar-overlap")) {
         return QStringLiteral("self-check missed scrollbar-overlap on probeUnderScrollbarBtn");
     }
+    return QString();
+}
 
-    // 5. A visible ToolTip must not be treated as an open modal dialog.
+QString layout_self_check_popups(QQuickWindow* window, QQuickItem* probe, const LayoutInvariantOptions& opts) {
     if (QObject* tip = child_object(probe, "probeTooltip")) {
         QMetaObject::invokeMethod(tip, "open");
         if (!wait_until([&] { return tip->property("visible").toBool(); }, 1000)) {
-            cleanup();
             return QStringLiteral("probeTooltip did not become visible");
         }
         if (active_open_dialog_item(window) != nullptr) {
-            cleanup();
             return QStringLiteral("ToolTip was misclassified as an active open dialog");
         }
         QMetaObject::invokeMethod(tip, "close");
     }
 
-    // 6. An oversized Dialog and overflowing dialog footer must be caught against window/dialog.
     if (QObject* dlg = child_object(probe, "probeOversizedDialog")) {
         QMetaObject::invokeMethod(dlg, "open");
         if (!wait_until([&] { return is_open(dlg); }, 2000)) {
-            cleanup();
             return QStringLiteral("probeOversizedDialog did not open");
         }
         const auto dlg_v = check_window_layout_invariants(window, opts);
         QMetaObject::invokeMethod(dlg, "close");
-        if (!has_rule(dlg_v, "probeOversizedDialog", "right-overflow")) {
-            cleanup();
+        if (!probe_has_rule(dlg_v, "probeOversizedDialog", "right-overflow")) {
             return QStringLiteral("self-check missed dialog right-overflow against window");
         }
-        if (!has_rule(dlg_v, "probeDialogWideFooterBtn", "right-overflow")) {
-            cleanup();
+        if (!probe_has_rule(dlg_v, "probeDialogWideFooterBtn", "right-overflow")) {
             return QStringLiteral("self-check missed dialog footer right-overflow against dialog");
         }
     }
-
-    cleanup();
     return QString();
+}
+
+} // namespace
+
+QString layout_invariants_self_check(QQuickWindow* window) {
+    if (!window) {
+        return QStringLiteral("null window");
+    }
+    QObject* created = create_in_window(window, kProbeQml);
+    auto* probe = qobject_cast<QQuickItem*>(created);
+    if (!probe) {
+        delete created;
+        return QStringLiteral("failed to instantiate layout self-check probe");
+    }
+    probe->setParentItem(window->contentItem());
+    settle_for_layout(window, probe);
+
+    LayoutInvariantOptions opts;
+    opts.screen_name = QStringLiteral("self-check");
+    opts.layout_mode = QStringLiteral("probe");
+    opts.lang = QStringLiteral("en");
+
+    QString msg = layout_self_check_boxes(window, probe, opts);
+    if (msg.isEmpty()) {
+        msg = layout_self_check_popups(window, probe, opts);
+    }
+
+    if (QObject* dlg = child_object(probe, "probeOversizedDialog")) {
+        QMetaObject::invokeMethod(dlg, "close");
+    }
+    if (QObject* tip = child_object(probe, "probeTooltip")) {
+        QMetaObject::invokeMethod(tip, "close");
+    }
+    probe->setParentItem(nullptr);
+    delete probe;
+    QCoreApplication::processEvents();
+    return msg;
 }
 
 } // namespace kestic::smoke
