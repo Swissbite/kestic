@@ -21,9 +21,8 @@ pub(super) const fn i18np_noop(
 /// languages («25%», «25 %»), so the catalog holds it, as in KDE's own catalogs.
 pub const PERCENT_PATTERN: &str = i18n_noop("%1%");
 
-/// A backup run that failed, with the name of the backup: the title of the notification and
-/// what a screen reader announces in the window.
-
+/// An argument of a [`Message`]: text as it is, or a percentage that each side formats for its
+/// own language with [`PERCENT_PATTERN`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessageArg {
     Text(String),

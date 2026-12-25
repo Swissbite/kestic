@@ -3,13 +3,13 @@
 
 //! Exclude rules, linting, path evaluation, folder import, and cleanup.
 
-pub mod cleanup;
-pub mod eval;
+mod cleanup;
+mod eval;
 pub mod form;
-pub mod import;
-pub mod lint;
-pub mod matching;
-pub mod rules;
+mod import;
+mod lint;
+mod matching;
+mod rules;
 
 pub use cleanup::{
     MissingExcludeFoldersPlan, MissingExcludedFolder, MissingExpertExcludeLine,

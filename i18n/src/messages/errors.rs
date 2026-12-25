@@ -6,6 +6,8 @@
 use super::types::{Message, UiText, i18n_noop};
 use crate::codes::ErrorKind;
 
+/// A backup run that failed, with the name of the backup: the title of the notification and
+/// what a screen reader announces in the window.
 pub const BACKUP_FAILED: &str = i18n_noop("%1: Backup failed");
 
 /// A maintenance run that failed, with the name of the destination: the title of the
