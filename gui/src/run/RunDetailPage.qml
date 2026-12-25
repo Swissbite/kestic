@@ -862,6 +862,7 @@ ActionScrollablePage {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
                             labelObjectName: "runLogRawToolTipLabel"
+                            visible: false
                             tipFont: Kirigami.Theme.fixedWidthFont
                             maxTipWidth: Kirigami.Units.gridUnit * 28
                             text: logRow.rawLine

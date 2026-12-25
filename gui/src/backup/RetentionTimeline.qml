@@ -410,7 +410,7 @@ ColumnLayout {
 
         WrappedToolTip {
             objectName: "retentionTimelineDetail"
-            visible: chart.showsDetail
+            visible: root.current >= 0 && (chart.hovering || chart.activeFocus)
             x: root.current >= 0 && root.current < root.snapshots.length
                 ? Math.max(0, Math.min(chart.width - width, chart.xOf(root.snapshots[root.current].x) - width / 2))
                 : 0

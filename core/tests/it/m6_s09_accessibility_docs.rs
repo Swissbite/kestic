@@ -130,6 +130,7 @@ fn ac_m6_09_5_qml_uses_only_kirigami_theme_colors() {
                 let rhs = rhs_raw.trim();
                 let is_color_prop = lhs == "color"
                     || lhs == "border.color"
+                    || lhs == "shadow.color"
                     || lhs == "ringColor"
                     || lhs == "bandColor"
                     || lhs.starts_with("property color ");
