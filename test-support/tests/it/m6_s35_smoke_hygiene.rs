@@ -472,8 +472,8 @@ fn ac_m6_35_6_smoke_shared_macros_and_tables() {
     );
 }
 
-/// Wave 1C (#791): `smoke_finish` guards `g_smoke_failed`, split files are registered, and
-/// functions in split/touched C++ smoke files stay at most 150 lines.
+/// AC-M6-35-5 / NFR-12: `smoke_finish` guards `g_smoke_failed`, split files are registered,
+/// and functions in split/touched C++ smoke files stay at most 150 lines.
 #[test]
 fn wave_1c_smoke_splits_and_guards() {
     let root = workspace_root();
@@ -513,9 +513,12 @@ fn wave_1c_smoke_splits_and_guards() {
         "gui/src/smoke/smoke_backup_excludes.cpp",
         "gui/src/smoke/smoke_backup_exclude_picker.cpp",
         "gui/src/smoke/smoke_backup_retention.cpp",
+        "gui/src/smoke/smoke_helper.cpp",
         "gui/src/smoke/smoke_input_self_check.cpp",
         "gui/src/smoke/smoke_m1.cpp",
+        "gui/src/smoke/smoke_m4_browse.cpp",
         "gui/src/smoke/smoke_m4_restore.cpp",
+        "gui/src/smoke/smoke_m5_restic_install.cpp",
         "gui/src/smoke/smoke_m6_a11y_dialogs.cpp",
         "gui/src/smoke/smoke_m6_onboarding.cpp",
         "gui/src/smoke/smoke_m7_s573.cpp",
@@ -562,6 +565,7 @@ fn wave_1c_smoke_splits_and_guards() {
                 fn_start = Some(idx + 1);
             }
             let mut in_str = false;
+            let mut in_char = false;
             let mut esc = false;
             for ch in line.chars() {
                 if in_str {
@@ -574,8 +578,20 @@ fn wave_1c_smoke_splits_and_guards() {
                     }
                     continue;
                 }
+                if in_char {
+                    if esc {
+                        esc = false;
+                    } else if ch == '\\' {
+                        esc = true;
+                    } else if ch == '\'' {
+                        in_char = false;
+                    }
+                    continue;
+                }
                 if ch == '"' {
                     in_str = true;
+                } else if ch == '\'' {
+                    in_char = true;
                 } else if ch == '{' {
                     depth += 1;
                 } else if ch == '}' {

@@ -279,11 +279,16 @@ int scenario_restic_versions(const Ctx& c) {
     set_text(sw, "customResticPathField", QStringLiteral("/opt/restic/restic"));
     const QMetaObject* meta = c.backend->metaObject();
     const int avail_sig_idx = meta->indexOfSignal("availabilityChecked()");
-    CHECK(79103, avail_sig_idx >= 0, "availabilityChecked() signal missing");
+    const int models_sig_idx = meta->indexOfSignal("modelsUpdated()");
+    CHECK2(79103, avail_sig_idx >= 0, models_sig_idx >= 0,
+           "availabilityChecked() or modelsUpdated() signal missing");
     QSignalSpy avail_spy(c.backend, meta->method(avail_sig_idx));
+    QSignalSpy models_spy(c.backend, meta->method(models_sig_idx));
     QMetaObject::invokeMethod(c.backend, "checkAvailability", Q_ARG(bool, true));
     CHECK(79104, wait_until([&] { return avail_spy.count() >= 1; }, 10000),
           "checkAvailability(true) did not complete");
+    CHECK(79109, models_spy.count() >= 1,
+          "checkAvailability(true) emitted availabilityChecked() before modelsUpdated()");
     QCoreApplication::processEvents();
     CHECK(5930, custom->property("checked").toBool() && !automatic->property("checked").toBool(),
           "a new status reset the choice in the source dialog");
@@ -453,11 +458,16 @@ int scenario_restic_source_keep_automatic(const Ctx& c) {
     // 4. Confirm the GUI did not auto-switch to «Managed by Kestic» after the download ended.
     const QMetaObject* meta = c.backend->metaObject();
     const int avail_sig_idx = meta->indexOfSignal("availabilityChecked()");
-    CHECK(79105, avail_sig_idx >= 0, "availabilityChecked() signal missing");
+    const int models_sig_idx = meta->indexOfSignal("modelsUpdated()");
+    CHECK2(79105, avail_sig_idx >= 0, models_sig_idx >= 0,
+           "availabilityChecked() or modelsUpdated() signal missing");
     QSignalSpy avail_spy(c.backend, meta->method(avail_sig_idx));
+    QSignalSpy models_spy(c.backend, meta->method(models_sig_idx));
     QMetaObject::invokeMethod(c.backend, "checkAvailability", Q_ARG(bool, true));
     CHECK(79106, wait_until([&] { return avail_spy.count() >= 1; }, 10000),
           "checkAvailability(true) did not complete after download");
+    CHECK(79110, models_spy.count() >= 1,
+          "checkAvailability(true) emitted availabilityChecked() before modelsUpdated() after download");
     QCoreApplication::processEvents();
     CHECK_EQ(73720, c.backend->property("restic_provider_kind").toString(), QStringLiteral("automatic"),
              "#151: source must stay Automatic after download completes");

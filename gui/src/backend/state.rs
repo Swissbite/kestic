@@ -738,9 +738,9 @@ impl qobject::KesticApp {
         self.call_daemon_with(
             Lane::slow("availability"),
             move |client| client.check_availability(force).is_ok(),
-            |_| false,
+            |ok| *ok,
             |mut this, _| {
-                request_refresh();
+                this.as_mut().apply_cached_state();
                 this.as_mut().availability_checked();
             },
         );

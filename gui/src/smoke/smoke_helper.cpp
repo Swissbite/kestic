@@ -1015,6 +1015,9 @@ QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
 }
 
 void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings) {
+    if (g_smoke_failed) {
+        return;
+    }
     if (rc < 0) {
         std::fprintf(stderr, "%s smoke failed (%d): unknown smoke scenario %s\n", tag, unknown_code, qPrintable(scen));
         QCoreApplication::exit(unknown_code);
