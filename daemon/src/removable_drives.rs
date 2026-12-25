@@ -931,8 +931,12 @@ mod tests {
         let probe_uuidless =
             probe_local_destination(&uuidless_removable, None, &inspector, 1_700_000_000);
         assert!(
-            !probe_uuidless.connected && !probe_uuidless.availability.reachable,
-            "UUID-less is_removable=true on root fs must fail closed when UDisks2 is unavailable: {probe_uuidless:?}"
+            !probe_uuidless.connected,
+            "UUID-less is_removable=true on root fs must report disconnected when UDisks2 is unavailable"
+        );
+        assert!(
+            !probe_uuidless.availability.reachable,
+            "UUID-less is_removable=true on root fs must report unreachable when UDisks2 is unavailable"
         );
 
         // Separate /home partition must also fail closed when UDisks2 is unavailable.
