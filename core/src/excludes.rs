@@ -517,22 +517,41 @@ fn unescape_glob_literal(seg: &str) -> String {
     out
 }
 
+fn collapse_escaped_dollars(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains("$$") {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find("$$") {
+        out.push_str(&rest[..pos]);
+        out.push('$');
+        rest = &rest[pos + 2..];
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
 pub(crate) fn segment_has_env_var(seg: &str) -> bool {
     let bytes = seg.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 2,
-            b'[' => i += seg[i + 1..].find(']').map_or(1, |c| c + 2),
-            b'$' if bytes.get(i + 1) == Some(&b'$') => i += 2,
-            b'$' if bytes
+        if bytes[i] == b'$' {
+            if bytes.get(i + 1) == Some(&b'$') {
+                i += 2;
+                continue;
+            }
+            if bytes.get(i + 1) == Some(&b'{') && seg[i + 2..].contains('}') {
+                return true;
+            }
+            if bytes
                 .get(i + 1)
-                .is_some_and(|&n| n.is_ascii_alphanumeric() || n == b'_' || n == b'{') =>
+                .is_some_and(|&n| n.is_ascii_alphanumeric() || n == b'_')
             {
                 return true;
             }
-            _ => i += 1,
         }
+        i += 1;
     }
     false
 }
@@ -553,11 +572,16 @@ pub(crate) fn pattern_component_covers(
     if exact {
         return true;
     }
-    if has_unescaped_glob_meta(target_comp) || segment_has_env_var(target_comp) {
+    if segment_has_env_var(parent_comp)
+        || segment_has_env_var(target_comp)
+        || has_unescaped_glob_meta(target_comp)
+    {
         return false;
     }
-    let literal = unescape_glob_literal(target_comp);
-    glob_segment_matches(parent_comp, &literal, ignore_case)
+    let parent_norm = collapse_escaped_dollars(parent_comp);
+    let target_norm = collapse_escaped_dollars(target_comp);
+    let literal = unescape_glob_literal(&target_norm);
+    glob_segment_matches(&parent_norm, &literal, ignore_case)
 }
 
 /// Returns `true` when `parent_comps` provably covers every path matched by `target_comps`
@@ -642,7 +666,10 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
     let neg_is_home = neg_norm == "$HOME" || neg_norm.starts_with("$HOME/");
     let parent_comps = pattern_components(&parent_norm);
     let neg_comps = pattern_components(&neg_norm);
-    if parent_comps.is_empty() || neg_comps.len() <= 1 {
+    // Trailing `**` components match zero path segments in restic (`!dir/**` matches `dir`
+    // itself), so only prefixes ending before the last non-`**` segment are strict ancestors.
+    let strict_end = neg_comps.iter().rposition(|&c| c != "**")?;
+    if parent_comps.is_empty() || strict_end == 0 {
         return None;
     }
 
@@ -656,7 +683,7 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
     };
 
     if parent_comps[0] == "**" {
-        for prefix_len in 1..neg_comps.len() {
+        for prefix_len in 1..=strict_end {
             if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
                 return Some(build_prefix(prefix_len));
             }
@@ -668,7 +695,7 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
         if parent_anchored != neg_anchored || parent_is_home != neg_is_home {
             return None;
         }
-        for prefix_len in 1..neg_comps.len() {
+        for prefix_len in 1..=strict_end {
             if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
                 return Some(build_prefix(prefix_len));
             }
@@ -678,7 +705,7 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
 
     // Unanchored multi-component whole-dir pattern (e.g. `a/b`) matches any strict ancestor suffix.
     if parent_comps.len() > 1 {
-        for prefix_len in 1..neg_comps.len() {
+        for prefix_len in 1..=strict_end {
             for start in 0..prefix_len {
                 if pattern_components_cover(
                     &parent_comps,
@@ -694,7 +721,7 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
 
     // Single-component unanchored whole-dir pattern (e.g. `dir`, `d*`) matches any strict ancestor component.
     let target = parent_comps[0];
-    for (idx, comp) in neg_comps[..neg_comps.len() - 1].iter().enumerate() {
+    for (idx, comp) in neg_comps[..strict_end].iter().enumerate() {
         if pattern_component_covers(target, comp, ignore_case) {
             return Some(build_prefix(idx + 1));
         }
@@ -783,6 +810,8 @@ fn globs_intersect_dp(
 }
 
 pub(crate) fn segment_could_overlap(s1: &str, s2: &str, ignore_case: bool) -> bool {
+    let s1 = collapse_escaped_dollars(s1);
+    let s2 = collapse_escaped_dollars(s2);
     let c1: Vec<char> = if ignore_case {
         s1.to_lowercase().chars().collect()
     } else {

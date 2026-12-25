@@ -511,3 +511,105 @@ fn issue_784_lint_respects_ignore_case_for_negation_and_duplicates() {
         );
     }
 }
+
+#[test]
+fn issue_784_lint_handles_trailing_globstar_env_escaping_and_wildcard_targets() {
+    // Trailing `**` matches 0 components in restic (`!dir/**` un-excludes `dir` itself), so a
+    // following child exclusion stays live and neither line should warn.
+    for rules in [
+        "dir\n!dir/**\ndir/secret",
+        "$HOME/dir\n!$HOME/dir/**\n$HOME/dir/secret",
+        "/src/dir\n!/src/dir/**\n/src/dir/secret",
+        "dir\n!**/dir/**",
+        "dir\n!dir/**\n!dir/inner",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(rules)).is_empty(),
+            "trailing `**` negation must not emit false warnings for {rules:?}: {:?}",
+            lint_exclude_rules(&ExcludeRules::from_text(rules))
+        );
+    }
+
+    // `!dir/inner/**` still requires descending through excluded `dir`, so it IS ineffective.
+    let nested_globstar = lint_exclude_rules(&ExcludeRules::from_text("dir\n!dir/inner/**"));
+    assert_eq!(nested_globstar.len(), 1);
+    assert_eq!(
+        nested_globstar[0].kind,
+        ExcludeLintKind::IneffectiveNegation
+    );
+    assert_eq!(nested_globstar[0].parent_line_number, Some(1));
+
+    // Restic runs `os.ExpandEnv` + `$$` before glob parsing: `\` and `[...]` do not suppress
+    // `$VAR` expansion, while `$$` collapses to a single literal `$`.
+    for live_rules in [
+        "*FOO\na\\$FOO",
+        "/src/alpha/beta\n!/src/\\$MULTI\n/src/alpha/beta",
+        "/x/beta\n!/[$FOO]/beta\n/x/beta",
+        "*.txt\n????\n!a$$b/keep.txt",
+        "????\na$$b",
+        "a$$b\n!a[$]b\na$$b",
+        "$$$HOME\n$$$$HOME",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(live_rules)).is_empty(),
+            "env/`$$` rule must not emit false warnings for {live_rules:?}: {:?}",
+            lint_exclude_rules(&ExcludeRules::from_text(live_rules))
+        );
+    }
+
+    let dollar_3 = lint_exclude_rules(&ExcludeRules::from_text("*.txt\n???\n!a$$b/keep.txt"));
+    assert_eq!(dollar_3.len(), 1);
+    assert_eq!(dollar_3[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(dollar_3[0].parent_rule, "???");
+
+    let dollar_folder = lint_exclude_rules(&ExcludeRules {
+        folders: vec!["/data/Kosten $X".to_string()],
+        lines: vec!["!/data/Kosten $$X/keep.txt".to_string()],
+        ..ExcludeRules::default()
+    });
+    assert_eq!(dollar_folder.len(), 1);
+    assert_eq!(dollar_folder[0].kind, ExcludeLintKind::IneffectiveNegation);
+
+    // Wildcard/escaped targets in `pattern_matches_dir_target`: `?` must not match literal `*`
+    // or raw backslash escapes.
+    assert!(
+        lint_exclude_rules(&ExcludeRules::from_text(
+            "*.txt\nd*\n!d*\nd?\n!dir/keep.txt"
+        ))
+        .is_empty()
+    );
+
+    let narrow_neg = lint_exclude_rules(&ExcludeRules::from_text("d*\n!d?\n!dir/inner"));
+    assert_eq!(narrow_neg.len(), 1);
+    assert_eq!(narrow_neg[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(narrow_neg[0].parent_rule, "d*");
+
+    let narrow_trash_neg = lint_exclude_rules(&ExcludeRules {
+        exclude_trash: true,
+        lines: vec![
+            "!**/.Trash-?".to_string(),
+            "!/media/usb/.Trash-1000/files/photo.jpg".to_string(),
+        ],
+        ..ExcludeRules::default()
+    });
+    assert_eq!(narrow_trash_neg.len(), 1);
+    assert_eq!(
+        narrow_trash_neg[0].kind,
+        ExcludeLintKind::IneffectiveNegation
+    );
+    assert_eq!(narrow_trash_neg[0].parent_rule, "**/.Trash-*");
+
+    let escaped_folder_unexcluded = lint_exclude_rules(&ExcludeRules {
+        folders: vec!["/data/Fotos [2020]".to_string()],
+        lines: vec![
+            "!/data/Fotos ?2020?".to_string(),
+            "/data/Fotos \\[2020\\]/*".to_string(),
+            "!/data/Fotos \\[2020\\]/keep.jpg".to_string(),
+        ],
+        ..ExcludeRules::default()
+    });
+    assert!(
+        escaped_folder_unexcluded.is_empty(),
+        "wildcard negation matching unescaped folder name must clear blocker: {escaped_folder_unexcluded:?}"
+    );
+}

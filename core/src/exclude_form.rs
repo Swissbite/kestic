@@ -6,10 +6,10 @@
 
 use crate::excludes::{
     ExcludeRule, ExcludeRules, TRASH_EXCLUDE_PATTERNS, expand_folder_rule_path, folder_rule_line,
-    glob_components_match, has_importable_exclude_folders, is_ancestor_exclusion,
-    is_whole_dir_pattern, matched_ancestor_prefix_for_exclusion, normalize_folder_rule,
-    normalize_home_brace_prefix, pattern_component_covers, pattern_components,
-    pattern_components_cover, restic_pattern_matches, segment_could_overlap, strip_trailing_slash,
+    has_importable_exclude_folders, is_ancestor_exclusion, is_whole_dir_pattern,
+    matched_ancestor_prefix_for_exclusion, normalize_folder_rule, normalize_home_brace_prefix,
+    pattern_component_covers, pattern_components, pattern_components_cover, segment_could_overlap,
+    segment_has_env_var, strip_trailing_slash,
 };
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
@@ -668,33 +668,14 @@ fn components_overlap(a: &[&str], b: &[&str], ignore_case: bool) -> bool {
             .all(|(x, y)| segment_could_overlap(x, y, ignore_case))
 }
 
-fn component_has_env_var(seg: &str) -> bool {
-    let bytes = seg.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 2,
-            b'[' => i += seg[i + 1..].find(']').map_or(1, |c| c + 2),
-            b'$' if bytes
-                .get(i + 1)
-                .is_some_and(|&n| n.is_ascii_alphabetic() || n == b'_' || n == b'{') =>
-            {
-                return true;
-            }
-            _ => i += 1,
-        }
-    }
-    false
-}
-
 fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> bool {
     if u.is_empty() || p.is_empty() {
         return false;
     }
     if u.contains(&"**")
         || p.contains(&"**")
-        || u.iter().any(|c| component_has_env_var(c))
-        || p.iter().any(|c| component_has_env_var(c))
+        || u.iter().any(|c| segment_has_env_var(c))
+        || p.iter().any(|c| segment_has_env_var(c))
     {
         return true;
     }
@@ -718,8 +699,8 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
     if a_comps.is_empty() || b_comps.is_empty() {
         return false;
     }
-    let a_env_prefix = component_has_env_var(a_comps[0]);
-    let b_env_prefix = component_has_env_var(b_comps[0]);
+    let a_env_prefix = segment_has_env_var(a_comps[0]);
+    let b_env_prefix = segment_has_env_var(b_comps[0]);
     if a_env_prefix || b_env_prefix {
         // Only `$HOME/...` (always an absolute path) sharing the exact `$HOME` prefix without a
         // leading `/` mismatch can be narrowed component-by-component; any other `$VAR` may expand
@@ -740,7 +721,7 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
             comps
                 .iter()
                 .enumerate()
-                .position(|(i, &c)| c == "**" || (i > 0 && component_has_env_var(c)))
+                .position(|(i, &c)| c == "**" || (i > 0 && segment_has_env_var(c)))
                 .unwrap_or(comps.len())
         };
         let common = prefix_len(&a_comps).min(prefix_len(&b_comps));
@@ -796,44 +777,57 @@ fn unanchored_pattern_covers(parent: &str, target: &str, ignore_case: bool) -> b
 fn pattern_matches_dir_target(pat: &str, dir_pat: &str, ignore_case: bool) -> bool {
     let dir_norm = normalize_home_brace_prefix(strip_trailing_slash(dir_pat.trim()));
     let pat_norm = normalize_home_brace_prefix(strip_trailing_slash(pat.trim()));
+    let pat_comps = pattern_components(&pat_norm);
     let dir_comps = pattern_components(&dir_norm);
-    if dir_comps.is_empty() {
+    if pat_comps.is_empty() || dir_comps.is_empty() {
         return false;
     }
     let dir_is_home = dir_norm == "$HOME" || dir_norm.starts_with("$HOME/");
     let pat_is_home = pat_norm == "$HOME" || pat_norm.starts_with("$HOME/");
     let dir_anchored = dir_norm.starts_with('/') || dir_is_home;
-    if (pat_norm.starts_with('/') || pat_is_home) && !dir_anchored {
+    let pat_anchored = pat_norm.starts_with('/') || pat_is_home;
+    if pat_anchored && !dir_anchored {
         return false;
     }
     if dir_is_home && pat_norm.starts_with('/') {
-        let pat_comps = pattern_components(&pat_norm);
-        if pat_comps.first() == Some(&"**") {
-            return glob_components_match(&pat_comps, &dir_comps, ignore_case);
+        if pat_comps[0] == "**" {
+            return pattern_components_cover(&pat_comps, &dir_comps, ignore_case);
         }
         let tail = &dir_comps[1..];
         if tail.is_empty() || pat_comps.len() < dir_comps.len() {
             return false;
         }
-        return glob_components_match(
+        return pattern_components_cover(
             &pat_comps[pat_comps.len() - tail.len()..],
             tail,
             ignore_case,
         );
     }
     if dir_norm.starts_with('/') && pat_is_home {
-        let pat_comps = pattern_components(&pat_norm);
         let tail = &pat_comps[1..];
         if tail.is_empty() || dir_comps.len() < pat_comps.len() {
             return false;
         }
-        return glob_components_match(
+        return pattern_components_cover(
             tail,
             &dir_comps[dir_comps.len() - tail.len()..],
             ignore_case,
         );
     }
-    restic_pattern_matches(&pat_norm, &dir_comps, false, ignore_case)
+    if pat_anchored || pat_comps[0] == "**" {
+        return pattern_components_cover(&pat_comps, &dir_comps, ignore_case);
+    }
+    if pat_comps.len() == 1 {
+        return dir_comps
+            .last()
+            .is_some_and(|seg| pattern_component_covers(pat_comps[0], seg, ignore_case));
+    }
+    for start in 0..dir_comps.len() {
+        if pattern_components_cover(&pat_comps, &dir_comps[start..], ignore_case) {
+            return true;
+        }
+    }
+    false
 }
 
 fn active_parent_exclusion_for_negation<'a>(
