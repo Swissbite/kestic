@@ -87,6 +87,7 @@ fi
 # its lock starts the real restic instead (below).
 if [ -n "$sub" ] && [ -f "$HOLD.$sub" ] && [ ! -f "$HOLD.$sub.locked" ]; then
   trap 'echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub 143" >> "$LOG"; exit 143' TERM INT
+  touch "$HOLD.$sub.armed"
   if [ -f "$HOLD.$sub.stderr" ]; then
     cat "$HOLD.$sub.stderr" >&2
   fi
@@ -175,6 +176,10 @@ exit $code
 
     fn hold_marker(&self, sub: &str) -> PathBuf {
         PathBuf::from(format!("{}.{sub}", self.hold.display()))
+    }
+
+    pub fn hold_armed_marker(&self, sub: &str) -> PathBuf {
+        PathBuf::from(format!("{}.{sub}.armed", self.hold.display()))
     }
 
     /// Makes every subsequent call of restic subcommand `sub` block until [`Self::release`]
@@ -271,6 +276,7 @@ exit $code
             "locked",
             "linger",
             "child",
+            "armed",
         ] {
             let _ = fs::remove_file(PathBuf::from(format!(
                 "{}.{sub}.{kind}",

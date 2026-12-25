@@ -332,7 +332,15 @@ fn m4_s03_leaving_a_loading_folder_stops_restic_ls() {
         |root| {
             let (rig, _fakes) = browse_env(root, QueryLimits::default());
             rig.wrapper.hold("ls");
-            run_m4_gui_smoke_ephemeral(root, "m4-browse-leave", "wide", "en");
+            let armed = rig.wrapper.hold_armed_marker("ls");
+            let armed_str = armed.to_string_lossy();
+            run_m4_gui_smoke_ephemeral_env(
+                root,
+                "m4-browse-leave",
+                "wide",
+                "en",
+                &[("KESTIC_SMOKE_HOLD_ARMED_FILE", armed_str.as_ref())],
+            );
             // The assertion below reports a missing SIGTERM, after the hold is released.
             try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
                 (!rig.wrapper.of('T', "ls").is_empty()).then_some(())
@@ -467,7 +475,15 @@ fn m4_s04_cancelling_a_search_stops_restic_find() {
         |root| {
             let (rig, _fakes) = search_env(root);
             rig.wrapper.hold("find");
-            run_m4_gui_smoke_ephemeral(root, "m4-search-cancel", "wide", "en");
+            let armed = rig.wrapper.hold_armed_marker("find");
+            let armed_str = armed.to_string_lossy();
+            run_m4_gui_smoke_ephemeral_env(
+                root,
+                "m4-search-cancel",
+                "wide",
+                "en",
+                &[("KESTIC_SMOKE_HOLD_ARMED_FILE", armed_str.as_ref())],
+            );
             // The assertion below reports a missing SIGTERM, after the hold is released.
             try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
                 (!rig.wrapper.of('T', "find").is_empty()).then_some(())

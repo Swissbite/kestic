@@ -415,21 +415,8 @@ int check_truncated_path_tooltip(const Ctx& c, Restore r) {
 /// overwritten, the consequence («Existing files will be overwritten. This cannot be undone.») and
 /// «Overwrite and Restore». After a restore with «Always» (AC-M4-05-11) (a) a new dialog starts
 /// with «Never» again.
-int scenario_restore_dialog(const Ctx& c) {
+int restore_dialog_initial_and_overwrite(const Ctx& c, const QString& top, Restore r) {
     QQuickWindow* w = c.window;
-    if (int rc = open_restore_snapshots(c, 1)) {
-        return rc;
-    }
-    if (int rc = open_browser_at(c, 0)) {
-        return rc;
-    }
-    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    const QString top = role_value(snaps, 0, "startDir").toString();
-    CHECK(8308, wait_for_dir(w, top), "the snapshot opens in its folder");
-    if (int rc = open_restore_dialog_for(c, QStringLiteral("a.txt"))) {
-        return rc;
-    }
-    Restore r = restore_dialog(w);
     QObject* new_radio = lookup<QObject>(w, "restoreNewFolderRadio");
     QObject* original_radio = lookup<QObject>(w, "restoreOriginalRadio");
     QObject* restore_now = lookup<QObject>(w, "restoreNowAction");
@@ -449,7 +436,6 @@ int scenario_restore_dialog(const Ctx& c) {
     }
     CHECK(10613, save_screenshot(w, c.out_path), "screenshot failed");
 
-    // The preview at the original location waits for its held dry run.
     CHECK(10614, click_ui_item(w, qobject_cast<QQuickItem*>(original_radio), "original location"),
         "the original location could not be chosen");
     send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
@@ -471,8 +457,6 @@ int scenario_restore_dialog(const Ctx& c) {
             "1 vorhandene Datei wird nicht überschrieben"),
         "AC-M4-05-4 the preview names the kept file");
 
-    // The modes chosen the way a user does, with the keyboard on the list: the focus stays on
-    // the list while previews that overwrite files come in.
     auto* box_item = qobject_cast<QQuickItem*>(overwrite_box);
     CHECK(6276, box_item != nullptr, "the list of modes is an item");
     box_item->forceActiveFocus(Qt::TabFocusReason);
@@ -484,7 +468,6 @@ int scenario_restore_dialog(const Ctx& c) {
         CHECK(6279, w->activeFocusItem() == box_item, "the focus stays on the list of modes");
     }
     CHECK(8312, overwrite_box->property("currentIndex").toInt() == 3, "«Always» chosen");
-    // Reached with the focus elsewhere, overwriting puts the focus on «Cancel».
     qobject_cast<QQuickItem*>(original_radio)->forceActiveFocus(Qt::TabFocusReason);
     QMetaObject::invokeMethod(r.model, "chooseOverwrite", Q_ARG(int, 0));
     CHECK(6280, wait_for_preview(r.model), "the preview with «Never» is done");
@@ -522,9 +505,18 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(8316, wait_until([&] { return is_closed(r.dialog); }, 3000), "the dialog closes on «Overwrite and Restore»");
     CHECK(8317, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("ok"); }, 30000),
         "the restore ends");
+    Q_UNUSED(top);
+    return 0;
+}
+
+int restore_dialog_result_and_cancel(const Ctx& c, const QString& top, Restore r) {
+    QQuickWindow* w = c.window;
+    QObject* new_radio = lookup<QObject>(w, "restoreNewFolderRadio");
+    QObject* original_radio = lookup<QObject>(w, "restoreOriginalRadio");
+    QObject* restore_now = lookup<QObject>(w, "restoreNowAction");
+    QObject* overwrite_box = lookup<QObject>(w, "restoreOverwriteBox");
     QObject* banner = lookup<QObject>(w, "restoreRunBanner");
     CHECK(8318, banner && banner->property("visible").toBool(), "the result of the restore is shown");
-    // AC-M6-44-1: the result line names the folder the file went to, shortened to 60 characters.
     const QString run_text = r.model->property("run_text").toString();
     const QString done_prefix = loc(c.lang, "1 file restored to ", "1 Datei wiederhergestellt nach ");
     const QString run_folder = r.model->property("run_target").toString();
@@ -533,8 +525,6 @@ int scenario_restore_dialog(const Ctx& c) {
         qPrintable(QStringLiteral("AC-M6-44-1 (a) the result line ends with the folder ") + run_folder + QStringLiteral(": ") + run_text));
     CHECK(14402, QStringView(run_text).mid(done_prefix.size()).size() <= 60,
         qPrintable(QStringLiteral("AC-M6-44-1 (b) the folder is at most 60 characters: ") + run_text));
-    // The result message must not squeeze the folder list below one entry, also in the
-    // narrow window at its minimum height.
     auto* list = lookup(w, "browseListView");
     auto* row = visible_item(w, "browseEntryRow");
     auto* list_header = list ? list->property("headerItem").value<QQuickItem*>() : nullptr;
@@ -554,7 +544,6 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(8322, overwrite_box->property("currentIndex").toInt() == 0, "AC-M4-05-11 (a) list shows «Never»");
     CHECK(6253, new_radio->property("checked").toBool(), "AC-M4-05-11 a new folder again");
 
-    // AC-M4-05-15 (c): another target starts with «Never» again.
     CHECK(6254, wait_for_preview(r.model), "the preview of the new folder is done");
     CHECK(6255, click_ui_item(w, qobject_cast<QQuickItem*>(original_radio), "original location"),
         "the original location could not be chosen");
@@ -567,7 +556,6 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(6259, wait_until([&] { return !r.model->property("target_original").toBool(); }, 3000),
         "the new folder is chosen");
     CHECK(6260, r.model->property("overwrite").toInt() == 0, "AC-M4-05-15 (c) «Never» for another target");
-    // AC-M4-05-15 (c), (e) for an existing folder with content (the backed-up folder itself).
     CHECK(6266, wait_for_preview(r.model), "the preview of the new folder is done");
     QMetaObject::invokeMethod(r.model, "chooseOverwrite", Q_ARG(int, 3));
     CHECK(6267, wait_until([&] { return r.model->property("overwrite").toInt() == 3; }, 2000), "«Always» chosen");
@@ -583,10 +571,8 @@ int scenario_restore_dialog(const Ctx& c) {
     if (int rc = check_truncated_path_tooltip(c, r)) {
         return rc;
     }
-    // Restore original target before testing cancellation of a running preview.
     QMetaObject::invokeMethod(r.model, "chooseFolder", Q_ARG(QString, top));
     CHECK(15939, wait_for_preview(r.model), "preview of folder with content ready for cancel check");
-    // Closed without «Cancel» (Escape, a click outside), the dialog stops its running preview.
     QMetaObject::invokeMethod(r.model, "chooseOverwrite", Q_ARG(int, 1));
     CHECK(6281, r.model->property("state").toString() == QLatin1String("running"), "a preview runs");
     QMetaObject::invokeMethod(r.dialog, "close");
@@ -594,6 +580,25 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK_EQ(6283, r.model->property("state").toString(), QStringLiteral("cancelled"),
         "the running preview stopped");
     return 0;
+}
+
+int scenario_restore_dialog(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    if (int rc = open_restore_snapshots(c, 1)) {
+        return rc;
+    }
+    if (int rc = open_browser_at(c, 0)) {
+        return rc;
+    }
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    const QString top = role_value(snaps, 0, "startDir").toString();
+    CHECK(8308, wait_for_dir(w, top), "the snapshot opens in its folder");
+    if (int rc = open_restore_dialog_for(c, QStringLiteral("a.txt"))) {
+        return rc;
+    }
+    Restore r = restore_dialog(w);
+    CHECK_RC(restore_dialog_initial_and_overwrite(c, top, r));
+    return restore_dialog_result_and_cancel(c, top, r);
 }
 
 /// The preview at the original location of `a.txt` (changed locally), `b.bin` (unchanged) and
@@ -1030,21 +1035,8 @@ QQuickItem* message_icon(QObject* message) {
 /// which the icon theme has, (b) a cancelled restore as neutral information with the icon
 /// `process-stop` and «Restore cancelled», and an interrupted one as neutral information with
 /// the icon `state-offline`, and (c) comes back for the next restore after its close button.
-int scenario_restore_banner(const Ctx& c) {
+int restore_banner_running_and_cancel(const Ctx& c, Restore r) {
     QQuickWindow* w = c.window;
-    if (int rc = open_restore_snapshots(c, 1)) {
-        return rc;
-    }
-    if (int rc = open_browser_at(c, 0)) {
-        return rc;
-    }
-    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(7609, wait_for_dir(w, role_value(snaps, 0, "startDir").toString()), "the snapshot opens");
-    finish_incubation(w);
-    if (int rc = open_restore_dialog_for(c, QStringLiteral("a.txt"))) {
-        return rc;
-    }
-    Restore r = restore_dialog(w);
     CHECK(7620, wait_for_preview(r.model), "the check of the new folder is done");
     const QString expected_target = r.model->property("target_dir").toString();
     CHECK(17600, !expected_target.isEmpty(), "AC-M7-496-2 target_dir is populated before restore starts");
@@ -1059,14 +1051,10 @@ int scenario_restore_banner(const Ctx& c) {
     CHECK_EQ(7624, running_icon->property("source").toString(), QStringLiteral("document-revert-symbolic"),
         "(a) the running restore shows the restore icon");
     CHECK(7625, running_icon->property("valid").toBool(), "(a) the icon theme has the icon");
-    // AC-M4-05-30 (d): the test advances the daemon's clock and the bytes restored.
     CHECK(7634, wait_until([&] {
         return r.model->property("run_text").toString().contains(QStringLiteral("/s"));
     }, 20000), qPrintable(QStringLiteral("AC-M4-05-30 (d) the message names the speed: ")
         + r.model->property("run_text").toString()));
-    // AC-M7-496-2 (a, b, c): running banner shows «Folder: <path>» (with ~ under $HOME)
-    // alongside speed, and the progress bar stays inside the banner without overlapping text
-    // or actions in wide and narrow layouts.
     const QString running_text = r.model->property("run_text").toString();
     const QString folder_prefix = loc(c.lang, "Folder: ", "Ordner: ");
     CHECK(17601, expected_target.startsWith(QStringLiteral("~/")),
@@ -1110,14 +1098,16 @@ int scenario_restore_banner(const Ctx& c) {
         "(b) the icon of «cancelled»");
     CHECK(7632, cancelled_icon->property("valid").toBool(), "(b) the icon theme has the icon");
     repaint_fully(w);
-    CHECK(7633, save_screenshot(w, c.out_path), "screenshot failed");
+    return shot(w, c.out_path, 7633);
+}
 
-    // (c) Closed with its close button, the message comes back for the next restore.
+int restore_banner_reopen_and_interrupted(const Ctx& c, Restore r) {
+    QQuickWindow* w = c.window;
+    QObject* banner = lookup<QObject>(w, "restoreRunBanner");
     QQuickItem* close = nullptr;
     QList<QQuickItem*> items;
     collect_visual_descendants(qobject_cast<QQuickItem*>(banner), items);
     for (QQuickItem* it : std::as_const(items)) {
-        // A cancelled restore offers no action: the only button is the close button.
         if (it->isVisible() && it->inherits("QQuickAbstractButton")) {
             CHECK(7647, close == nullptr, "one button in the message of a cancelled restore");
             close = it;
@@ -1139,8 +1129,6 @@ int scenario_restore_banner(const Ctx& c) {
     QObject* cancel_action = lookup<QObject>(w, "restoreRunCancelAction");
     CHECK(7645, cancel_action && cancel_action->property("visible").toBool(), "(c) with «Cancel»");
 
-    // AC-M7-496-3 (b): open the running restore's RunDetailPage and verify its «Result» tab
-    // shows the target folder without premature «0 files restored» counts.
     QString running_run_id;
     CHECK(17605, wait_until([&] {
         QAbstractItemModel* runs = model_named(w, "runsModel");
@@ -1164,6 +1152,7 @@ int scenario_restore_banner(const Ctx& c) {
     }, 10000), "AC-M7-496-3 running RunDetailPage loaded with non-empty result summary");
     QObject* result_label = lookup<QObject>(w, "runResultSummaryLabel");
     CHECK(17607, result_label != nullptr, "AC-M7-496-3 runResultSummaryLabel missing");
+    const QString folder_prefix = loc(c.lang, "Folder: ", "Ordner: ");
     const QString detail_text = result_label->property("text").toString();
     CHECK(17608, detail_text.contains(folder_prefix + second_target),
         qPrintable(QStringLiteral("AC-M7-496-3 (b) RunDetailPage missing '%1%2': %3")
@@ -1178,8 +1167,6 @@ int scenario_restore_banner(const Ctx& c) {
     CHECK(7646, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("cancelled"); }, 30000),
         "the second restore ends");
 
-    // (b) An interrupted restore (sleep, daemon start): the model maps the run status to the state
-    // «interrupted» (unit test); here the banner shows that state.
     r.model->setProperty("run_state", QStringLiteral("interrupted"));
     CHECK(7648, banner->property("visible").toBool(), "(b) the banner shows the interrupted restore");
     CHECK(7649, banner->property("type").toInt() == 0, "(b) interrupted: neutral information, no error");
@@ -1192,6 +1179,25 @@ int scenario_restore_banner(const Ctx& c) {
         "(b) the icon of «interrupted»");
     CHECK(7652, interrupted_icon->property("valid").toBool(), "(b) the icon theme has the icon");
     return 0;
+}
+
+int scenario_restore_banner(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    if (int rc = open_restore_snapshots(c, 1)) {
+        return rc;
+    }
+    if (int rc = open_browser_at(c, 0)) {
+        return rc;
+    }
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    CHECK(7609, wait_for_dir(w, role_value(snaps, 0, "startDir").toString()), "the snapshot opens");
+    finish_incubation(w);
+    if (int rc = open_restore_dialog_for(c, QStringLiteral("a.txt"))) {
+        return rc;
+    }
+    Restore r = restore_dialog(w);
+    CHECK_RC(restore_banner_running_and_cancel(c, r));
+    return restore_banner_reopen_and_interrupted(c, r);
 }
 
 /// AC-M4-05-28: a network folder (`smb://`, `sftp://`) from the folder chooser (a) leaves the

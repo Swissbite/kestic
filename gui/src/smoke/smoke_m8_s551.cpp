@@ -27,35 +27,24 @@ QQuickItem* find_visual_child(QQuickItem* root, const QString& object_name) {
     return nullptr;
 }
 
-} // namespace
+void s551_open_excludes_for(QQuickWindow* window, const QString& bid) {
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
+    wait_until([&] { return child_item(window, "editExcludesRow") != nullptr; }, 2000);
+    wait_until([&] { return !pages_moving(window); }, 2000);
+    QQuickItem* excl_row = child_item(window, "editExcludesRow");
+    SMOKE_CHECK("M2", 55101, excl_row != nullptr, "AC-M8-551-3: editExcludesRow missing");
+    QMetaObject::invokeMethod(window, "focusItemInPageStack",
+        Q_ARG(QVariant, QVariant::fromValue<QObject*>(excl_row)));
+    wait_until([&] { return window->activeFocusItem() == excl_row; }, 500);
+    press_until(window, Qt::Key_Return,
+        [&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
+}
 
-void run_m8_s551_smoke_scenario(
+void s551_check_notices_and_expert_banner(
     QQuickWindow* window,
-    const std::shared_ptr<QStringList>& warnings,
     const QString& out_path,
     const QString& lang
 ) {
-    wait_until([&] { return child_item(window, "overviewPage") != nullptr; }, 3000);
-    const QString bid0 = backup_id_at(window, 0);
-    const QString bid1 = backup_id_at(window, 1);
-    SMOKE_CHECK2("M2", 55100, !bid0.isEmpty(), !bid1.isEmpty(),
-        "AC-M8-551-3: expected two backups in fixture");
-
-    auto open_excludes_for = [&](const QString& bid) {
-        QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
-        wait_until([&] { return child_item(window, "editExcludesRow") != nullptr; }, 2000);
-        wait_until([&] { return !pages_moving(window); }, 2000);
-        QQuickItem* excl_row = child_item(window, "editExcludesRow");
-        SMOKE_CHECK("M2", 55101, excl_row != nullptr, "AC-M8-551-3: editExcludesRow missing");
-        QMetaObject::invokeMethod(window, "focusItemInPageStack",
-            Q_ARG(QVariant, QVariant::fromValue<QObject*>(excl_row)));
-        wait_until([&] { return window->activeFocusItem() == excl_row; }, 500);
-        press_until(window, Qt::Key_Return,
-            [&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
-    };
-
-    // Backup 0: reachable source with 1 existing folder, 1 missing folder, and 1 missing expert line.
-    open_excludes_for(bid0);
     QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
     QQuickItem* cleanup_btn = child_item(window, "cleanupMissingExcludesButton");
     SMOKE_CHECK("M2", 55102, excl_page != nullptr, "AC-M8-551-3: backupExcludesEditPage missing");
@@ -79,10 +68,6 @@ void run_m8_s551_smoke_scenario(
         assert_page_layout_invariants(window, excl_page, active_page_viewport(excl_page), page_opts, 55120) == 0,
         "AC-M8-551-3(d): layout invariants failed on backupExcludesEditPage with missing notices");
 
-    // Issue #781: in Expert Mode, missingExpertRulesNotice exposes a direct action button that
-    // opens cleanupMissingExcludesDialog, passes layout invariants in wide/narrow EN/DE, returns
-    // focus to the banner button on Esc, and moves focus to excludesTextArea when the missing
-    // expert line is removed (even when a missing excluded folder still remains).
     QObject* backend = excl_page->property("appBackend").value<QObject*>();
     SMOKE_CHECK("M2", 55122, backend != nullptr, "AC-M8-551-3 / #781: appBackend missing on excl_page");
     backend->setProperty("expert_mode", true);
@@ -164,9 +149,6 @@ void run_m8_s551_smoke_scenario(
         QStringLiteral("Issue #781: Esc from banner-opened dialog must return focus to banner button (focus=%1)")
             .arg(describe_focus_item(window->activeFocusItem())));
 
-    // Reopen from banner button via Space, deselect the missing folder (index 0) so only the
-    // missing expert line is removed -> banner hides while top cleanup button stays visible,
-    // and focus falls back cleanly to excludesTextArea even across the async scan.
     send_key(window, Qt::Key_Space);
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
     settle_for_layout(window);
@@ -192,8 +174,19 @@ void run_m8_s551_smoke_scenario(
         window->activeFocusItem() == text_area,
         QStringLiteral("Issue #781: removing expert line must hide expert banner, keep top cleanup button, and focus excludesTextArea (focus=%1)")
             .arg(describe_focus_item(window->activeFocusItem())));
+}
 
-    // Reset draft and test the top cleanupMissingExcludesButton flow in Simple Mode.
+void s551_check_simple_cleanup_and_reload(
+    QQuickWindow* window,
+    const QString& out_path,
+    const QString& lang
+) {
+    QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
+    QQuickItem* cleanup_btn = child_item(window, "cleanupMissingExcludesButton");
+    QQuickItem* expert_notice = child_item(window, "missingExpertRulesNotice");
+    QObject* backend = excl_page->property("appBackend").value<QObject*>();
+    QObject* dlg = child_object(window, "cleanupMissingExcludesDialog");
+
     const int scan_before_reload = excl_page->property("missingScanCount").toInt();
     QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
     wait_until([&] {
@@ -206,7 +199,6 @@ void run_m8_s551_smoke_scenario(
     show_on_page(window, "backupExcludesEditPage", cleanup_btn);
     settle_for_layout(window);
 
-    // Open dialog, verify items, layout invariants, and Esc focus return.
     SMOKE_CLICK("M2", 55105, window, cleanup_btn, "open cleanupMissingExcludesDialog");
     SMOKE_CHECK_OPENED("M2", 55106, dlg, "AC-M8-551-3(b): cleanupMissingExcludesDialog did not open");
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
@@ -235,7 +227,6 @@ void run_m8_s551_smoke_scenario(
     SMOKE_CHECK("M2", 55110, window->activeFocusItem() == cleanup_btn,
         "AC-M8-551-3(d): Esc must return focus to cleanupMissingExcludesButton");
 
-    // Reopen via Space, deselect first item via Space, confirm via Return, verify draft-only update.
     send_key(window, Qt::Key_Space);
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
     settle_for_layout(window);
@@ -284,7 +275,6 @@ void run_m8_s551_smoke_scenario(
     SMOKE_CHECK("M2", 55116, window->activeFocusItem() == cleanup_btn,
         "AC-M8-551-3(d): confirming partial cleanup must return focus to cleanupMissingExcludesButton");
 
-    // Reopen and remove the last remaining missing item (all checked) -> button hides, focus moves to addExcludeFolderButton.
     QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
     send_key(window, Qt::Key_Space);
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
@@ -296,10 +286,13 @@ void run_m8_s551_smoke_scenario(
         add_btn && window->activeFocusItem() == add_btn,
         QStringLiteral("AC-M8-551-3(d): removing all missing items must hide button and focus addExcludeFolderButton (focus=%1)")
             .arg(describe_focus_item(window->activeFocusItem())));
+}
 
-    // Issue #772 (1.6): After cleanup updates excludesTextArea via setExcludesText(), a lint
-    // quick-fix and reloadFromDaemon() must both update excludesTextArea.text, clear the warning
-    // banner, and never resurrect pre-fix or discarded text on subsequent typing.
+void s551_check_lint_sync_and_unmounted(QQuickWindow* window, const QString& bid1) {
+    QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
+    QQuickItem* text_area = child_item(window, "excludesTextArea");
+    QObject* backend = excl_page->property("appBackend").value<QObject*>();
+
     backend->setProperty("expert_mode", true);
     wait_until([&] { return text_area && text_area->isVisible(); }, 1500);
     SMOKE_CHECK("M2", 55123, text_area && text_area->isVisible(),
@@ -330,14 +323,11 @@ void run_m8_s551_smoke_scenario(
 
     text_area->forceActiveFocus(Qt::TabFocusReason);
     send_key(window, Qt::Key_NumberSign);
-    wait_until([&] {
-        return excl_page->property("excludesText").toString().contains(QLatin1Char('#'));
-    }, 1000);
+    wait_until([&] { return excl_page->property("excludesText").toString().contains(QLatin1Char('#')); }, 1000);
     SMOKE_CHECK("M2", 55126,
         excl_page->property("excludesText").toString().contains(QLatin1String("$HOME/cache")),
         "Issue #772-1.6: typing after quick-fix must not resurrect pre-fix HOME/cache");
 
-    // Reloading from daemon (loadFromExcludesJson) must also update excludesTextArea.text.
     QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
     wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1500);
     SMOKE_CHECK2("M2", 55127,
@@ -347,19 +337,15 @@ void run_m8_s551_smoke_scenario(
             .arg(text_area->property("text").toString(), excl_page->property("excludesText").toString()));
     text_area->forceActiveFocus(Qt::TabFocusReason);
     send_key(window, Qt::Key_NumberSign);
-    wait_until([&] {
-        return excl_page->property("excludesText").toString().contains(QLatin1Char('#'));
-    }, 1000);
+    wait_until([&] { return excl_page->property("excludesText").toString().contains(QLatin1Char('#')); }, 1000);
     SMOKE_CHECK("M2", 55128,
         !excl_page->property("excludesText").toString().contains(QLatin1String("$HOME/cache")),
         "Issue #772-1.6: typing after reloadFromDaemon must not resurrect discarded draft");
 
-    // Backup 1: unmounted/missing source folder -> no missing notices and cleanup controls hidden
-    // (including missingExpertRulesNotice while Expert Mode stays active).
-    // Reset draft on Backup 0 so navigation switches cleanly to Backup 1.
     QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
     wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1000);
-    open_excludes_for(bid1);
+    s551_open_excludes_for(window, bid1);
+    if (g_smoke_failed) return;
     wait_until([&] {
         QQuickItem* p = child_item(window, "backupExcludesEditPage");
         return p && p->property("backupId").toString() == bid1
@@ -382,6 +368,30 @@ void run_m8_s551_smoke_scenario(
         unmounted_expert_notice == nullptr || !unmounted_expert_notice->isVisible(),
         unmounted_expert_act == nullptr || !unmounted_expert_act->property("visible").toBool(),
         "AC-M8-551-3(c) / #781: unmounted source in Expert Mode must hide missingExpertRulesNotice and its action");
+}
+
+} // namespace
+
+void run_m8_s551_smoke_scenario(
+    QQuickWindow* window,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang
+) {
+    wait_until([&] { return child_item(window, "overviewPage") != nullptr; }, 3000);
+    const QString bid0 = backup_id_at(window, 0);
+    const QString bid1 = backup_id_at(window, 1);
+    SMOKE_CHECK2("M2", 55100, !bid0.isEmpty(), !bid1.isEmpty(),
+        "AC-M8-551-3: expected two backups in fixture");
+
+    s551_open_excludes_for(window, bid0);
+    if (g_smoke_failed) return;
+    s551_check_notices_and_expert_banner(window, out_path, lang);
+    if (g_smoke_failed) return;
+    s551_check_simple_cleanup_and_reload(window, out_path, lang);
+    if (g_smoke_failed) return;
+    s551_check_lint_sync_and_unmounted(window, bid1);
+    if (g_smoke_failed) return;
 
     smoke_finish("M2", warnings.get(), window, QString());
 }

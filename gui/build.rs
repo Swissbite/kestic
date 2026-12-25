@@ -15,7 +15,10 @@ use std::sync::Arc;
 const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_helper.cpp",
     "src/smoke/smoke_m1.cpp",
-    "src/smoke/smoke_m2.cpp",
+    "src/smoke/smoke_backup_excludes.cpp",
+    "src/smoke/smoke_backup_exclude_picker.cpp",
+    "src/smoke/smoke_backup_retention.cpp",
+    "src/smoke/smoke_input_self_check.cpp",
     "src/smoke/smoke_m3.cpp",
     "src/smoke/smoke_m3_editors.cpp",
     "src/smoke/smoke_m3_pages.cpp",

@@ -59,6 +59,14 @@ fn count_repo_snapshots(restic: &Path, repo_dir: &Path, password: &str, cache_di
     snaps.as_array().expect("snapshots JSON array").len()
 }
 
+#[test]
+fn m2_gui_smoke_input_self_check() {
+    let fx = SmokeFixture::new("input-self-check", common::latest_restic());
+    let _daemon = fx.daemon("en");
+    fx.ctx()
+        .run_ephemeral("input-self-check", "wide", "en", &[]);
+}
+
 /// The exclude rules editor in simple and expert mode with the lint.
 /// Also AC-M6-34-2 (c) and AC-M6-34-4 (b): the editor, whose fields go through `core`, behaves
 /// as before, and the smoke fails on any QML warning.
