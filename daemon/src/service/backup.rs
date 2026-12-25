@@ -251,6 +251,8 @@ impl DaemonCore {
                 other => map_config_err(other),
             })?;
         self.persist_config(next)?;
+        self.ephemeral.armed_on_connect.remove(&b_id);
+        let _ = self.delete_pending_runs_cached(&b_id);
         if let Some(backup_for_file) = self.config.backup(&b_id) {
             let dest = self.config.destination(&backup_for_file.destination_id);
             write_exclude_file_for_destination(&self.state_dir, backup_for_file, dest)

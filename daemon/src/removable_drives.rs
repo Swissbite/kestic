@@ -9,7 +9,9 @@ use crate::monitors::{MonitorBusConfig, connect_target_bus, name_has_owner};
 use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::mount::{MountInspector, is_path_on_dedicated_mount, resolved_mount_point};
+use kestic_core::mount::{
+    MountInspector, current_home_dir, is_path_on_dedicated_mount, resolved_mount_point,
+};
 use kestic_core::removable::{
     MountedRemovableDrive, RemovableMountResolution, deepest_matching_drive,
     is_legacy_removable_mount_path, resolve_removable_destination_mount, strip_mount_relative_path,
@@ -282,7 +284,12 @@ fn is_unmounted_untracked_removable(
             return true;
         }
     } else if dest.is_removable && !is_legacy_removable_mount_path(&canonical_path) {
-        return !is_path_on_dedicated_mount(&canonical_path, mount_inspector).unwrap_or(false);
+        return !is_path_on_dedicated_mount(
+            &canonical_path,
+            current_home_dir().as_deref(),
+            mount_inspector,
+        )
+        .unwrap_or(false);
     }
     if !is_legacy_removable_mount_path(&canonical_path) {
         return false;
@@ -926,6 +933,24 @@ mod tests {
         assert!(
             !probe_uuidless.connected && !probe_uuidless.availability.reachable,
             "UUID-less is_removable=true on root fs must fail closed when UDisks2 is unavailable: {probe_uuidless:?}"
+        );
+
+        // Separate /home partition must also fail closed when UDisks2 is unavailable.
+        let home_mountinfo = "\
+20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+21 20 259:3 / /home rw,relatime - ext4 /dev/nvme0n1p3 rw\n";
+        let home_inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: home_mountinfo.to_string(),
+            ..Default::default()
+        });
+        assert_eq!(
+            is_path_on_dedicated_mount(
+                Path::new("/home/alice/usb/repo"),
+                Some(Path::new("/home/alice")),
+                &home_inspector
+            ),
+            Some(false),
+            "separate /home partition must not count as a dedicated removable mount"
         );
     }
 }

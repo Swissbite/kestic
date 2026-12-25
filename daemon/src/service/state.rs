@@ -909,9 +909,12 @@ pub(super) fn probe_before_run(
     match result {
         Ok(resolved) => Ok((probe, resolved)),
         Err(err) => {
-            let mut guard = shared.lock_unpoisoned();
-            guard.record_probe(probe);
-            guard.release_claim(dest_id, claim_guard);
+            {
+                let mut guard = shared.lock_unpoisoned();
+                guard.record_probe(probe);
+                guard.release_claim(dest_id, claim_guard);
+            }
+            super::removable::trigger_pending_removable_reprobe(shared, dest_id);
             Err(err)
         }
     }

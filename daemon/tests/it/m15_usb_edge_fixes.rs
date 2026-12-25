@@ -20,6 +20,7 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
+use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
 };
@@ -28,7 +29,7 @@ use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
 use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::BackendSecrets;
-use kestic_i18n::codes::{ErrorKind, OverallStatusKind, PendingReasonCode};
+use kestic_i18n::codes::{ErrorKind, OverallStatusKind, PendingReasonCode, TestRecoveryKitStatus};
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -195,6 +196,11 @@ fn ac_m9_706_4_non_arming_probe_does_not_swallow_on_connect_edge() {
             udisks.add_filesystem(fs_info.clone());
 
             let dest_id = add_usb_dest(&rig, "RaceUsb", &repo_dir);
+            let kit_pw = new_kit_passphrase().expect("kit passphrase");
+            rig.daemon
+                .client
+                .activate_recovery_kit(dest_id.as_str(), &kit_pw, true, "")
+                .expect("ActivateRecoveryKit");
             let backup_id = add_on_connect_backup(&rig, "RaceBk", &src_dir, &dest_id);
 
             // Disconnect so removable_connected == Some(false).
@@ -203,10 +209,15 @@ fn ac_m9_706_4_non_arming_probe_does_not_swallow_on_connect_edge() {
             // Race 1: immediately invoke ListDestinationSnapshots (non-arming probe) alongside
             // UDisks2 mount; OnConnect must still arm and complete a backup.
             udisks.mount_filesystem(fs_info.clone());
-            let _ = rig
+            let snap_dto = rig
                 .daemon
                 .client
-                .list_destination_snapshots(dest_id.as_str());
+                .list_destination_snapshots(dest_id.as_str())
+                .expect("ListDestinationSnapshots must succeed against mounted drive");
+            assert_eq!(
+                snap_dto.error_kind, None,
+                "ListDestinationSnapshots must reach the mounted drive without error"
+            );
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(20),
@@ -223,10 +234,16 @@ fn ac_m9_706_4_non_arming_probe_does_not_swallow_on_connect_edge() {
             rig.clock.advance(Duration::from_hours(2));
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unmounted before race 2");
             udisks.mount_filesystem(fs_info);
-            let _ = rig
+            let kit_res = rig
                 .daemon
                 .client
-                .test_recovery_kit(dest_id.as_str(), "wrong-passphrase");
+                .test_recovery_kit(dest_id.as_str(), "wrong-passphrase")
+                .expect("TestRecoveryKit must reach restic on mounted drive");
+            assert_eq!(
+                kit_res.status,
+                TestRecoveryKitStatus::WrongPassword,
+                "TestRecoveryKit must execute its non-arming probe and verify against restic"
+            );
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(20),
@@ -1036,7 +1053,7 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
             assert_eq!(
                 finished.status(),
                 RunStatus::Cancelled,
-                "(b) CancelRun racing with Exit 11 must finish Cancelled, not Pending"
+                "(b) CancelRun during held OnConnect backup must finish Cancelled, not Pending"
             );
             let after_cancel = rig.daemon.client.get_state().expect("GetState");
             assert_eq!(

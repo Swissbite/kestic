@@ -5,6 +5,7 @@ use super::*;
 use crate::service::DaemonRunConfig;
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{DestinationKind, Source};
+use kestic_core::run::history::PauseState;
 use time::macros::datetime;
 
 /// AC-M9-706-4: when `CancelRun` races with a transient `BackupRunError`, the run ends
@@ -30,6 +31,24 @@ fn ac_m9_706_4_cancel_racing_with_transient_error_ends_cancelled_without_backoff
     assert_eq!(outcome.final_status, RunStatus::Cancelled);
     assert_eq!(outcome.transient_backoff_kind, None);
     assert_eq!(outcome.pending_reason, None);
+}
+
+fn make_pending_outcome(kind: BackoffKind) -> BackupPostExecOutcome {
+    BackupPostExecOutcome {
+        final_status: RunStatus::Pending,
+        exit_code: Some(11),
+        pending_reason: Some(PendingReason::DestinationUnreachable),
+        error_kind: None,
+        interruption_reason: None,
+        raw_detail: Some("transient failure".to_string()),
+        jv_code: 1,
+        jv_msg: "transient failure".to_string(),
+        primary_forget_state: None,
+        cleared_other_pending: Vec::new(),
+        detected_stale_locks: None,
+        transient_backoff_kind: Some(kind),
+        unreadable_items: Vec::new(),
+    }
 }
 
 /// AC-M9-706-4 & AC-M3-04-4: `apply_transient_backoff_state` keeps `OnConnect` armed with a
@@ -84,22 +103,6 @@ fn ac_m9_706_4_apply_transient_backoff_state_handles_network_sleep_exhaustion_an
             supervision: guard.supervision_config(),
             claim_guard,
         }
-    };
-
-    let make_pending_outcome = |kind: BackoffKind| BackupPostExecOutcome {
-        final_status: RunStatus::Pending,
-        exit_code: Some(11),
-        pending_reason: Some(PendingReason::DestinationUnreachable),
-        error_kind: None,
-        interruption_reason: None,
-        raw_detail: Some("transient failure".to_string()),
-        jv_code: 1,
-        jv_msg: "transient failure".to_string(),
-        primary_forget_state: None,
-        cleared_other_pending: Vec::new(),
-        detected_stale_locks: None,
-        transient_backoff_kind: Some(kind),
-        unreadable_items: Vec::new(),
     };
 
     // Attempt 1 (Network while still connected, sleep-resumed armed_at=None -> uses started_at):
@@ -169,4 +172,41 @@ fn ac_m9_706_4_apply_transient_backoff_state_handles_network_sleep_exhaustion_an
     assert_eq!(outcome2.error_kind, Some(ErrorKind::Locked));
     assert_eq!(run2.status(), RunStatus::Error);
     drop(ctx2);
+
+    // Paused while running -> disarms without converting to Error and signals caller to clear
+    // the deferred Pending row.
+    let ctx3 = make_ctx(&shared);
+    let mut run3 = Run::new_backup(clock.as_ref(), &backup).expect("run3");
+    run3.defer_to_pending(clock.as_ref(), PendingReason::Backoff, Some(11))
+        .expect("defer");
+    let mut outcome3 = make_pending_outcome(BackoffKind::Lock);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        let mut rs = guard.load_backup_runtime_state(&backup.id);
+        rs.pause = Some(PauseState {
+            paused_since: t0,
+            paused_until: None,
+        });
+        guard
+            .store_backup_runtime_state(&backup.id, &rs)
+            .expect("store pause");
+        let clear_pending = apply_transient_backoff_state(
+            &mut guard,
+            &ctx3,
+            &mut run3,
+            &mut outcome3,
+            BackoffKind::Lock,
+            OnConnectBackoffContext {
+                armed_at: Some(t0),
+                removable_still_connected: true,
+            },
+            t0 + time::Duration::seconds(3),
+        );
+        assert!(
+            clear_pending,
+            "paused OnConnect run must request clearing the deferred Pending row"
+        );
+        assert!(!guard.ephemeral.armed_on_connect.contains_key(&backup.id));
+    }
+    drop(ctx3);
 }

@@ -1174,7 +1174,8 @@ struct OnConnectBackoffContext {
 
 /// Applies transient backoff state for a scheduled backup run; for `Schedule::OnConnect`, keeps
 /// `(backup_id, armed_at)` armed while connected and within retry limits, or disarms and surfaces
-/// a visible `RunStatus::Error` upon exhaustion (4th failure) or disconnect.
+/// a visible `RunStatus::Error` upon exhaustion (4th failure) or disconnect. Returns `true` when
+/// the backup was paused while running so the caller removes the deferred `Pending` row.
 fn apply_transient_backoff_state(
     guard: &mut DaemonCore,
     ctx: &BackupClaimContext,
@@ -1183,7 +1184,7 @@ fn apply_transient_backoff_state(
     kind: BackoffKind,
     on_connect: OnConnectBackoffContext,
     finish_now: time::OffsetDateTime,
-) {
+) -> bool {
     let mut rs = guard.load_backup_runtime_state(&ctx.backup.id);
     record_backup_backoff_failure(&mut rs, finish_now, Some(kind));
     let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
@@ -1200,7 +1201,7 @@ fn apply_transient_backoff_state(
                 },
             );
         }
-        return;
+        return false;
     }
 
     let still_on_connect = guard
@@ -1239,6 +1240,7 @@ fn apply_transient_backoff_state(
             let _ = run.update_pending(PendingReason::Backoff, None);
             outcome.pending_reason = Some(PendingReason::Backoff);
         }
+        false
     } else {
         guard.ephemeral.armed_on_connect.remove(&ctx.backup.id);
         if !paused && !guard.stopping() {
@@ -1250,6 +1252,9 @@ fn apply_transient_backoff_state(
             outcome.pending_reason = None;
             outcome.error_kind = Some(err_kind);
             let _ = run.finish_error(ctx.deps.clock.as_ref(), outcome.exit_code, Some(err_kind));
+            false
+        } else {
+            paused
         }
     }
 }
@@ -1306,8 +1311,9 @@ fn finalize_backup_run_state(
         }
 
         let finish_now = ctx.deps.clock.now_utc();
+        let mut clear_paused_pending = false;
         if let Some(kind) = outcome.transient_backoff_kind {
-            apply_transient_backoff_state(
+            clear_paused_pending = apply_transient_backoff_state(
                 &mut guard,
                 ctx,
                 run,
@@ -1351,6 +1357,9 @@ fn finalize_backup_run_state(
         if let Err(err) = guard.upsert_run_cached(run, secret_strs) {
             eprintln!("kestic-daemon: failed to record finished run {run_id} in history: {err}");
         }
+        if clear_paused_pending {
+            let _ = guard.delete_pending_runs_cached(&ctx.backup.id);
+        }
         if let Err(err) = guard
             .history
             .prune_logs_for_backup(&ctx.backup.id, ctx.deps.clock.as_ref())
@@ -1384,6 +1393,25 @@ fn finalize_backup_run_state(
         inh.release();
     }
 
+    send_backup_finish_notification(ctx, run, &outcome, &notif_settings);
+
+    if let Some(conn) = conn_opt {
+        emit_run_updated(conn, run);
+        emit_status_changed(conn, &state_dto);
+    }
+
+    start_pending_restores(shared_worker, &ctx.dest.id);
+    drain_queued_backups_async(shared_worker);
+    recheck
+}
+
+fn send_backup_finish_notification(
+    ctx: &BackupClaimContext,
+    run: &Run,
+    outcome: &BackupPostExecOutcome,
+    notif_settings: &kestic_core::model::NotificationSettings,
+) {
+    let run_id = run.id();
     let fix = run_recovery_action(
         run,
         Transport::of(&ctx.dest.kind),
@@ -1394,9 +1422,10 @@ fn finalize_backup_run_state(
             let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
             let body = outcome
                 .raw_detail
+                .clone()
                 .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));
             let _ = send_configured_notification(
-                &notif_settings,
+                notif_settings,
                 KesticEvent::BackupFailed,
                 &summary,
                 &body,
@@ -1405,13 +1434,13 @@ fn finalize_backup_run_state(
         }
         RunStatus::Warning => {
             let summary = i18n("%1: Backup finished with warning").subs(&[&ctx.backup.name]);
-            let body = outcome.raw_detail.unwrap_or_else(|| {
+            let body = outcome.raw_detail.clone().unwrap_or_else(|| {
                 localized_failure_summary(&ResticFailureKind::IncompleteSnapshot {
                     unreadable_items: Vec::new(),
                 })
             });
             let _ = send_configured_notification(
-                &notif_settings,
+                notif_settings,
                 KesticEvent::BackupWarning,
                 &summary,
                 &body,
@@ -1420,15 +1449,6 @@ fn finalize_backup_run_state(
         }
         _ => {}
     }
-
-    if let Some(conn) = conn_opt {
-        emit_run_updated(conn, run);
-        emit_status_changed(conn, &state_dto);
-    }
-
-    start_pending_restores(shared_worker, &ctx.dest.id);
-    drain_queued_backups_async(shared_worker);
-    recheck
 }
 
 #[cfg(test)]
