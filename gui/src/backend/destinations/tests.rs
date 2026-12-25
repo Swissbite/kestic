@@ -266,3 +266,41 @@ fn issue_388_save_kit_to_drive_reply_outcomes() {
         save_kit_to_drive_reply(&space_usb.to_string_lossy(), "USB", "   ", Some(&sources));
     assert_eq!(empty_kit["status"], "error", "empty kit text -> error");
 }
+
+/// Issue #784 (2c): `recovery_kit_last_tested_at_unix` formats in the local timezone rather than
+/// UTC (2026-12-06T23:30:00Z is 2026-12-07 in `Europe/Zurich`, not 2026-12-06).
+#[test]
+fn issue_784_recovery_kit_last_tested_uses_local_timezone() {
+    const CHILD: &str = "KESTIC_TEST_KIT_LAST_TESTED_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "backend::destinations::tests::issue_784_recovery_kit_last_tested_uses_local_timezone",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .env("LC_ALL", "de_CH.UTF-8")
+            .env("LANGUAGE", "en")
+            .env("TZ", "Europe/Zurich")
+            .output()
+            .expect("child test");
+        assert!(
+            output.status.success(),
+            "child test failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    assert_eq!(format_last_tested_date(None), "", "untested -> empty");
+    let ts_utc_late = time::macros::datetime!(2026-12-06 23:30:00 UTC).unix_timestamp();
+    assert_eq!(
+        format_last_tested_date(Some(ts_utc_late)),
+        "07.12.26",
+        "23:30 UTC must render as local 07.12.26 in Europe/Zurich (+01:00), not UTC 06.12.26"
+    );
+}

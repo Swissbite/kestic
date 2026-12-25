@@ -337,7 +337,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       "v0.10.0": {
         summary:
-          "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie saubere Sperrfreigabe beim unerwarteten Beenden.",
+          "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie automatisches Beenden von Kindprozessen samt Versuch der Sperrfreigabe bei unerwartetem Beenden.",
       },
     },
     milestones: [
@@ -345,7 +345,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.0",
         name: "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit",
         scope:
-          "Automatische USB-Einsteck-Backups mit Mindestabstand, ruhiger Anzeige bei getrenntem Laufwerk, Auswurfschutz, Abschluss-Hinweis und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionaler Erinnerung, Regelprüfung mit Schnellkorrekturen, Ordnerübernahme aus Expertenregeln und Bereinigung fehlender Ausschlüsse, laufende Fehlerzahl, „Wartung jetzt ausführen…“ sowie saubere Sperrfreigabe bei unerwartetem Beenden des Hintergrunddienstes.",
+          "Automatische USB-Einsteck-Backups mit Mindestabstand, ruhiger Anzeige bei getrenntem Laufwerk, Auswurfschutz, Abschluss-Hinweis und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionaler Erinnerung, Regelprüfung mit Schnellkorrekturen, Ordnerübernahme aus Expertenregeln und Bereinigung fehlender Ausschlüsse, laufende Fehlerzahl, „Wartung jetzt ausführen…“ sowie automatisches Beenden von Kindprozessen samt Versuch der Sperrfreigabe bei unerwartetem Beenden des Hintergrunddienstes.",
         state: "erledigt",
       },
       {

@@ -3,6 +3,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_layout_invariants.h"
+#include "src/smoke/smoke_m6.h"
 
 #include <QAccessible>
 #include <QJSValue>
@@ -286,6 +287,11 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
         "applying quick-fix did not remove duplicate *.tmp line");
     SMOKE_CHECK("M2", 7095, wait_until([&] { return !lint_msg->isVisible(); }, 10000),
         "duplicate rule warning remained visible after applying quick-fix");
+
+    // Issue #784 (1c, 2a, 2b): active blocking line quick-fix, Trash/folder no-fix, and live lint refresh.
+    const int issue_784_rc = verify_exclude_lint_refresh_and_fixes(window, s.lang);
+    SMOKE_CHECK("M2", 28400, issue_784_rc == 0,
+        QStringLiteral("Issue #784 exclude lint refresh/fix checks failed (%1)").arg(issue_784_rc));
 
     // Restore the expected expert rules for the remaining save/draft assertions in this scene.
     excl_area->setProperty("text", QStringLiteral("*.tmp\ndir/*\n!dir/inner"));

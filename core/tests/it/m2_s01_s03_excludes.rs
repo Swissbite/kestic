@@ -596,6 +596,7 @@ fn ac_m2_03_1_lint_warns_on_negation_under_whole_dir() {
             line_number: 2,
             rule: "!dir/inner".to_string(),
             parent_rule: "dir".to_string(),
+            parent_line_number: Some(1),
             suggested_fix: "dir/*".to_string(),
         }]
     );
@@ -995,7 +996,9 @@ fn dry_run_preview_uses_isolated_temp_exclude_file_and_cleans_up() {
 
 #[test]
 fn differential_evaluate_exclude_path_matches_restic_dry_run() {
-    for (label, restic_bin) in common::restic_binaries_latest() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M2-03-3"))
+    {
         for ignore_case in [false, true] {
             let env = ResticTestEnv::new(&restic_bin);
             let fake_home = env.root().join("home_diff");
@@ -1011,6 +1014,20 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                 "cache/sub/item.bin",
                 "partial/temp1.dat",
                 "partial/important.dat",
+                "partial/sub/deep.dat",
+                "partial/important_leaf/file.txt",
+                "reex/inner/keep.txt",
+                "reex/other.txt",
+                "anch/inner/keep.txt",
+                "anch/other.txt",
+                "file_then_neg/inner/file.txt",
+                "file_then_neg/inner/sub/deep.txt",
+                "file_then_star/inner/sub/deep.txt",
+                "brace_home/hit.txt",
+                "$HOME_BACKUP/lit.txt",
+                "env_sub/file.txt",
+                "lit_dollar/$HOME/hit.txt",
+                "lit_dollar_brace/${HOME}/hit.txt",
                 "shadowed/nested/keep_me.txt",
                 "folder with spaces/skip me, please.txt",
                 "folder with spaces/keep me.txt",
@@ -1027,12 +1044,14 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                 "tilde_or_dollar/secret.key",
                 "trailing_slash/inside.txt",
                 "case_dir/MixedCase.Log",
+                "root_span.span",
             ];
             for rel in &rel_files {
                 write_file(&fake_home, rel, b"diff-payload");
             }
 
             let anchored_exact = format!("{}/exact_anchor/*.txt", fake_home.display());
+            let anchored_neg_dir = format!("!{}/anch/inner", fake_home.display());
             let mut backup = Backup::new(
                 "Differential",
                 Source::folder(&fake_home),
@@ -1047,6 +1066,33 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                     "**/deep/*.log".to_string(),
                     "partial/*".to_string(),
                     "!partial/important.dat".to_string(),
+                    "!partial/important_leaf/file.txt".to_string(),
+                    "reex".to_string(),
+                    "!reex".to_string(),
+                    "reex/*".to_string(),
+                    "!reex/inner".to_string(),
+                    "anch/*".to_string(),
+                    anchored_neg_dir,
+                    "*.txt".to_string(),
+                    "!docs/readme.txt".to_string(),
+                    "!a/b/c/deep/keep.txt".to_string(),
+                    "!folder with spaces/keep me.txt".to_string(),
+                    "!sub/exact_anchor/miss.txt".to_string(),
+                    "!reex/inner".to_string(),
+                    "!anch/inner".to_string(),
+                    "!file_then_neg/inner".to_string(),
+                    "!file_then_star/inner/*".to_string(),
+                    "!$HOME_BACKUP/lit.txt".to_string(),
+                    "!env_sub/file.txt".to_string(),
+                    "!lit_dollar/$HOME/hit.txt".to_string(),
+                    "!lit_dollar_brace/${HOME}/hit.txt".to_string(),
+                    "${HOME}/brace_home/*".to_string(),
+                    "$HOME_BACKUP".to_string(),
+                    "env_sub${HOME_BACKUP}/file.txt".to_string(),
+                    "$$HOME/hit.txt".to_string(),
+                    "$${HOME}/hit.txt".to_string(),
+                    "!$HOME/.local/share/Trash/files/old.doc".to_string(),
+                    "!vol/.Trash-1000/trashed.txt".to_string(),
                     "shadowed".to_string(),
                     "!shadowed/nested/keep_me.txt".to_string(),
                     "folder with spaces/skip me, please.txt".to_string(),
@@ -1057,6 +1103,7 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                     "$HOME/tilde_or_dollar/*.key".to_string(),
                     "trailing_slash/".to_string(),
                     "*mixedcase*".to_string(),
+                    "home_diff/*.span".to_string(),
                 ],
                 exclude_caches: false,
                 exclude_trash: true,
@@ -1347,6 +1394,7 @@ fn ac_m8_709_1_lint_warns_on_missing_dollar_env_prefix() {
                 line_number: 1,
                 rule: "HOME/.cache".to_string(),
                 parent_rule: "HOME".to_string(),
+                parent_line_number: None,
                 suggested_fix: "$HOME/.cache".to_string(),
             },
             ExcludeLintWarning {
@@ -1354,6 +1402,7 @@ fn ac_m8_709_1_lint_warns_on_missing_dollar_env_prefix() {
                 line_number: 2,
                 rule: "!HOME/.var/app".to_string(),
                 parent_rule: "HOME".to_string(),
+                parent_line_number: None,
                 suggested_fix: "!$HOME/.var/app".to_string(),
             },
         ]
@@ -1373,6 +1422,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 3,
             rule: "*.tmp".to_string(),
             parent_rule: "*.tmp".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );
@@ -1393,6 +1443,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
                 line_number: 1,
                 rule: "$HOME/.cache".to_string(),
                 parent_rule: "$HOME/.cache".to_string(),
+                parent_line_number: None,
                 suggested_fix: String::new(),
             },
             ExcludeLintWarning {
@@ -1400,6 +1451,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
                 line_number: 2,
                 rule: "$HOME/.cache/thumbnails".to_string(),
                 parent_rule: "$HOME/.cache".to_string(),
+                parent_line_number: None,
                 suggested_fix: String::new(),
             },
         ]
@@ -1413,6 +1465,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 2,
             rule: "dir/sub".to_string(),
             parent_rule: "dir".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );
@@ -1429,6 +1482,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 1,
             rule: "$HOME/.local/share/Trash".to_string(),
             parent_rule: "$HOME/.local/share/Trash".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );
@@ -1471,6 +1525,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 1,
             rule: "$HOME/.local/share/Trash/files".to_string(),
             parent_rule: "$HOME/.local/share/Trash".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );
@@ -1484,6 +1539,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 3,
             rule: "/alpha".to_string(),
             parent_rule: "/alpha".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );
@@ -1496,6 +1552,7 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             line_number: 3,
             rule: "!/alpha".to_string(),
             parent_rule: "!/alpha".to_string(),
+            parent_line_number: None,
             suggested_fix: String::new(),
         }]
     );

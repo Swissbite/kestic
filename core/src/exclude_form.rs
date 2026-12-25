@@ -7,8 +7,9 @@
 use crate::excludes::{
     ExcludeRule, ExcludeRules, TRASH_EXCLUDE_PATTERNS, expand_folder_rule_path, folder_rule_line,
     glob_components_match, has_importable_exclude_folders, is_ancestor_exclusion,
-    is_whole_dir_pattern, normalize_folder_rule, pattern_components, restic_pattern_matches,
-    segment_could_overlap, strip_trailing_slash,
+    is_whole_dir_pattern, matched_ancestor_prefix_for_exclusion, normalize_folder_rule,
+    normalize_home_brace_prefix, pattern_components, restic_pattern_matches, segment_could_overlap,
+    strip_trailing_slash,
 };
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
@@ -257,7 +258,18 @@ fn remove_line_at(lines_text: &str, line_number: usize, rule: &str) -> String {
 pub fn apply_lint_fix_warning(lines_text: &str, warning: &ExcludeLintWarning) -> String {
     match warning.kind {
         ExcludeLintKind::IneffectiveNegation => {
-            apply_lint_fix(lines_text, &warning.parent_rule, &warning.suggested_fix)
+            let Some(parent_line) = warning.parent_line_number else {
+                return lines_text.to_string();
+            };
+            if warning.suggested_fix.is_empty() {
+                return lines_text.to_string();
+            }
+            replace_line_at(
+                lines_text,
+                parent_line,
+                &warning.parent_rule,
+                &warning.suggested_fix,
+            )
         }
         ExcludeLintKind::MissingEnvPrefix => replace_line_at(
             lines_text,
@@ -611,7 +623,10 @@ pub struct ExcludeLintWarning {
     pub rule: String,
     /// The parent rule, conflicting rule, or environment variable name.
     pub parent_rule: String,
-    /// Suggested replacement (empty when the fix is removing the line).
+    /// 1-based line number of `parent_rule` inside `ExcludeRules::lines`, when it comes from an expert line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_line_number: Option<usize>,
+    /// Suggested replacement (empty when the fix is removing the line or no quick-fix exists).
     pub suggested_fix: String,
 }
 
@@ -732,13 +747,13 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
     unanchored_overlaps_components(&a_comps, &b_comps, ignore_case)
 }
 
-fn normalize_home_brace_prefix(pat: &str) -> std::borrow::Cow<'_, str> {
-    if pat == "${HOME}" {
-        std::borrow::Cow::Borrowed("$HOME")
-    } else if let Some(rest) = pat.strip_prefix("${HOME}/") {
-        std::borrow::Cow::Owned(format!("$HOME/{rest}"))
+fn patterns_equal(a: &str, b: &str, ignore_case: bool) -> bool {
+    let a_clean = strip_trailing_slash(a.trim());
+    let b_clean = strip_trailing_slash(b.trim());
+    if ignore_case {
+        a_clean.to_lowercase() == b_clean.to_lowercase()
     } else {
-        std::borrow::Cow::Borrowed(pat)
+        a_clean == b_clean
     }
 }
 
@@ -787,29 +802,35 @@ fn pattern_matches_dir_target(pat: &str, dir_pat: &str, ignore_case: bool) -> bo
 
 fn active_parent_exclusion_for_negation<'a>(
     parent: &'a str,
-    suggested_fix: &'a str,
+    matched_ancestor: &str,
+    suggested_fix: Option<&'a str>,
     p_idx: usize,
     active_exclusions: &'a [(String, Option<String>, usize)],
     active_negations: &[(String, usize)],
     ignore_case: bool,
-) -> Option<(&'a str, &'a str)> {
+) -> Option<(&'a str, Option<&'a str>, usize)> {
+    let matches_target = |rule: &str| -> bool {
+        pattern_matches_dir_target(rule, parent, ignore_case)
+            || (matched_ancestor != parent
+                && pattern_matches_dir_target(rule, matched_ancestor, ignore_case))
+    };
     let latest_neg = active_negations
         .iter()
-        .filter(|(neg, n_idx)| {
-            *n_idx > p_idx && pattern_matches_dir_target(neg, parent, ignore_case)
-        })
+        .filter(|(neg, n_idx)| *n_idx > p_idx && matches_target(neg))
         .map(|(_, n_idx)| *n_idx)
         .max();
     let Some(n_idx) = latest_neg else {
-        return Some((parent, suggested_fix));
+        return Some((parent, suggested_fix, p_idx));
     };
     active_exclusions
         .iter()
         .rev()
         .find_map(|(re_ex, re_fix, e_idx)| {
-            let re_fix = re_fix.as_deref()?;
-            (*e_idx > n_idx && pattern_matches_dir_target(re_ex, parent, ignore_case))
-                .then_some((re_ex.as_str(), re_fix))
+            (*e_idx > n_idx && is_whole_dir_pattern(re_ex) && matches_target(re_ex)).then_some((
+                re_ex.as_str(),
+                re_fix.as_deref(),
+                *e_idx,
+            ))
         })
 }
 
@@ -820,11 +841,10 @@ fn check_duplicate_or_redundant(
     active_negations: &[(String, usize)],
     ignore_case: bool,
 ) -> Option<ExcludeLintWarning> {
-    let clean = strip_trailing_slash(pat.trim());
     if let Some((parent, _, p_idx)) = active_exclusions
         .iter()
         .rev()
-        .find(|(p, _, _)| strip_trailing_slash(p.trim()) == clean)
+        .find(|(p, _, _)| patterns_equal(p, pat, ignore_case))
     {
         let overridden_since = active_negations
             .iter()
@@ -835,6 +855,7 @@ fn check_duplicate_or_redundant(
                 line_number: line_no,
                 rule: pat.to_string(),
                 parent_rule: parent.clone(),
+                parent_line_number: None,
                 suggested_fix: String::new(),
             });
         }
@@ -843,7 +864,7 @@ fn check_duplicate_or_redundant(
         && let Some((parent, _, p_idx)) = active_exclusions
             .iter()
             .rev()
-            .find(|(p, _, _)| is_ancestor_exclusion(p, pat))
+            .find(|(p, _, _)| is_ancestor_exclusion(p, pat, ignore_case))
     {
         let covered_by_negation = active_negations
             .iter()
@@ -854,6 +875,7 @@ fn check_duplicate_or_redundant(
                 line_number: line_no,
                 rule: pat.to_string(),
                 parent_rule: parent.clone(),
+                parent_line_number: None,
                 suggested_fix: String::new(),
             });
         }
@@ -894,6 +916,7 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                         line_number: line_no,
                         rule: pat,
                         parent_rule: env_name.to_string(),
+                        parent_line_number: None,
                         suggested_fix,
                     });
                     continue;
@@ -923,21 +946,21 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                         line_number: line_no,
                         rule: format!("!{neg_pat}"),
                         parent_rule: env_name.to_string(),
+                        parent_line_number: None,
                         suggested_fix,
                     });
                     continue;
                 }
-                // Only consider exclusions active *before* or unconditionally via folders,
+                // Only consider exclusions active *before* or unconditionally via folders/trash,
                 // unless the excluded parent directory itself was negated and not re-excluded.
-                if let Some((parent, suggested_fix)) =
+                if let Some((parent, suggested_fix, blocker_idx)) =
                     active_exclusions.iter().rev().find_map(|(p, fix, p_idx)| {
-                        let fix = fix.as_deref()?;
-                        if !is_ancestor_exclusion(p, &neg_pat) {
-                            return None;
-                        }
+                        let matched_ancestor =
+                            matched_ancestor_prefix_for_exclusion(p, &neg_pat, rules.ignore_case)?;
                         active_parent_exclusion_for_negation(
                             p,
-                            fix,
+                            &matched_ancestor,
+                            fix.as_deref(),
                             *p_idx,
                             &active_exclusions,
                             &active_negations,
@@ -950,25 +973,27 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                         line_number: line_no,
                         rule: format!("!{neg_pat}"),
                         parent_rule: parent.to_string(),
-                        suggested_fix: suggested_fix.to_string(),
+                        parent_line_number: (blocker_idx > 0).then_some(blocker_idx),
+                        suggested_fix: suggested_fix.unwrap_or_default().to_string(),
                     });
                     continue;
                 }
-                let clean_neg = strip_trailing_slash(neg_pat.trim());
-                if let Some((_, n_idx)) = active_negations
+                if let Some((prev_neg, n_idx)) = active_negations
                     .iter()
                     .rev()
-                    .find(|(n, _)| strip_trailing_slash(n.trim()) == clean_neg)
+                    .find(|(n, _)| patterns_equal(n, &neg_pat, rules.ignore_case))
                 {
                     let re_excluded_since = active_exclusions.iter().any(|(p, _, p_idx)| {
                         p_idx > n_idx && pattern_could_overlap(p, &neg_pat, rules.ignore_case)
                     });
                     if !re_excluded_since {
+                        let prev_clean = strip_trailing_slash(prev_neg.trim());
                         warnings.push(ExcludeLintWarning {
                             kind: ExcludeLintKind::DuplicateRule,
                             line_number: line_no,
                             rule: format!("!{neg_pat}"),
-                            parent_rule: format!("!{clean_neg}"),
+                            parent_rule: format!("!{prev_clean}"),
+                            parent_line_number: None,
                             suggested_fix: String::new(),
                         });
                         continue;

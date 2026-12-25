@@ -1057,6 +1057,149 @@ QString form_problems_in(QQuickItem* root, int& message_count) {
     return form_problems(root, message_count);
 }
 
+// Issue #784 (1c, 2a, 2b): verifies active blocking parent-line quick-fix (`dir\n!dir\ndir\n!dir/inner`),
+// live lint refresh on `excludeTrashCheckbox`, `ignoreCaseCheckbox`, `addExcludeFolders`, and
+// `removeExcludeFolder`, plus Trash/folder no-quick-fix behaviour and punctuation-safe banner text.
+int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) {
+    QQuickItem* excl_page = child_item(w, "backupExcludesEditPage");
+    QQuickItem* excl_area = child_item(w, "excludesTextArea");
+    QQuickItem* trash_chk = child_item(w, "excludeTrashCheckbox");
+    QQuickItem* icase_chk = child_item(w, "ignoreCaseCheckbox");
+    QObject* apply_fix = child_object(w, "applyLintSuggestionAction");
+    CHECK(28401, excl_page && excl_area && trash_chk && icase_chk && apply_fix,
+        "Issue #784: exclude page controls missing");
+
+    auto lint_msg = [&]() -> QQuickItem* {
+        return find_visual_item(w, QStringLiteral("excludeLintWarningMessage"));
+    };
+
+    // (2a) Active blocking parent line quick-fix: line 3 rewritten, line 1 untouched.
+    excl_area->setProperty("text", QStringLiteral("dir\n!dir\ndir\n!dir/inner"));
+    CHECK(28402, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return m && m->isVisible() && apply_fix->property("visible").toBool();
+    }, 10000), "Issue #784 (2a): warning or quick-fix action missing for dir/!dir/dir/!dir/inner");
+    trigger(apply_fix);
+    CHECK(28403, wait_until([&] {
+        return excl_area->property("text").toString() == QStringLiteral("dir\n!dir\ndir/*\n!dir/inner");
+    }, 5000), "Issue #784 (2a): quick-fix must rewrite line 3 to dir/*, not line 1");
+    CHECK(28404, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2a): lint warning must clear after rewriting line 3");
+
+    // (1c, 2b) Trash checkbox toggle refreshes lint; Trash warning has no quick-fix button even
+    // when parent_rule appears later in excludesText, and keeps ". " inside filename intact.
+    const bool trash_initially_on = trash_chk->property("checked").toBool();
+    if (trash_initially_on) {
+        CHECK(28405, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off)"), "uncheck trash failed");
+    }
+    excl_area->setProperty(
+        "text",
+        QStringLiteral("!$HOME/.local/share/Trash/files/Dr. Smith.pdf\n!$HOME/.local/share/Trash\n$HOME/.local/share/Trash"));
+    CHECK(28406, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (1c): no trash warning while excludeTrash is off");
+    CHECK(28407, click_ui_item(w, trash_chk, "excludeTrashCheckbox (on)"), "check trash failed");
+    CHECK(28408, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return m && m->isVisible()
+            && m->property("text").toString().contains(QStringLiteral("Dr. Smith.pdf"));
+    }, 10000), "Issue #784 (1c/2b): toggling excludeTrash on must show Trash warning with Dr. Smith.pdf intact");
+    const QString trash_text = lint_msg()->property("text").toString();
+    CHECK(28409, !apply_fix->property("visible").toBool(),
+        "Issue #784 (1c): Trash-shadowed negation must hide quick-fix button even when parent appears later");
+    CHECK(28410,
+        !trash_text.contains(QStringLiteral("\u2018\u2019"))
+            && !trash_text.contains(QStringLiteral("\u201e\u201c"))
+            && !trash_text.contains(QStringLiteral("\u00ab\u00bb"))
+            && !trash_text.contains(lang == QLatin1String("de")
+                ? QStringLiteral("Verwenden Sie")
+                : QStringLiteral("Use \u2018")),
+        "Issue #784 (1c): Trash warning text must not contain empty-quote fix suffix");
+    CHECK(28411, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off again)"), "uncheck trash again failed");
+    CHECK(28412, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): toggling excludeTrash off must clear Trash warning");
+    if (trash_initially_on) {
+        CHECK(28413, click_ui_item(w, trash_chk, "excludeTrashCheckbox (restore)"), "restore trash failed");
+    }
+
+    // (2b) ignoreCaseCheckbox toggle refreshes lint for case-insensitive negation and duplicates.
+    const bool icase_initially_on = icase_chk->property("checked").toBool();
+    if (icase_initially_on) {
+        CHECK(28414, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
+    }
+    excl_area->setProperty("text", QStringLiteral("dir\n!DIR/inner"));
+    CHECK(28415, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): dir/!DIR/inner must not warn when ignoreCase is off");
+    CHECK(28416, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on)"), "check ignoreCase failed");
+    CHECK(28417, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("!DIR/inner"));
+    }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface !DIR/inner warning");
+    CHECK(28418, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
+    CHECK(28419, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): toggling ignoreCase off must clear !DIR/inner warning");
+
+    excl_area->setProperty("text", QStringLiteral("*.tmp\n*.TMP"));
+    CHECK(28420, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): *.tmp/*.TMP must not warn when ignoreCase is off");
+    CHECK(28421, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on for dup)"), "check ignoreCase dup failed");
+    CHECK(28422, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("*.TMP"));
+    }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface *.TMP duplicate warning");
+    CHECK(28423, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off for dup)"), "uncheck ignoreCase dup failed");
+    CHECK(28424, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): toggling ignoreCase off must clear *.TMP duplicate warning");
+    if (icase_initially_on) {
+        CHECK(28425, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (restore)"), "restore ignoreCase failed");
+    }
+
+    // (2b) addExcludeFolders and removeExcludeFolder refresh lint, and folder-rule blocker hides quick-fix.
+    excl_area->setProperty(
+        "text",
+        QStringLiteral("!/tmp/kestic_lint_folder/keep\n!/tmp/kestic_lint_folder\n/tmp/kestic_lint_folder"));
+    CHECK(28426, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): no folder-blocker warning before addExcludeFolders");
+    const QVariantList add_paths = { QStringLiteral("/tmp/kestic_lint_folder") };
+    CHECK(28427,
+        QMetaObject::invokeMethod(excl_page, "addExcludeFolders", Q_ARG(QVariant, QVariant(add_paths))),
+        "Issue #784 (2b): invokeMethod addExcludeFolders failed");
+    CHECK(28428, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return m && m->isVisible()
+            && m->property("text").toString().contains(QStringLiteral("/tmp/kestic_lint_folder"));
+    }, 10000), "Issue #784 (2b): addExcludeFolders must refresh lint and show folder-blocker warning");
+    CHECK(28429, !apply_fix->property("visible").toBool(),
+        "Issue #784 (1c): folder-rule blocker must hide quick-fix button even when parent appears later");
+    const QVariantList folders_after_add = excl_page->property("folders").toList();
+    const int added_idx = folders_after_add.indexOf(QStringLiteral("/tmp/kestic_lint_folder"));
+    CHECK(28430, added_idx >= 0, "Issue #784 (2b): added folder missing from page.folders");
+    CHECK(28431,
+        QMetaObject::invokeMethod(excl_page, "removeExcludeFolder", Q_ARG(QVariant, QVariant(added_idx))),
+        "Issue #784 (2b): invokeMethod removeExcludeFolder failed");
+    CHECK(28432, wait_until([&] {
+        QQuickItem* m = lint_msg();
+        return !m || !m->isVisible();
+    }, 10000), "Issue #784 (2b): removeExcludeFolder must refresh lint and clear folder-blocker warning");
+
+    return 0;
+}
+
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {

@@ -222,6 +222,7 @@ fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
         line_number: 2,
         rule: "!dir/inner".to_string(),
         parent_rule: "dir".to_string(),
+        parent_line_number: Some(1),
         suggested_fix: "dir/*".to_string(),
     };
     assert_eq!(
@@ -234,6 +235,7 @@ fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
         line_number: 2,
         rule: "HOME/.cache".to_string(),
         parent_rule: "HOME".to_string(),
+        parent_line_number: None,
         suggested_fix: "$HOME/.cache".to_string(),
     };
     assert_eq!(
@@ -246,6 +248,7 @@ fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
         line_number: 3,
         rule: "*.tmp".to_string(),
         parent_rule: "*.tmp".to_string(),
+        parent_line_number: None,
         suggested_fix: String::new(),
     };
     assert_eq!(
@@ -259,4 +262,169 @@ fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
         apply_lint_fix_warning("HOME/.cache", &env_warn),
         "HOME/.cache"
     );
+}
+
+/// Issue #784 (1c): `lint_exclude_rules` emits `IneffectiveNegation` with empty `suggested_fix`
+/// and `parent_line_number: None` for negations shadowed by `exclude_trash` (both
+/// `$HOME/.local/share/Trash`, `${HOME}/.local/share/Trash`, and per-volume `**/.Trash-*`),
+/// while un-excluding the Trash directory itself suppresses the warning.
+#[test]
+fn issue_784_lint_emits_ineffective_negation_for_trash_without_fix() {
+    for (neg_line, expected_parent) in [
+        (
+            "!$HOME/.local/share/Trash/files/keep.txt",
+            "$HOME/.local/share/Trash",
+        ),
+        (
+            "!${HOME}/.local/share/Trash/files/doc.txt",
+            "$HOME/.local/share/Trash",
+        ),
+        ("!/media/usb/.Trash-1000/files/photo.jpg", "**/.Trash-*"),
+        ("!vol/.Trash-1000/files/photo.jpg", "**/.Trash-*"),
+        ("!**/.Trash-1000/files/photo.jpg", "**/.Trash-*"),
+    ] {
+        let rules = ExcludeRules {
+            exclude_trash: true,
+            lines: vec![neg_line.to_string()],
+            ..ExcludeRules::default()
+        };
+        let warnings = lint_exclude_rules(&rules);
+        assert_eq!(
+            warnings,
+            vec![ExcludeLintWarning {
+                kind: ExcludeLintKind::IneffectiveNegation,
+                line_number: 1,
+                rule: neg_line.to_string(),
+                parent_rule: expected_parent.to_string(),
+                parent_line_number: None,
+                suggested_fix: String::new(),
+            }],
+            "expected Trash-shadowed IneffectiveNegation without fix for {neg_line:?}"
+        );
+        // Quick-fix must be a no-op when `suggested_fix` is empty / `parent_line_number` is None.
+        assert_eq!(apply_lint_fix_warning(neg_line, &warnings[0]), neg_line);
+    }
+
+    // Un-excluding the Trash directory itself allows child negations under `/*`.
+    let unexcluded = ExcludeRules {
+        exclude_trash: true,
+        lines: vec![
+            "!/media/usb/.Trash-1000".to_string(),
+            "/media/usb/.Trash-1000/*".to_string(),
+            "!/media/usb/.Trash-1000/keep.jpg".to_string(),
+        ],
+        ..ExcludeRules::default()
+    };
+    assert!(
+        lint_exclude_rules(&unexcluded).is_empty(),
+        "un-excluding specific Trash dir must suppress IneffectiveNegation: {:?}",
+        lint_exclude_rules(&unexcluded)
+    );
+}
+
+/// Issue #784 (2a): `ExcludeLintWarning` carries the active blocking `parent_line_number` so
+/// quick-fix rewrites the active blocking line (not line 1) for both literal and wildcard
+/// re-exclusions, and ignores stale or non-expert (`None`) parent lines.
+#[test]
+fn issue_784_apply_lint_fix_rewrites_active_blocking_parent_line() {
+    let text_literal = "dir\n!dir\ndir\n!dir/inner";
+    let warnings = lint_exclude_rules(&ExcludeRules::from_text(text_literal));
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(warnings[0].line_number, 4);
+    assert_eq!(warnings[0].parent_rule, "dir");
+    assert_eq!(warnings[0].parent_line_number, Some(3));
+    assert_eq!(warnings[0].suggested_fix, "dir/*");
+    assert_eq!(
+        apply_lint_fix_warning(text_literal, &warnings[0]),
+        "dir\n!dir\ndir/*\n!dir/inner",
+        "must rewrite line 3, not line 1"
+    );
+
+    // Wildcard re-exclusion (`d*` on line 3) via `active_parent_exclusion_for_negation`.
+    let text_wildcard = "dir\n!dir\nd*\n!dir/inner";
+    let w_wild = lint_exclude_rules(&ExcludeRules::from_text(text_wildcard));
+    assert_eq!(w_wild.len(), 1);
+    assert_eq!(w_wild[0].parent_rule, "d*");
+    assert_eq!(w_wild[0].parent_line_number, Some(3));
+    assert_eq!(w_wild[0].suggested_fix, "d*/*");
+    assert_eq!(
+        apply_lint_fix_warning(text_wildcard, &w_wild[0]),
+        "dir\n!dir\nd*/*\n!dir/inner",
+        "must rewrite wildcard re-exclusion on line 3"
+    );
+
+    // Folder rule negated on line 1, re-excluded by wildcard on line 2.
+    let folder_reex = ExcludeRules {
+        folders: vec!["$HOME/dir".to_string()],
+        lines: vec![
+            "!$HOME/dir".to_string(),
+            "$HOME/d*".to_string(),
+            "!$HOME/dir/inner".to_string(),
+        ],
+        ..ExcludeRules::default()
+    };
+    let w_folder_reex = lint_exclude_rules(&folder_reex);
+    assert_eq!(w_folder_reex.len(), 1);
+    assert_eq!(w_folder_reex[0].parent_rule, "$HOME/d*");
+    assert_eq!(w_folder_reex[0].parent_line_number, Some(2));
+    assert_eq!(
+        apply_lint_fix_warning(&folder_reex.lines.join("\n"), &w_folder_reex[0]),
+        "!$HOME/dir\n$HOME/d*/*\n!$HOME/dir/inner"
+    );
+
+    // Folder/Trash blocker (`parent_line_number: None`) must not touch a later line in `lines_text`.
+    let folder_blocker_text = "!$HOME/dir/keep\n!$HOME/dir\n$HOME/dir";
+    let folder_blocker = ExcludeRules {
+        folders: vec!["$HOME/dir".to_string()],
+        lines: folder_blocker_text.lines().map(str::to_string).collect(),
+        ..ExcludeRules::default()
+    };
+    let w_fb = lint_exclude_rules(&folder_blocker);
+    assert_eq!(w_fb.len(), 1);
+    assert_eq!(w_fb[0].parent_line_number, None);
+    assert_eq!(
+        apply_lint_fix_warning(folder_blocker_text, &w_fb[0]),
+        folder_blocker_text,
+        "parent_line_number: None must leave lines_text untouched"
+    );
+}
+
+/// Issue #784 (2b): `lint_exclude_rules` respects `ignore_case` for both `IneffectiveNegation`
+/// and `DuplicateRule` checks.
+#[test]
+fn issue_784_lint_respects_ignore_case_for_negation_and_duplicates() {
+    let mut neg_case = ExcludeRules::from_text("dir\n!DIR/inner");
+    assert!(
+        lint_exclude_rules(&neg_case).is_empty(),
+        "case-sensitive: dir does not block !DIR/inner"
+    );
+    neg_case.ignore_case = true;
+    let w_neg = lint_exclude_rules(&neg_case);
+    assert_eq!(w_neg.len(), 1);
+    assert_eq!(w_neg[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(w_neg[0].parent_line_number, Some(1));
+
+    let mut dup_case = ExcludeRules::from_text("*.tmp\n*.TMP");
+    assert!(
+        lint_exclude_rules(&dup_case).is_empty(),
+        "case-sensitive: *.tmp and *.TMP are distinct"
+    );
+    dup_case.ignore_case = true;
+    let w_dup = lint_exclude_rules(&dup_case);
+    assert_eq!(w_dup.len(), 1);
+    assert_eq!(w_dup[0].kind, ExcludeLintKind::DuplicateRule);
+
+    let mut trash_case = ExcludeRules {
+        exclude_trash: true,
+        lines: vec!["!$HOME/.local/share/trash/files/x".to_string()],
+        ignore_case: false,
+        ..ExcludeRules::default()
+    };
+    assert!(lint_exclude_rules(&trash_case).is_empty());
+    trash_case.ignore_case = true;
+    let w_trash = lint_exclude_rules(&trash_case);
+    assert_eq!(w_trash.len(), 1);
+    assert_eq!(w_trash[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert!(w_trash[0].suggested_fix.is_empty());
 }

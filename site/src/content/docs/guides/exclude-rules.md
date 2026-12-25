@@ -102,7 +102,7 @@ $HOME/Downloads/*
 !$HOME/Downloads/important.pdf
 ```
 
-If you write a `!` exception that is blocked by an earlier rule (either in **Expert Rules** or in **Exclude These Folders**), Kestic highlights the line right away with a warning. When the blocking rule is in **Expert Rules**, Kestic offers a one-click fix (for example **Use ‘`$HOME/Downloads/*`’**); when the folder is listed in **Exclude These Folders**, remove it there and add `folder/*` above your `!` rule in **Expert Rules**.
+If you write a `!` exception that is blocked by an earlier rule (in **Expert Rules**, in **Exclude These Folders**, or via **Exclude trash folders**), Kestic highlights the line right away with a warning. When the blocking rule is in **Expert Rules**, Kestic offers a one-click fix (for example **Use ‘`$HOME/Downloads/*`’**); when the folder is listed in **Exclude These Folders**, remove it there and add `folder/*` above your `!` rule in **Expert Rules**.
 
 ### Automatic rule checks and one-click fixes
 

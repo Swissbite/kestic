@@ -333,7 +333,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       "v0.10.0": {
         summary:
-          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and clean child lock release on unexpected exit.",
+          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and automatic child shutdown with lock-release attempt on unexpected exit.",
       },
     },
     milestones: [
@@ -341,7 +341,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.0",
         name: "USB automation, excludes & reliability",
         scope:
-          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and clean child lock release on unexpected daemon exit.",
+          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and automatic child shutdown with lock-release attempt on unexpected daemon exit.",
         state: "done",
       },
       {
