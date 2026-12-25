@@ -385,9 +385,17 @@ Kirigami.ScrollablePage {
             // the restore area have none. Searching runs restic over every snapshot, so it
             // starts on Return only.
             focusSequences: []
-            Controls.ToolTip.text: rootWindow.findShortcutText
-            Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
             autoAccept: false
+            WrappedToolTip {
+                focusRevision: searchField.text.length === 0 ? 1 : 0
+                text: rootWindow.findShortcutText
+                visible: {
+                    var hovered = searchField.hovered;
+                    var focused = searchField.activeFocus;
+                    return searchField.text.length === 0 && (hovered || focused)
+                        && rootWindow.findShortcutText !== "";
+                }
+            }
             onAccepted: {
                 if (appBackend.daemon_usable && text.trim() !== "") {
                     page.endCompare();
@@ -409,6 +417,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "compareChosenLabel"
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: i18n("%1 of 2 chosen", page.compareIds.length)
                     elide: Text.ElideRight
                 }
@@ -511,9 +520,19 @@ Kirigami.ScrollablePage {
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
                 : page.group === "orphaned" ? i18n("No orphaned backups")
                 : Texts.label("no_snapshots_yet")
-            explanation: page.group === "" ? page.backUpNowReason() : ""
             // Only a backup of this computer can be started; a further group cannot.
             helpfulAction: page.group === "" ? restoreBackUpNowAction : null
+
+            Controls.Label {
+                objectName: "restoreSnapshotsEmptyExplanation"
+                visible: page.group === "" && page.backUpNowReason() !== ""
+                text: page.backUpNowReason()
+                textFormat: Text.PlainText
+                opacity: 0.75
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
 
         Kirigami.Action {
@@ -574,6 +593,26 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     text: sectionItem.lineBreak < 0 ? sectionItem.section
                         : sectionItem.section.substring(0, sectionItem.lineBreak)
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        Kirigami.Heading {
+                            Layout.maximumWidth: parent.width
+                            Layout.alignment: Qt.AlignVCenter
+                            opacity: 0.75
+                            level: 5
+                            type: Kirigami.Heading.Primary
+                            text: sectionHeader.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.weight: Font.Bold
+                            Accessible.ignored: true
+                        }
+                        Kirigami.Separator {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            Accessible.ignored: true
+                        }
+                    }
                 }
                 Controls.Label {
                     objectName: "restoreSnapshotSectionDetail"

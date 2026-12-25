@@ -82,6 +82,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_transparent_command)]
         #[qproperty(QString, selected_run_log_path)]
         #[qproperty(QString, selected_run_backup_id)]
+        #[qproperty(QString, selected_run_destination_id)]
+        #[qproperty(QString, selected_run_destination_name)]
         #[qproperty(QString, last_action_error)]
         #[qproperty(i32, active_mount_count)]
         #[qproperty(QString, active_mounts_json)]
@@ -107,6 +109,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
         #[qproperty(i32, manual_only_hint_days)]
+        #[qproperty(i32, recovery_kit_reminder_months)]
         #[qproperty(bool, notif_on_error)]
         #[qproperty(bool, notif_on_warning)]
         #[qproperty(bool, notif_on_overdue)]
@@ -495,6 +498,30 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "putOffKitHint"]
         fn put_off_kit_hint(self: &KesticApp, dest_id: &QString);
+
+        /// Verifies an entered recovery kit passphrase without storing it.
+        #[qinvokable]
+        #[cxx_name = "testRecoveryKit"]
+        fn test_recovery_kit(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            passphrase: &QString,
+        ) -> i32;
+
+        /// Destinations whose recovery kit test reminder is due and not snoozed, as JSON.
+        #[qinvokable]
+        #[cxx_name = "kitTestReminders"]
+        fn kit_test_reminders(self: &KesticApp) -> QString;
+
+        /// Snoozes the recovery kit test reminder for `dest_id` (bound to its active key ID) for 30 days.
+        #[qinvokable]
+        #[cxx_name = "putOffKitTestReminder"]
+        fn put_off_kit_test_reminder(self: Pin<&mut Self>, dest_id: &QString);
+
+        /// Sets the global recovery kit test reminder interval (`0`, `6`, or `12` months).
+        #[qinvokable]
+        #[cxx_name = "setRecoveryKitReminder"]
+        fn set_recovery_kit_reminder(self: Pin<&mut KesticApp>, interval_months: i32) -> i32;
 
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
@@ -931,6 +958,10 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "cancelPendingResticSwitch"]
+        fn cancel_pending_restic_switch(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "switchResticToAutomatic"]
         fn switch_restic_to_automatic(self: Pin<&mut KesticApp>);
 
@@ -1055,6 +1086,10 @@ pub(crate) mod qobject {
         fn unlock_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "ejectDestination"]
+        fn eject_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "previewDestinationMaintenance"]
         fn preview_destination_maintenance(self: Pin<&mut KesticApp>, dest_id: &QString);
 
@@ -1081,6 +1116,17 @@ pub(crate) mod qobject {
             backup_id: &QString,
             schedule_json: &QString,
             overdue_threshold: i32,
+            revision: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "updateBackupScheduleWithReminder"]
+        fn update_backup_schedule_with_reminder(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            schedule_json: &QString,
+            overdue_threshold: i32,
+            unplugged_reminder_days: i32,
             revision: &QString,
         ) -> i32;
 
@@ -1215,8 +1261,7 @@ pub(crate) mod qobject {
         fn exclude_lint_fix(
             self: &KesticApp,
             lines_text: &QString,
-            parent_rule: &QString,
-            suggested_fix: &QString,
+            warning_json: &QString,
         ) -> QString;
 
         #[qinvokable]
@@ -1290,6 +1335,46 @@ pub(crate) mod qobject {
             folders_json: &QString,
             index: i32,
         ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "planExcludeFolderImport"]
+        fn plan_exclude_folder_import(
+            self: Pin<&mut KesticApp>,
+            folders_json: &QString,
+            lines_text: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "applyExcludeFolderImport"]
+        fn apply_exclude_folder_import(
+            self: Pin<&mut KesticApp>,
+            folders_json: &QString,
+            lines_text: &QString,
+            selected_lines_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "scanMissingExcludeFolders"]
+        fn scan_missing_exclude_folders(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            source_path: &QString,
+            folders_json: &QString,
+            lines_text: &QString,
+            ignore_case: bool,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "applyMissingExcludeCleanup"]
+        fn apply_missing_exclude_cleanup(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            source_path: &QString,
+            folders_json: &QString,
+            lines_text: &QString,
+            selected_json: &QString,
+            ignore_case: bool,
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "excludeUncheckedOptionsText"]

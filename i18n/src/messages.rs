@@ -99,9 +99,18 @@ impl Message {
     /// Message in the singular or plural form of `forms` (from [`i18np_noop`]) for `n`; `%1` is
     /// `n`.
     fn plural(forms: (&'static str, &'static str), n: u64) -> Self {
+        Self::plural_with_args(forms, n, &[])
+    }
+
+    /// Message in the singular or plural form of `forms` (from [`i18np_noop`]) for `n`; `%1` is
+    /// `n` and `args` fill `%2`….
+    fn plural_with_args(forms: (&'static str, &'static str), n: u64, args: &[&str]) -> Self {
         Self {
             msgid: forms.0,
-            args: Vec::new(),
+            args: args
+                .iter()
+                .map(|a| MessageArg::Text((*a).to_string()))
+                .collect(),
             plural: Some(PluralForm {
                 msgid_plural: forms.1,
                 n,
@@ -791,6 +800,7 @@ impl ServiceErrorCode {
                 "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
             Self::MountBusy => i18n_noop("The mounted folder is still in use."),
+            Self::DriveBusy => i18n_noop("The drive is still in use."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };
@@ -1023,6 +1033,8 @@ code_enum! {
         Retry => "retry",
         /// Label for a local folder (GUI forms, restore target and Plasma JobView).
         Folder => "folder",
+        /// Action on a removable-drive completion notification.
+        SafelyRemove => "safely_remove",
     }
 }
 
@@ -1043,6 +1055,7 @@ impl Label {
             Self::Details => Message::new(i18n_noop("Details")),
             Self::Retry => Message::new(i18n_noop("Retry")),
             Self::Folder => Message::new(i18n_noop("Folder")),
+            Self::SafelyRemove => Message::new(i18n_noop("Safely Remove")),
         }
     }
 }
@@ -1056,15 +1069,40 @@ pub struct ActiveRunInfo<'a> {
     /// While `Scanning` there is no percentage (restic is still finding files).
     pub phase: RunProgressPhase,
     pub percent_done: f64,
+    /// Per-file errors reported by restic on stderr so far during the run.
+    pub errors: u64,
+}
+
+/// «%1 error» / «%1 errors» for appending to a backup status line.
+pub fn error_count_message(errors: u64) -> Message {
+    Message::plural(i18np_noop("%1 error", "%1 errors"), errors)
 }
 
 /// «‹Backup›: backing up · n%», while restic still finds files «‹Backup›: backing up · looking
 /// through files», «Maintaining ‹Destination›» or «‹Backup›: restoring · n%» (glossary:
-/// Wartung, Dateien durchsehen, Wiederherstellen).
+/// Wartung, Dateien durchsehen, Wiederherstellen). Appends the live error count when `errors > 0`.
 pub fn active_run_message(run: &ActiveRunInfo<'_>) -> Message {
     match run.kind {
         RunKindCode::Maintenance => return maintaining_message(run.name),
         RunKindCode::Restore => {
+            if run.errors > 0 {
+                return match run.phase {
+                    RunProgressPhase::Scanning => Message::plural_with_args(
+                        i18np_noop("%2: restoring · %1 error", "%2: restoring · %1 errors"),
+                        run.errors,
+                        &[run.name],
+                    ),
+                    RunProgressPhase::ScanFinished => Message::plural_with_args(
+                        i18np_noop(
+                            "%2: restoring · %3 · %1 error",
+                            "%2: restoring · %3 · %1 errors",
+                        ),
+                        run.errors,
+                        &[run.name],
+                    )
+                    .with_percent(rounded_percent(run.percent_done)),
+                };
+            }
             return match run.phase {
                 RunProgressPhase::Scanning => {
                     Message::with_args(i18n_noop("%1: restoring"), &[run.name])
@@ -1076,6 +1114,27 @@ pub fn active_run_message(run: &ActiveRunInfo<'_>) -> Message {
             };
         }
         RunKindCode::Backup | RunKindCode::Meta => {}
+    }
+    if run.errors > 0 {
+        return match run.phase {
+            RunProgressPhase::Scanning => Message::plural_with_args(
+                i18np_noop(
+                    "%2: backing up · looking through files · %1 error",
+                    "%2: backing up · looking through files · %1 errors",
+                ),
+                run.errors,
+                &[run.name],
+            ),
+            RunProgressPhase::ScanFinished => Message::plural_with_args(
+                i18np_noop(
+                    "%2: backing up · %3 · %1 error",
+                    "%2: backing up · %3 · %1 errors",
+                ),
+                run.errors,
+                &[run.name],
+            )
+            .with_percent(rounded_percent(run.percent_done)),
+        };
     }
     match run.phase {
         RunProgressPhase::Scanning => Message::with_args(
@@ -1181,6 +1240,27 @@ pub fn overall_subtitle(
     }
     if active.kind != RunKindCode::Backup {
         return Some(active_run_message(active));
+    }
+    if active.errors > 0 {
+        return Some(match active.phase {
+            RunProgressPhase::Scanning => Message::plural_with_args(
+                i18np_noop(
+                    "Currently running: %2 · %1 error",
+                    "Currently running: %2 · %1 errors",
+                ),
+                active.errors,
+                &[active.name],
+            ),
+            RunProgressPhase::ScanFinished => Message::plural_with_args(
+                i18np_noop(
+                    "Currently running: %2 (%3) · %1 error",
+                    "Currently running: %2 (%3) · %1 errors",
+                ),
+                active.errors,
+                &[active.name],
+            )
+            .with_percent(rounded_percent(active.percent_done)),
+        });
     }
     Some(match active.phase {
         RunProgressPhase::Scanning => {

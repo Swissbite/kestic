@@ -15,6 +15,7 @@ import net.daester.kestic 1.0
 Kirigami.Dialog {
     id: dialog
     objectName: "restoreDialog"
+    // qml-token-allow: V-06 integer count title from RestorePreviewModel::title_text
     title: dialog.model ? dialog.model.title : ""
     // «Cancel» is a footer action like «Restore Now», before it, so both stand in the order they
     // show, also for Tab; the close button of the header follows «Restore Now» in the Tab cycle.
@@ -34,48 +35,14 @@ Kirigami.Dialog {
 
     // Full path shown on hover when an elided path label does not fit; plain text so markup or
     // ampersands in folder names are shown literally.
-    component PathToolTip: Controls.ToolTip {
-        id: pathTip
+    component PathToolTip: WrappedToolTip {
         property bool wantOpen: false
-        visible: false
-        Timer {
-            id: showTimer
-            interval: Kirigami.Units.toolTipDelay
-            onTriggered: if (pathTip.wantOpen) pathTip.open()
-        }
-        onWantOpenChanged: {
-            if (wantOpen) {
-                showTimer.restart();
-            } else {
-                showTimer.stop();
-                close();
-            }
-        }
-        contentItem: Item {
-            readonly property real maxTextWidth: Math.max(
-                Kirigami.Units.gridUnit * 10,
-                Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
-            )
-            implicitWidth: Math.min(maxTextWidth, Math.ceil(Math.max(tipMetrics.advanceWidth, tipMetrics.boundingRect.width)))
-            implicitHeight: tipLabel.implicitHeight
-
-            TextMetrics {
-                id: tipMetrics
-                font: pathTip.font
-                text: pathTip.text
-            }
-
-            Controls.Label {
-                id: tipLabel
-                width: parent.width
-                text: pathTip.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font: pathTip.font
-                color: Kirigami.Theme.textColor
-                Kirigami.Theme.colorSet: pathTip.Kirigami.Theme.colorSet
-            }
-        }
+        visible: wantOpen
+        delay: Kirigami.Units.toolTipDelay
+        maxTipWidth: Math.max(
+            Kirigami.Units.gridUnit * 10,
+            Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
+        )
     }
 
     TextMetrics {
@@ -286,12 +253,12 @@ Kirigami.Dialog {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreConsequenceMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
-            text: dialog.model ? dialog.model.consequence_text : ""
+            plainText: dialog.model ? dialog.model.consequence_text : ""
         }
 
         LiteralMessage {
@@ -303,12 +270,12 @@ Kirigami.Dialog {
             plainText: dialog.model ? dialog.model.mount_warning_text : ""
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreNotesMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
-            text: dialog.model ? dialog.model.notes_text : ""
+            plainText: dialog.model ? dialog.model.notes_text : ""
         }
 
         Kirigami.FormLayout {
@@ -566,6 +533,7 @@ Kirigami.Dialog {
             Controls.Label {
                 objectName: "restorePreviewCountLabel"
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: dialog.model ? dialog.model.count_text : ""
                 elide: Text.ElideRight
                 opacity: 0.8
@@ -585,6 +553,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: dialog.listShown && dialog.model !== null && dialog.model.state === "done"
                 && dialog.model.too_large
+            textFormat: Text.PlainText
             text: dialog.model ? dialog.model.too_large_text : ""
             wrapMode: Text.WordWrap
         }
@@ -638,12 +607,14 @@ Kirigami.Dialog {
                     // A column of its own as wide as the longest outcome, so the outcomes line
                     // up; the path gives up the space.
                     Controls.Label {
+                        textFormat: Text.PlainText
                         text: row.outcomeText
                         opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         Layout.preferredWidth: dialog.outcomeColumnWidth
                     }
                     Controls.Label {
+                        textFormat: Text.PlainText
                         text: row.sizeText
                         opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

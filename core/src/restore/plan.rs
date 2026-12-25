@@ -6,10 +6,12 @@
 use super::preview;
 use crate::backup::{
     BackupRunError, Priority, SnapshotListAccess, check_command_succeeded, run_streaming,
-    run_streaming_to_end,
+    run_streaming_to_end_with_events,
 };
 use crate::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use crate::restic::{CancelHandle, ResticExecutionResult, ResticStatusMessage};
+use crate::restic::{
+    CancelHandle, ResticErrorMessage, ResticExecutionResult, ResticStatusMessage, ResticStreamEvent,
+};
 use crate::snapshot::ls::{
     RawLsNode, SnapshotPathError, common_dir, ls_args, normalize_snapshot_path, parent_dir,
     start_dir,
@@ -594,16 +596,23 @@ pub struct RestoreRun {
     pub failure: Option<BackupRunError>,
 }
 
-/// Runs the restore of `plan` into `target` and reports progress lines to `on_status`. Folders
-/// are told apart from files on disk as restic reports them. `Err` only when restic did not
-/// start; a cancelled run is a `failure` with what it wrote until then.
+/// Live event emitted by [`execute_restore`] while `restic restore` is running.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RestoreStreamEvent<'a> {
+    Status(&'a ResticStatusMessage),
+    Error(&'a ResticErrorMessage),
+}
+
+/// Runs the restore of `plan` into `target` and reports live progress and error events to
+/// `on_event`. Folders are told apart from files on disk as restic reports them. `Err` only when
+/// restic did not start; a cancelled run is a `failure` with what it wrote until then.
 pub fn execute_restore(
     access: &SnapshotListAccess<'_>,
     plan: &RestorePlan,
     target: &Path,
     overwrite: RestoreOverwrite,
     cancel: Option<&CancelHandle>,
-    on_status: &mut dyn FnMut(&ResticStatusMessage),
+    on_event: &mut dyn FnMut(RestoreStreamEvent<'_>),
 ) -> Result<RestoreRun, BackupRunError> {
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
     let call = if access.destination.read_only {
@@ -630,14 +639,27 @@ pub fn execute_restore(
             _ => {}
         }
     };
-    let res = run_streaming_to_end(access, args, Priority::Low, cancel, &mut |line| {
-        match parse_restore_line(line) {
-            RestoreLine::Item(item) => count(&item),
-            RestoreLine::Status(status) => on_status(&status),
-            RestoreLine::Summary(s) => summary = Some(s),
-            RestoreLine::Other => {}
+    // Both callbacks run sequentially on the stream-draining thread.
+    let on_event = std::cell::RefCell::new(on_event);
+    let mut on_line = |line: &str| match parse_restore_line(line) {
+        RestoreLine::Item(item) => count(&item),
+        RestoreLine::Status(status) => on_event.borrow_mut()(RestoreStreamEvent::Status(&status)),
+        RestoreLine::Summary(s) => summary = Some(s),
+        RestoreLine::Other => {}
+    };
+    let mut on_stderr_event = |ev: &ResticStreamEvent| {
+        if let ResticStreamEvent::Error(err) = ev {
+            on_event.borrow_mut()(RestoreStreamEvent::Error(err));
         }
-    })?;
+    };
+    let res = run_streaming_to_end_with_events(
+        access,
+        args,
+        Priority::Low,
+        cancel,
+        &mut on_line,
+        &mut on_stderr_event,
+    )?;
     // A cancelled restore keeps the counts of what it wrote until then.
     let failure = if res.cancelled {
         Some(BackupRunError::Cancelled)

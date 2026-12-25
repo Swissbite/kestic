@@ -29,12 +29,14 @@ Sie können jede der benutzerkonfigurierbaren Voreinstellungen jederzeit unter *
 Ohne aktivierten Expertenmodus bietet Ihnen **Backup → Ausschluss-Regeln** übersichtliche Bedienelemente in **Diese Ordner ausschließen** und **Vorlagen**:
 
 - **Diese Ordner ausschließen (`Ordner hinzufügen…`):** Wählen Sie direkt aus den Ordnern Ihrer Backup-Quelle aus, um einen oder mehrere Ordner auszuschließen, nach Namen zu filtern oder versteckte Ordner anzuzeigen; bereits ausgeschlossene Ordner (und übergeordnete Ordner mit ausgeschlossenen Unterordnern als teilweise markiert) werden in der Liste gekennzeichnet (Pfade innerhalb Ihres persönlichen Ordners werden als `$HOME/...` gespeichert).
+  - **Ordner aus Expertenregeln übernehmen…** *(erscheint, sobald Ihre Expertenregeln verankerte einfache Ordnerpfade enthalten)*: Öffnet eine Vorschau aller übernehmbaren Pfade (`/` oder `$HOME/…` vor einer `!`-Ausnahme), die sich ohne Änderung des Sicherungsverhaltens in **Diese Ordner ausschließen** verschieben lassen, und listet daneben Regeln auf, die in den **Expertenregeln** bleiben (mit Begründung wie Glob-Muster oder `!`-Ausnahme). Funktioniert sowohl im normalen Modus als auch im **Expertenmodus**; Änderungen werden mit **Speichern** übernommen.
+  - **Erkennung fehlender Ordner & Nicht mehr vorhandene bereinigen…:** Ist Ihre Backup-Quelle erreichbar, prüft Kestic automatisch die ausgeschlossenen Ordner (sowie verankerte einfache Pfade in den **Expertenregeln**) und markiert Einträge auf der Platte, die es nicht mehr gibt, mit **Ordner existiert nicht mehr** (und zählt fehlende Pfade in den **Expertenregeln**). Ist ein Laufwerk oder Quellordner gerade getrennt, bleibt Kestic ruhig und meldet keine Ordner als fehlend. Über **Nicht mehr vorhandene bereinigen…** wählen Sie betroffene Einträge im Dialog **Nicht mehr vorhandene Ordner bereinigen** zum Entfernen aus und übernehmen die Änderung mit **Speichern**.
 - **Vorlagen:**
   - **Cache-Ordner ausschließen (mit `CACHEDIR.TAG`)** (`--exclude-caches`): überspringt mit `CACHEDIR.TAG` markierte Cache-Ordner.
   - **Nur dieses Dateisystem** (`--one-file-system`): überspringt andere Laufwerke und Einhängepunkte unterhalb eines Quellordners.
   - **Papierkorb-Ordner ausschließen:** überspringt Desktop-Papierkorbverzeichnisse.
   - **Dateien ausschließen, die größer sind als** (`--exclude-larger-than`): überspringt einzelne Dateien oberhalb einer gewählten Grenze (in `KB`, `MB`, `GB` oder `TB`).
-- **Vorschau…:** ermittelt schon vor einem Backup, wie viele Dateien und wie viel Speicherplatz Ihre aktuellen (auch noch ungespeicherten) Regeln abdecken – und listet eingehängte Dateisysteme unter Ihrer Quelle auf, die übersprungen werden.
+- **Vorschau:** ermittelt schon vor einem Backup, wie viele Dateien und wie viel Speicherplatz Ihre aktuellen (auch noch ungespeicherten) Regeln abdecken – und listet eingehängte Dateisysteme unter Ihrer Quelle auf, die übersprungen werden.
 
 **Diese Ordner ausschließen**, **Vorlagen** und **Expertenregeln** werden **kombiniert** (sie wirken gemeinsam, nicht entweder-oder) – das Einschalten des **Expertenmodus** fügt eigene Musterregeln hinzu, ohne bereits aktivierte Ordner oder Vorlagen zu ersetzen.
 
@@ -60,7 +62,7 @@ Das Aktivieren des **Expertenmodus** (**Kestic einrichten…** oder **Expertenmo
 - **Expertenregeln (ein Muster pro Zeile):** unterstützt Dateinamen-Platzhalter (`*` für beliebigen Text, `?` für ein Zeichen, `**` für beliebige Unterordner-Tiefe), Umgebungsvariablen wie `$HOME` und `!`-Ausnahmen (einfache Dateinamen-Platzhalter wie im Dateimanager, sogenannte Glob-Muster – keine regulären Ausdrücke).
 - **Groß-/Kleinschreibung ignorieren (`--iexclude`)** *(an restic über `--iexclude-file` übergeben)*: macht alle Ordner- und Musterausschlüsse unabhängig von Groß- und Kleinschreibung.
 - **Ordner mit Markierungsdatei ausschließen (`--exclude-if-present`):** kommagetrennte Dateinamen (zum Beispiel `.nobackup, .restic-exclude`), die dazu führen, dass jeder Ordner mit einer solchen Datei übersprungen wird.
-- **Pfad testen…:** prüft einen Beispielpfad sofort gegen Ihre Ordner- und Musterregeln *(Hinweis: **Pfad testen…** prüft nur Pfadmuster – es schaut nicht auf der Platte nach Markierungsdateien, `CACHEDIR.TAG`, Dateigrößen oder anderen Laufwerken)*.
+- **Pfad testen:** prüft einen Beispielpfad sofort gegen Ihre Ordner- und Musterregeln *(Hinweis: **Pfad testen** prüft nur Pfadmuster – es schaut nicht auf der Platte nach Markierungsdateien, `CACHEDIR.TAG`, Dateigrößen oder anderen Laufwerken)*.
 
 **Typische Musterbeispiele:**
 
@@ -100,6 +102,13 @@ $HOME/Downloads/*
 !$HOME/Downloads/wichtig.pdf
 ```
 
-Schreiben Sie eine `!`-Ausnahme, die durch eine frühere Regel blockiert wird (in den **Expertenregeln** oder in **Diese Ordner ausschließen**), hebt Kestic die Zeile sofort mit einer Warnung hervor. Liegt die blockierende Regel in den **Expertenregeln**, bietet Kestic eine Ein-Klick-Korrektur (zum Beispiel „`$HOME/Downloads/*`“ verwenden); steht der Ordner in **Diese Ordner ausschließen**, entfernen Sie ihn dort und fügen Sie `ordner/*` oberhalb Ihrer `!`-Regel in die **Expertenregeln** ein.
+Schreiben Sie eine `!`-Ausnahme, die durch eine frühere Regel blockiert wird (in den **Expertenregeln**, in **Diese Ordner ausschließen** oder durch **Papierkorb-Ordner ausschließen**), hebt Kestic die Zeile sofort mit einer Warnung hervor. Liegt die blockierende Regel in den **Expertenregeln**, bietet Kestic eine Ein-Klick-Korrektur (zum Beispiel **„`$HOME/Downloads/*`“ verwenden**); steht der Ordner in **Diese Ordner ausschließen**, entfernen Sie ihn dort und fügen Sie `ordner/*` oberhalb Ihrer `!`-Regel in die **Expertenregeln** ein.
+
+### Automatische Regelprüfung und Ein-Klick-Korrekturen
+
+Zusätzlich zu blockierten `!`-Ausnahmen erkennt die Regelprüfung von Kestic zwei weitere häufige Fehler (als Hinweis, ohne das Speichern zu blockieren) und zeigt sie sowohl in **Ausschluss-Regeln** als auch auf der Backup-Detailseite (mit **Ausschluss-Regeln überprüfen…**) an:
+
+- **Fehlendes `$` vor `HOME/…`:** Einträge wie `HOME/Downloads` oder `!HOME/Downloads/datei` statt `$HOME/…` suchen nach einem wörtlichen Ordner namens `HOME`, nicht nach Ihrem persönlichen Ordner. Kestic markiert die Zeile und bietet per Klick **„`$HOME/…`“ verwenden** an.
+- **Doppelte oder überflüssige Regeln:** Eine wiederholte Regel oder ein Unterordner, der bereits durch einen früheren Ordner, die Papierkorb-Vorlage oder eine vorherige Regel abgedeckt ist, wird hervorgehoben und lässt sich mit einem Klick über **Zeile entfernen** bereinigen.
 
 Alle Einzelheiten zur Mustersyntax und zu Sonderfällen finden Sie in der [offiziellen restic-Dokumentation zum Ausschließen von Dateien](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files).

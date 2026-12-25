@@ -156,3 +156,34 @@ fn ac_m6_47b_1_new_backup_defaults_to_one_file_system() {
         spec.subcommand_args
     );
 }
+
+#[test]
+fn issue_708_clone_updated_backup_schedule_with_reminder_updates_both() {
+    let backup = sample_backup();
+    let updated = clone_updated_backup_schedule_with_reminder(
+        &backup,
+        Schedule::OnConnect {
+            min_interval_hours: 12,
+        },
+        None,
+        Some(21),
+    )
+    .expect("updated");
+    assert_eq!(
+        updated.schedule,
+        Schedule::OnConnect {
+            min_interval_hours: 12
+        }
+    );
+    assert_eq!(updated.unplugged_reminder_days, Some(21));
+
+    let bad = clone_updated_backup_schedule_with_reminder(
+        &backup,
+        Schedule::OnConnect {
+            min_interval_hours: 12,
+        },
+        None,
+        Some(0),
+    );
+    assert!(bad.is_err(), "0 reminder days must be rejected");
+}

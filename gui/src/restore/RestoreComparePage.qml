@@ -72,6 +72,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "compareSnapshotsLabel"
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: i18n("From %1 to %2", page.fromSnapshotText, page.toSnapshotText)
                     elide: Text.ElideRight
                 }
@@ -81,7 +82,7 @@ Kirigami.ScrollablePage {
                     text: Texts.label("show_command")
                     display: Controls.AbstractButton.IconOnly
                     Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: text
+                    Controls.ToolTip.text: Texts.label("show_command")
                     Accessible.name: text
                     enabled: page.destinationId !== ""
                     onClicked: rootWindow.openShowCommandDialog(
@@ -238,6 +239,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         objectName: "diffChangeText"
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: changeRow.changeText
                         elide: Text.ElideRight
                         color: changeRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

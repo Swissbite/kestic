@@ -11,13 +11,16 @@
 use crate::common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for, settle,
-    wait_for_notifications, wait_for_state,
+    LocalBackupFixture, M3Rig, StdFakes, backup_summary, dest_summary, hold_repo_lock,
+    latest_variant, notifications_for, restic_repo_cmd, settle, wait_for_notifications,
+    wait_for_state,
 };
 use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
 use kestic_core::model::{RunStatus, Schedule};
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
-use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_daemon::dbus_api::{
+    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, RestoreRequest, RestoreTarget,
+};
 use kestic_daemon::service::DaemonOutcome;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::password::strong_password;
@@ -461,6 +464,242 @@ fn ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action() {
             ];
             notify_details(root, "fix-start", &["--show-run", &run_id, "--fix"], &env);
             click_when_ready(root, &fakes, (failed, "fix"), "fix-click", &env);
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #735: failed Maintenance runs expose `selected_run_destination_id` and
+/// `selected_run_destination_name` so `RunDetailPage` recovery actions (`unlock_repository` and
+/// `update_stored_password`) and `--show-run <id> --fix` route to the run's destination instead of
+/// falling through to the Log tab.
+#[test]
+fn issue_735_maintenance_fix_opens_recovery_target() {
+    run_isolated_test(
+        "issue_735_maintenance_fix_opens_recovery_target",
+        "KESTIC_ISSUE_735_MAINT_FIX_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            // Sunday 2026-12-06 11:59:55 Europe/Zurich, just before the maintenance slot.
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-06 10:59:55 UTC),
+                |o| o.enable_scheduler = true,
+            );
+            let fx = add_manual(&rig, "MaintBk");
+            rig.daemon
+                .client
+                .start_backup(fx.backup.id.as_str())
+                .expect("start backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "backup ok",
+                |s| {
+                    backup_summary(s, &fx.backup.id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+
+            // 1. Locked repository during maintenance (`unlock_repository`) -> DestinationDetailPage.
+            let mut lock_cmd = restic_repo_cmd(
+                &rig.variant.bin,
+                &fx.repo_dir,
+                &fx.password,
+                &root.join("restic-cache"),
+            );
+            lock_cmd.args(["check", "--read-data"]);
+            let mut killed = hold_repo_lock(lock_cmd, &fx.repo_dir);
+            killed.kill().expect("kill restic check");
+            let _ = killed.wait();
+            rig.clock.set(datetime!(2026-12-06 11:00:05 UTC));
+            let state_lock = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "maintenance lock error",
+                |s| {
+                    dest_summary(s, &fx.dest.id)
+                        .last_maintenance_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Error)
+                        && dest_summary(s, &fx.dest.id).stale_lock_count >= 1
+                },
+            );
+            let maint_lock_run = dest_summary(&state_lock, &fx.dest.id)
+                .last_maintenance_run
+                .as_ref()
+                .expect("maintenance lock run")
+                .id()
+                .as_str()
+                .to_string();
+            let dest_id = fx.dest.id.as_str().to_string();
+            let dest_name = fx.dest.name.clone();
+            notify_details(
+                root,
+                "maint-unlock-fix",
+                &["--show-run", &maint_lock_run, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
+                    ("KESTIC_SMOKE_RUN_ID", &maint_lock_run),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_EXPECT_STALE_LOCK", "1"),
+                ],
+            );
+
+            // 2. Wrong stored password during maintenance (`update_stored_password`) -> UpdatePasswordDialog.
+            common::isolated_secret_store()
+                .set_secret(
+                    &fx.dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(strong_password()),
+                )
+                .expect("wrong password");
+            rig.clock.set(datetime!(2026-12-13 11:00:05 UTC));
+            let state_pw = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "maintenance wrong password error",
+                |s| {
+                    dest_summary(s, &fx.dest.id)
+                        .last_maintenance_run
+                        .as_ref()
+                        .is_some_and(|r| {
+                            r.status() == RunStatus::Error && r.id().as_str() != maint_lock_run
+                        })
+                },
+            );
+            let maint_pw_run = dest_summary(&state_pw, &fx.dest.id)
+                .last_maintenance_run
+                .as_ref()
+                .expect("maintenance pw run")
+                .id()
+                .as_str()
+                .to_string();
+            notify_details(
+                root,
+                "maint-pw-fix",
+                &["--show-run", &maint_pw_run, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "dialog"),
+                    ("KESTIC_SMOKE_RUN_ID", &maint_pw_run),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_DEST_NAME", &dest_name),
+                ],
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #735: failed unassigned Restore runs (`RunKind::Restore { backup_id: None }`) expose
+/// `error_action` and `selected_run_destination_id` so `--show-run <id> --fix` routes to
+/// `DestinationDetailPage` instead of falling through to the Log tab.
+#[test]
+fn issue_735_unassigned_restore_fix_opens_recovery_target() {
+    run_isolated_test(
+        "issue_735_unassigned_restore_fix_opens_recovery_target",
+        "KESTIC_ISSUE_735_RESTORE_FIX_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-06 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let fx = add_manual(&rig, "RestoreBk");
+            rig.daemon
+                .client
+                .start_backup(fx.backup.id.as_str())
+                .expect("start backup");
+            let state = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "backup ok",
+                |s| {
+                    backup_summary(s, &fx.backup.id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+            let snapshot_id = backup_summary(&state, &fx.backup.id)
+                .last_run
+                .as_ref()
+                .and_then(|r| r.stats())
+                .and_then(|s| s.snapshot_id.as_ref())
+                .expect("snapshot id")
+                .as_str()
+                .to_string();
+
+            // Remove the backup so the subsequent restore has `backup_id: None`, then leave a real
+            // stale lock in the repository so the restore hits exit 11 and populates
+            // `stale_lock_count`.
+            rig.daemon
+                .client
+                .remove_backup(fx.backup.id.as_str())
+                .expect("remove backup");
+            let mut lock_cmd = restic_repo_cmd(
+                &rig.variant.bin,
+                &fx.repo_dir,
+                &fx.password,
+                &root.join("restic-cache"),
+            );
+            lock_cmd.args(["check", "--read-data"]);
+            let mut killed = hold_repo_lock(lock_cmd, &fx.repo_dir);
+            killed.kill().expect("kill restic check");
+            let _ = killed.wait();
+
+            let dest_id = fx.dest.id.as_str().to_string();
+            let restore_run_id = rig
+                .daemon
+                .client
+                .start_restore(&RestoreRequest {
+                    destination_id: dest_id.clone(),
+                    snapshot_id,
+                    selection: Vec::new(),
+                    target: RestoreTarget::NewFolder {
+                        dir: root.join("restore-target").to_string_lossy().into_owned(),
+                    },
+                    overwrite: Default::default(),
+                    preview_id: None,
+                })
+                .expect("start restore");
+            let failed_state = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "unassigned restore lock error",
+                |s| {
+                    s.recent_runs.iter().any(|r| {
+                        r.id().as_str() == restore_run_id && r.status() == RunStatus::Error
+                    }) && dest_summary(s, &fx.dest.id).stale_lock_count >= 1
+                },
+            );
+            assert!(
+                dest_summary(&failed_state, &fx.dest.id).stale_lock_count >= 1,
+                "failed restore must record stale lock count"
+            );
+
+            notify_details(
+                root,
+                "restore-unlock-fix",
+                &["--show-run", &restore_run_id, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
+                    ("KESTIC_SMOKE_RUN_ID", &restore_run_id),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_EXPECT_STALE_LOCK", "1"),
+                ],
+            );
+
             rig.daemon.stop();
         },
     );

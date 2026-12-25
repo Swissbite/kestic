@@ -43,6 +43,7 @@ static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 pub struct KesticAppRust {
     /// Runs of each backup in the last state, to announce what changed.
     pub(super) run_announcer: RunAnnouncer,
+    pub(super) in_flight_ejects: std::collections::HashSet<String>,
     pub(super) has_config_file: bool,
     pub(super) expert_mode: bool,
     pub(super) daemon_version: QString,
@@ -126,6 +127,8 @@ pub struct KesticAppRust {
     pub(super) selected_run_transparent_command: QString,
     pub(super) selected_run_log_path: QString,
     pub(super) selected_run_backup_id: QString,
+    pub(super) selected_run_destination_id: QString,
+    pub(super) selected_run_destination_name: QString,
     pub(super) last_action_error: QString,
     pub(super) active_mount_count: i32,
     pub(super) active_mounts_json: QString,
@@ -151,6 +154,7 @@ pub struct KesticAppRust {
     pub(super) global_paused_line: QString,
     pub(super) default_overdue_threshold: i32,
     pub(super) manual_only_hint_days: i32,
+    pub(super) recovery_kit_reminder_months: i32,
     pub(super) notif_on_error: bool,
     pub(super) notif_on_warning: bool,
     pub(super) notif_on_overdue: bool,
@@ -232,7 +236,10 @@ impl qobject::KesticApp {
             let sa = std::mem::take(&mut guard.pending_show_about);
             let show_restore = std::mem::take(&mut guard.pending_show_restore);
             let qr = guard.pending_quit.take();
-            let mp = guard.maintenance_preview.take();
+            let mp = guard
+                .maintenance_preview
+                .take()
+                .filter(|(seq, _, _)| *seq == guard.maintenance_preview_seq);
             (pd, blocked, win_reqs, sa, qr, mp, show_restore)
         };
 
@@ -286,7 +293,7 @@ impl qobject::KesticApp {
 
         self.as_mut().poll_restore();
 
-        if let Some((dest_id, outcome)) = maint_preview {
+        if let Some((_, dest_id, outcome)) = maint_preview {
             self.as_mut().set_maintenance_preview_loading(false);
             match outcome {
                 Ok(json) => self.as_mut().maintenance_preview_ready(
@@ -420,6 +427,7 @@ impl qobject::KesticApp {
         self.as_mut().set_default_overdue_threshold(2);
         self.as_mut()
             .set_manual_only_hint_days(hint_days_for_qml(DEFAULT_MANUAL_ONLY_HINT_DAYS));
+        self.as_mut().set_recovery_kit_reminder_months(0);
         self.as_mut().set_notif_on_error(true);
         self.as_mut().set_notif_on_warning(true);
         self.as_mut().set_notif_on_overdue(true);
@@ -614,6 +622,9 @@ impl qobject::KesticApp {
         );
         self.as_mut()
             .set_manual_only_hint_days(hint_days_for_qml(state.config.manual_only_hint_days));
+        self.as_mut().set_recovery_kit_reminder_months(
+            i32::try_from(state.config.recovery_kit_reminder_months).unwrap_or(0),
+        );
         self.as_mut()
             .set_notif_on_error(state.config.notifications.on_error);
         self.as_mut()

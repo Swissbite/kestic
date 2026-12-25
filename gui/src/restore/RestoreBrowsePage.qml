@@ -390,8 +390,14 @@ Kirigami.ScrollablePage {
                                     font.bold: crumb.isCurrent
                                     activeFocusOnTab: true
                                     Accessible.name: label
-                                    Controls.ToolTip.visible: crumb.index === 0 && (hovered || visualFocus)
-                                    Controls.ToolTip.text: label
+                                    WrappedToolTip {
+                                        visible: {
+                                            var hovered = crumbButton.hovered;
+                                            var focused = crumbButton.visualFocus;
+                                            return crumb.index === 0 && (hovered || focused);
+                                        }
+                                        text: crumbButton.label
+                                    }
                                     // Folder names from the snapshot are shown literally, never as rich text.
                                     // qml-token-allow: V-04 Own text/icon left empty so Breeze does not double-draw; Label uses Text.PlainText
                                     contentItem: RowLayout {
@@ -446,6 +452,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         objectName: "browseCountLabel"
                         visible: snapshotBrowseModel.state === "done" && snapshotBrowseModel.dir_exists
+                        textFormat: Text.PlainText
                         text: snapshotBrowseModel.count_text
                         opacity: 0.8
                     }
@@ -663,12 +670,14 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     Layout.preferredWidth: page.sizeColumnWidth
                     horizontalAlignment: Text.AlignRight
+                    textFormat: Text.PlainText
                     text: entryRow.sizeText
                     color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
                 Controls.Label {
                     Layout.preferredWidth: page.modifiedColumnWidth
                     Layout.leftMargin: page.columnGap
+                    textFormat: Text.PlainText
                     text: entryRow.modifiedText
                     color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }

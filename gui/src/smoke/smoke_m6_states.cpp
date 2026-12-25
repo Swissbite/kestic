@@ -32,6 +32,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <memory>
+#include <qtestmouse.h>
 
 namespace kestic::smoke {
 
@@ -149,8 +150,12 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
           "(c) «Back Up Now» started no run, or stays enabled while the run is active");
     settle(w);
     CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
-    CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
-          "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
+    QQuickItem* explanation = lookup(w, "restoreSnapshotsEmptyExplanation");
+    CHECK(15170,
+          explanation != nullptr && explanation->isVisible()
+              && !explanation->property("text").toString().isEmpty()
+              && explanation->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+          "(c) the snapshot list does not show a plain-text explanation why «Back Up Now» is missing during the run");
     CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
     return 0;
 }
@@ -445,18 +450,20 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
     QQuickItem* lbl = lookup(w, "destUnlockingLabel");
     QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
     QObject* maint_act = lookup<QObject>(w, "runDestinationMaintenanceAction");
+    QQuickItem* maint_btn = lookup(w, "runDestinationMaintenanceButton");
     QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
     QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(17540, row && ind && lbl && unlock_act && maint_act && edit_act && pw_act && remove_act
+    CHECK(17540, row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_act && remove_act
         && adopt_row && kit_row && wait_until([&] {
             return detail_page->property("unlocking").toBool()
                 && row->isVisible() && ind->isVisible() && ind->property("running").toBool()
                 && ind->width() > 0.0 && ind->height() > 0.0
                 && !unlock_act->property("enabled").toBool()
                 && !maint_act->property("enabled").toBool()
+                && !maint_btn->isEnabled()
                 && !edit_act->property("enabled").toBool()
                 && !pw_act->property("enabled").toBool()
                 && !remove_act->property("enabled").toBool()
@@ -1084,6 +1091,31 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
         smoke_fail("M6", 12888, "(510-1c) expert-mode tooltip must use PlainText and preserve rawLine verbatim");
         return 12888;
     }
+
+    // Issue #787 (2b): hovering another tooltip closes raw_tip, and re-hovering the focused row reopens it.
+    QQuickItem* menu_btn = lookup(w, "mainMenuButton");
+    if (!menu_btn) {
+        smoke_fail("M6", 27553, "Issue #787 (2b): mainMenuButton missing");
+        return 27553;
+    }
+    menu_btn->setProperty("hoverEnabled", true);
+    snap_row->setProperty("hoverEnabled", true);
+    const QPointF menu_center = menu_btn->mapToScene(QPointF(menu_btn->width() / 2.0, menu_btn->height() / 2.0));
+    QTest::mouseMove(w, menu_center.toPoint(), 20);
+    if (!wait_until([&] { return !raw_tip->property("visible").toBool(); }, 5000)) {
+        smoke_fail("M6", 27554, "Issue #787 (2b): hovering mainMenuButton did not close focused row's runLogRawToolTip");
+        return 27554;
+    }
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    wait_until([&] { return !menu_btn->property("hovered").toBool(); }, 2000);
+    const QPointF row_center = snap_row->mapToScene(QPointF(snap_row->width() / 2.0, snap_row->height() / 2.0));
+    QTest::mouseMove(w, row_center.toPoint(), 20);
+    if (!wait_until([&] { return raw_tip->property("visible").toBool(); }, 5000)) {
+        smoke_fail("M6", 27555, "Issue #787 (2b): re-hovering focused log row did not reopen runLogRawToolTip");
+        return 27555;
+    }
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+
     backend->setProperty("expert_mode", prev_expert);
     list->setProperty("currentIndex", -1);
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 1);

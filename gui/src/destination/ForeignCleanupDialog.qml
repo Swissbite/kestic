@@ -241,7 +241,7 @@ Kirigami.Dialog {
             id: primaryAction
             objectName: "foreignCleanupConfirmAction"
             icon.name: dialog.inPreviewStep ? "edit-delete-symbolic" : "view-preview-symbolic"
-            text: dialog.inPreviewStep ? i18n("Delete Foreign Snapshots") : i18n("Preview")
+            text: dialog.inPreviewStep ? i18n("Delete Foreign Snapshots") : Texts.label("preview")
             buttonRole: dialog.inPreviewStep
                 ? Controls.DialogButtonBox.DestructiveRole
                 : Controls.DialogButtonBox.AcceptRole
@@ -379,7 +379,11 @@ Kirigami.Dialog {
                         Controls.ToolTip.visible: false
                         WrappedToolTip {
                             id: cleanupTip
-                            visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
+                            visible: {
+                                var hovered = cleanupDelegate.hovered;
+                                var focused = cleanupDelegate.visualFocus;
+                                return (hovered || focused) && cleanupLabel.truncated;
+                            }
                             text: modelData.label
                         }
                         contentItem: Controls.Label {
@@ -409,10 +413,10 @@ Kirigami.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Layout.fillWidth: true
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 visible: true
                 type: Kirigami.MessageType.Warning
-                text: i18np(
+                plainText: i18np(
                     "%1 snapshot will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
                     "%1 snapshots will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
                     dialog.previewResult ? dialog.previewResult.total_snapshot_count : 0

@@ -23,8 +23,12 @@ use crate::destination::destination_input::{
     revision_of_fields,
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
-use crate::state_cache::{BlockedAction, save_kit_hint_snoozes_now, shared_state};
+use crate::state_cache::{
+    BlockedAction, is_summary_kit_test_reminder_due, save_kit_hint_snoozes_now,
+    save_kit_test_reminder_snoozes_now, shared_state,
+};
 use crate::time_texts::{GuiTimeFormat, cached_daemon_now, daemon_now};
+use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::destination::generic;
 use kestic_core::destination::local::{
@@ -32,8 +36,9 @@ use kestic_core::destination::local::{
 };
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
-    KitFileWrite, KitHint, KitHintSnoozes, kit_created_date, kit_file_sources, kit_hint_snoozed,
-    kit_lines, new_kit_passphrase, short_key_id, write_kit_file, write_kit_to_removable_drive,
+    KitFileWrite, KitHint, KitHintSnoozes, KitTestReminderSnooze, KitTestReminderSnoozes,
+    kit_created_date, kit_file_sources, kit_hint_snoozed, kit_lines, kit_test_reminder_snoozed,
+    new_kit_passphrase, short_key_id, write_kit_file, write_kit_to_removable_drive,
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
@@ -45,8 +50,8 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, ConnectionTestResultDto, KesticClient, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
-    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,
-    ServiceErrorCode,
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, EjectOutcome, ErrorKind,
+    KeyFlowCode, ServiceErrorCode,
 };
 use kestic_i18n::messages::{self, Message};
 use std::path::{Path, PathBuf};
@@ -710,15 +715,122 @@ impl qobject::KesticApp {
     }
 
     /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened),
-    /// `created` (the short locale date, empty when unknown), `pending_key_id` (the full ID of
-    /// a key due for removal, empty when there is none) and `pending_short_key_id` (that ID
-    /// shortened).
+    /// `created` (the short locale date, empty when unknown), `last_tested` (short locale date,
+    /// empty when untested), `reminder_due`, `pending_key_id` (the full ID of a key due for
+    /// removal, empty when there is none) and `pending_short_key_id` (that ID shortened).
     pub(super) fn recovery_kit_status(&self, dest_id: &QString) -> QString {
-        let status = with_cached_destination(&dest_id.to_string(), kit_status_json);
+        let guard = shared_state().lock_unpoisoned();
+        let status = guard.state.as_ref().and_then(|state| {
+            let summary = state
+                .destinations
+                .iter()
+                .find(|d| d.destination.id.as_str() == dest_id.to_string())?;
+            let now = daemon_now(state);
+            let no_snoozes = KitTestReminderSnoozes::new();
+            let snoozes = guard
+                .kit_test_reminder_snoozes
+                .as_ref()
+                .unwrap_or(&no_snoozes);
+            let due = is_summary_kit_test_reminder_due(state, summary, now);
+            let snoozed = summary.destination.recovery_kit_key().is_some_and(|kid| {
+                kit_test_reminder_snoozed(snoozes, summary.destination.id.as_str(), kid, now)
+            });
+            let last_tested = format_last_tested_date(summary.recovery_kit_last_tested_at_unix);
+            let mut value = kit_status_json(&summary.destination);
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("last_tested".to_string(), serde_json::json!(last_tested));
+                obj.insert(
+                    "reminder_due".to_string(),
+                    serde_json::json!(due && !snoozed),
+                );
+            }
+            Some(value)
+        });
         QString::from(
             &status
-                .unwrap_or_else(|| serde_json::json!({"has_kit": false}))
+                .unwrap_or_else(|| serde_json::json!({"has_kit": false, "last_tested": "", "reminder_due": false}))
                 .to_string(),
+        )
+    }
+
+    /// Destinations whose periodic recovery kit test reminder is due and not snoozed.
+    pub(super) fn kit_test_reminders(&self) -> QString {
+        let guard = shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::from("[]");
+        };
+        let no_snoozes = KitTestReminderSnoozes::new();
+        let snoozes = guard
+            .kit_test_reminder_snoozes
+            .as_ref()
+            .unwrap_or(&no_snoozes);
+        let now = daemon_now(state);
+        let items: Vec<serde_json::Value> = state
+            .destinations
+            .iter()
+            .filter(|d| is_summary_kit_test_reminder_due(state, d, now))
+            .filter(|d| {
+                d.destination.recovery_kit_key().is_some_and(|kid| {
+                    !kit_test_reminder_snoozed(snoozes, d.destination.id.as_str(), kid, now)
+                })
+            })
+            .map(|d| {
+                serde_json::json!({
+                    "id": d.destination.id.as_str(),
+                    "name": d.destination.name,
+                })
+            })
+            .collect();
+        QString::from(&serde_json::Value::from(items).to_string())
+    }
+
+    /// Snoozes the recovery kit test reminder of `dest_id` (bound to its active key ID) for 30 days.
+    pub(super) fn put_off_kit_test_reminder(mut self: Pin<&mut Self>, dest_id: &QString) {
+        let id = dest_id.to_string();
+        let key_and_now = {
+            let guard = shared_state().lock_unpoisoned();
+            let Some(state) = guard.state.as_ref() else {
+                return;
+            };
+            let key_id = state
+                .destinations
+                .iter()
+                .find(|d| d.destination.id.as_str() == id)
+                .and_then(|d| d.destination.recovery_kit_key().map(str::to_owned));
+            key_id.map(|kid| (kid, daemon_now(state)))
+        };
+        let Some((key_id, now)) = key_and_now else {
+            return;
+        };
+        shared_state()
+            .lock_unpoisoned()
+            .kit_test_reminder_snoozes
+            .get_or_insert_with(KitTestReminderSnoozes::new)
+            .insert(id, KitTestReminderSnooze { key_id, at: now });
+        std::thread::spawn(save_kit_test_reminder_snoozes_now);
+        self.as_mut().models_updated();
+    }
+
+    /// Verifies an entered recovery kit passphrase without storing it or saving it in `BlockedAction`.
+    pub(super) fn test_recovery_kit(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        passphrase: &QString,
+    ) -> i32 {
+        let (dest_id, passphrase) = (dest_id.to_string(), passphrase.to_string());
+        self.request_daemon_with(
+            Lane::slow(&format!("test-kit:{dest_id}")),
+            move |client| client.test_recovery_kit(&dest_id, &passphrase),
+            |answer| {
+                matches!(
+                    answer,
+                    Ok(dto) if dto.status == kestic_i18n::codes::TestRecoveryKitStatus::Matched
+                )
+            },
+            |_, answer| {
+                let reply = test_recovery_kit_reply(answer);
+                (true, reply.to_string())
+            },
         )
     }
 
@@ -873,6 +985,42 @@ impl qobject::KesticApp {
             },
         )
     }
+
+    pub(super) fn eject_destination(mut self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+        let dest_id = dest_id.to_string();
+        let lane_key = format!("eject:{dest_id}");
+        if self.as_ref().rust().in_flight_ejects.contains(&lane_key) {
+            return 0;
+        }
+        self.as_mut()
+            .rust_mut()
+            .in_flight_ejects
+            .insert(lane_key.clone());
+        self.request_daemon(
+            Lane::slow(&lane_key),
+            move |client| client.eject_destination(&dest_id),
+            move |mut app, result| {
+                app.as_mut().rust_mut().in_flight_ejects.remove(&lane_key);
+                let Some(dto) = app
+                    .as_mut()
+                    .finish_daemon_action(result, Finish::NotifyOnError)
+                else {
+                    return (false, String::new());
+                };
+                let msg = match dto.outcome {
+                    EjectOutcome::Ejected => {
+                        i18n("Drive safely removed. You can unplug it now.").to_string()
+                    }
+                    EjectOutcome::UnmountedOtherVolumesMounted => i18n(
+                        "Backup partition unmounted. Other partitions on the drive are still mounted.",
+                    )
+                    .to_string(),
+                };
+                app.as_mut().passive_notification(QString::from(&msg));
+                (true, String::new())
+            },
+        )
+    }
 }
 
 /// The lines of the kit in the GUI language, one per line.
@@ -977,6 +1125,50 @@ fn kit_activation_outcome(result: Result<KitActivation, String>) -> (&'static st
 /// the kind is unknown; empty without a failure.
 fn listing_error_text(kind: Option<ErrorKind>, detail: Option<&str>) -> String {
     crate::status_texts::listing_error_text(kind, detail).unwrap_or_default()
+}
+
+fn test_recovery_kit_reply(
+    answer: Result<
+        Result<kestic_daemon::dbus_api::TestRecoveryKitResultDto, KesticDbusError>,
+        String,
+    >,
+) -> serde_json::Value {
+    use kestic_i18n::codes::TestRecoveryKitStatus;
+
+    match answer {
+        Ok(Ok(dto)) => match dto.status {
+            TestRecoveryKitStatus::Matched => serde_json::json!({
+                "status": "matched",
+                "message": i18n("This recovery kit opens the backups.").to_string(),
+                "detail": "",
+            }),
+            TestRecoveryKitStatus::OtherKey => serde_json::json!({
+                "status": "other_key",
+                "message": i18n("This password opens the backups, but it belongs to a different key than your recovery kit.").to_string(),
+                "detail": "",
+            }),
+            TestRecoveryKitStatus::WrongPassword => serde_json::json!({
+                "status": "wrong_password",
+                "message": i18n("This passphrase does not open the backups.").to_string(),
+                "detail": "",
+            }),
+            TestRecoveryKitStatus::Error => serde_json::json!({
+                "status": "error",
+                "message": i18n("Could not test the recovery kit.").to_string(),
+                "detail": listing_error_text(dto.error_kind, dto.error_detail.as_deref()),
+            }),
+        },
+        Ok(Err(err)) => serde_json::json!({
+            "status": "error",
+            "message": dbus_error_text(&err),
+            "detail": "",
+        }),
+        Err(_) => serde_json::json!({
+            "status": "error",
+            "message": daemon_unavailable_text(),
+            "detail": "",
+        }),
+    }
 }
 
 impl qobject::KesticApp {
@@ -1216,6 +1408,13 @@ fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> se
             "message": tr(&err.message()),
         }),
     }
+}
+
+/// Formats `recovery_kit_last_tested_at_unix` as a short locale date in the local timezone
+/// (empty when untested).
+fn format_last_tested_date(unix: Option<i64>) -> String {
+    unix.and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts).ok())
+        .map_or_default(crate::time_texts::format_short_date)
 }
 
 #[cfg(test)]

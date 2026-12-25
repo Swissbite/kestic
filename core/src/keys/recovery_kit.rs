@@ -9,20 +9,29 @@
 //! the passphrase has 140 bits. The characters come only from the operating system's random
 //! generator (`getrandom`).
 
+use crate::destination::credentials::BackendCredentials;
+use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
+use crate::keys::flow::key_list_args;
 use crate::keys::flow_types::{ExpectedRole, RemovalRefusal, recovery_key_removable};
 use crate::keys::list::{KeyId, KeyList, KeyOwner};
 use crate::keys::password::{
     MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
 };
+use crate::keys::runner::{StepAccess, StepOutput, run_step};
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationKind, PendingKeyRemoval, recorded_kit_key};
+use crate::provider::ResolvedRestic;
 use crate::restic::command_kinds::{redact_option_secrets, redact_url_passwords};
+use crate::restic::{ResticCommandSpec, Transport, classify_exit_for, redact_secrets};
+use crate::snapshot::ResticSnapshot;
+use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{self, Message};
 use rustix::fs::{Mode, OFlags, open as rustix_open};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
@@ -612,6 +621,182 @@ pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std:
     crate::window_state::write_replacing(&kit_hint_snooze_path(state_dir), text.as_bytes())
 }
 
+/// How long «Later» or × hides the periodic recovery kit test reminder.
+pub const KIT_TEST_REMINDER_LATER_DAYS: i64 = 30;
+
+/// Inputs for deciding whether a destination's periodic recovery kit test reminder is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KitTestReminderInput<'a> {
+    pub interval_months: u32,
+    pub has_active_kit: bool,
+    pub read_only: bool,
+    pub kit_created: Option<&'a str>,
+    pub last_tested_at: Option<OffsetDateTime>,
+}
+
+/// Returns the UTC calendar date from which the next reminder interval counts:
+/// `last_tested_at` if present, otherwise `kit_created_date(kit_created)`.
+pub fn kit_test_reminder_anchor_date(
+    kit_created: Option<&str>,
+    last_tested_at: Option<OffsetDateTime>,
+) -> Option<crate::time_text::Date> {
+    if let Some(tested) = last_tested_at {
+        let utc = tested.to_offset(time::UtcOffset::UTC);
+        let month = i8::try_from(u8::from(utc.month())).ok()?;
+        let day = i8::try_from(utc.day()).ok()?;
+        return crate::time_text::Date::new(i16::try_from(utc.year()).ok()?, month, day).ok();
+    }
+    kit_created.and_then(kit_created_date)
+}
+
+/// Returns whether a periodic recovery kit test reminder is due at `now` (UTC calendar date).
+/// Fails calm (`false`) for disabled/invalid intervals, missing kits, read-only destinations,
+/// or unparseable/missing creation dates when untested.
+pub fn is_kit_test_reminder_due(input: &KitTestReminderInput<'_>, now: OffsetDateTime) -> bool {
+    if !matches!(input.interval_months, 6 | 12) || !input.has_active_kit || input.read_only {
+        return false;
+    }
+    let Some(anchor) = kit_test_reminder_anchor_date(input.kit_created, input.last_tested_at)
+    else {
+        return false;
+    };
+    let Some(today) = kit_test_reminder_anchor_date(None, Some(now)) else {
+        return false;
+    };
+    if today < anchor {
+        return false;
+    }
+    let Ok(due) = anchor.checked_add(jiff::Span::new().months(i64::from(input.interval_months)))
+    else {
+        return false;
+    };
+    today >= due
+}
+
+/// Saved snooze entry for one destination's recovery kit test reminder, bound to `key_id` so a
+/// kit renewal `K1 → K2` while the GUI was closed never inherits `K1`'s snooze.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KitTestReminderSnooze {
+    pub key_id: String,
+    pub at: OffsetDateTime,
+}
+
+/// Per-destination snooze records for periodic recovery kit test reminders.
+pub type KitTestReminderSnoozes = BTreeMap<String, KitTestReminderSnooze>;
+
+/// The file in the state directory keeping [`KitTestReminderSnoozes`] between starts.
+pub fn kit_test_reminder_snooze_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("kit-test-reminder-later.json")
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RawKitTestReminderSnooze {
+    key_id: String,
+    at: String,
+}
+
+/// Reads a bounded regular (non-symlink) JSON file from `path`; returns `None` otherwise.
+fn read_regular_snooze_file(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_SNOOZE_FILE_BYTES {
+        return None;
+    }
+    let fd = rustix_open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()?;
+    let file = std::fs::File::from(fd);
+    let mut buf = String::new();
+    file.take(MAX_SNOOZE_FILE_BYTES + 1)
+        .read_to_string(&mut buf)
+        .ok()?;
+    if buf.len() as u64 > MAX_SNOOZE_FILE_BYTES {
+        return None;
+    }
+    Some(buf)
+}
+
+/// Loads [`KitTestReminderSnoozes`]; missing, oversized, symlinked, or unreadable files fail calm.
+pub fn load_kit_test_reminder_snoozes(state_dir: &Path) -> KitTestReminderSnoozes {
+    let Some(text) = read_regular_snooze_file(&kit_test_reminder_snooze_path(state_dir)) else {
+        return KitTestReminderSnoozes::new();
+    };
+    let Ok(raw) = serde_json::from_str::<BTreeMap<String, RawKitTestReminderSnooze>>(&text) else {
+        return KitTestReminderSnoozes::new();
+    };
+    raw.into_iter()
+        .filter_map(|(dest_id, entry)| {
+            if entry.key_id.is_empty() {
+                return None;
+            }
+            let at = OffsetDateTime::parse(&entry.at, &Rfc3339).ok()?;
+            Some((
+                dest_id,
+                KitTestReminderSnooze {
+                    key_id: entry.key_id,
+                    at,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Whether the reminder for `(dest_id, active_key_id)` is still snoozed at `now`.
+pub fn kit_test_reminder_snoozed(
+    snoozes: &KitTestReminderSnoozes,
+    dest_id: &str,
+    active_key_id: &str,
+    now: OffsetDateTime,
+) -> bool {
+    if active_key_id.is_empty() {
+        return false;
+    }
+    snoozes.get(dest_id).is_some_and(|entry| {
+        entry.key_id == active_key_id
+            && entry.at <= now
+            && now < entry.at + time::Duration::days(KIT_TEST_REMINDER_LATER_DAYS)
+    })
+}
+
+/// Keeps only entries whose `(dest_id, key_id)` still appears in `due_keys`.
+/// Returns `true` if any entry was removed.
+pub fn prune_kit_test_reminder_snoozes(
+    snoozes: &mut KitTestReminderSnoozes,
+    due_keys: &[(&str, &str)],
+) -> bool {
+    let before = snoozes.len();
+    snoozes.retain(|dest_id, entry| {
+        due_keys
+            .iter()
+            .any(|(d, k)| *d == dest_id.as_str() && *k == entry.key_id.as_str())
+    });
+    snoozes.len() != before
+}
+
+/// Saves `snoozes` to `$XDG_STATE_HOME/kestic/kit-test-reminder-later.json` atomically.
+pub fn save_kit_test_reminder_snoozes(
+    state_dir: &Path,
+    snoozes: &KitTestReminderSnoozes,
+) -> std::io::Result<()> {
+    let raw: BTreeMap<&str, RawKitTestReminderSnooze> = snoozes
+        .iter()
+        .filter_map(|(dest_id, entry)| {
+            let at = entry.at.format(&Rfc3339).ok()?;
+            Some((
+                dest_id.as_str(),
+                RawKitTestReminderSnooze {
+                    key_id: entry.key_id.clone(),
+                    at,
+                },
+            ))
+        })
+        .collect();
+    let text = serde_json::to_string(&raw).map_err(std::io::Error::other)?;
+    crate::window_state::write_replacing(&kit_test_reminder_snooze_path(state_dir), text.as_bytes())
+}
+
 /// The recorded recovery key a renewal replaces, with the role it is checked against.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OldKit {
@@ -658,9 +843,40 @@ pub struct UnseenKitError {
 }
 
 /// Whether the key created for `original` may still be recorded: the destination exists and
-/// points at the same repository as when the flow started.
+/// points at the same repository as when the flow started (including a removable local
+/// destination whose mountpoint shifted while keeping the same non-empty `fs_uuid` and
+/// `mount_relative_path`).
 pub fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
-    current.is_some_and(|d| d.kind == original.kind)
+    current.is_some_and(|d| {
+        if d.kind == original.kind {
+            return true;
+        }
+        if original.is_removable
+            && d.is_removable
+            && matches!(
+                (&d.kind, &original.kind),
+                (DestinationKind::Local { .. }, DestinationKind::Local { .. })
+            )
+            && let (Some(orig_uuid), Some(curr_uuid)) = (
+                original
+                    .fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+                d.fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+            )
+            && let (Some(orig_rel), Some(curr_rel)) = (
+                original.mount_relative_path.as_ref(),
+                d.mount_relative_path.as_ref(),
+            )
+        {
+            return orig_uuid == curr_uuid && orig_rel == curr_rel;
+        }
+        false
+    })
 }
 
 /// Refuses a kit request made for another kit than the recorded one.
@@ -702,6 +918,211 @@ pub fn kit_to_replace(
         owner: owner.clone(),
         created: created.to_owned(),
     }))
+}
+
+/// Why an entered recovery kit test passphrase was rejected before running restic.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TestKitInputError {
+    #[error("the recovery kit passphrase cannot be used: {0:?}")]
+    InvalidPassphrase(PasswordProblem),
+    #[error("the destination has no active recovery kit")]
+    NoActiveKit,
+}
+
+/// Validates a passphrase entered for `TestRecoveryKit` using [`password_problem`].
+pub fn validate_test_kit_passphrase(passphrase: &SecretText) -> Result<(), TestKitInputError> {
+    if let Some(problem) = password_problem(passphrase) {
+        return Err(TestKitInputError::InvalidPassphrase(problem));
+    }
+    Ok(())
+}
+
+/// Dependencies for [`run_test_recovery_kit`].
+pub struct TestRecoveryKitDeps<'a> {
+    pub resolved: &'a ResolvedRestic,
+    pub kestic_binary: &'a Path,
+    pub runtime_dir: &'a KeyRuntimeDir,
+    pub ssh_config: Option<&'a Path>,
+    pub limit: Duration,
+    pub kill_grace: Duration,
+}
+
+/// Outcome of verifying a recovery kit passphrase against the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestKitOutcome {
+    /// The passphrase opened the exact recorded recovery key and `snapshots --latest 1` succeeded.
+    Matched { matched_key_id: KeyId },
+    /// The passphrase opened the repository using a different key (for example, the backup password).
+    OtherKey { matched_key_id: KeyId },
+    /// restic rejected the passphrase with exit code 12.
+    WrongPassword,
+    /// The verification could not complete (network/repo error, malformed JSON, timeout).
+    Error {
+        error_kind: ErrorKind,
+        detail: String,
+    },
+    /// The runtime directory could not hold the temporary password file (fail-closed).
+    RuntimeDir(KeyFilesError),
+}
+
+fn redact_test_kit_detail(
+    raw: &str,
+    backend: &BackendCredentials,
+    passphrase: &SecretText,
+) -> String {
+    let mut secrets = backend.redaction_values();
+    let pw_str = passphrase.with_str(|s| Zeroizing::new(s.to_owned())).ok();
+    if let Some(ref pw) = pw_str
+        && !pw.is_empty()
+    {
+        secrets.push(pw.as_str());
+    }
+    let redacted = redact_secrets(raw, &secrets);
+    redact_recovery_passphrases(&redacted, "***REDACTED***")
+}
+
+fn classify_test_kit_step_error(
+    destination: &Destination,
+    out: &StepOutput,
+    backend: &BackendCredentials,
+    passphrase: &SecretText,
+) -> TestKitOutcome {
+    if out.timed_out {
+        return TestKitOutcome::Error {
+            error_kind: ErrorKind::DestinationUnreachable,
+            detail: "restic did not finish within the time limit".to_owned(),
+        };
+    }
+    let code = out.exit_code.unwrap_or(1);
+    let raw = out
+        .stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("restic failed without a message");
+    let safe_stderr = redact_test_kit_detail(&out.stderr, backend, passphrase);
+    let presentation = classify_exit_for(
+        Transport::of(&destination.kind),
+        code,
+        None,
+        Vec::new(),
+        &safe_stderr,
+    );
+    let detail = redact_test_kit_detail(
+        presentation.raw_detail.as_deref().unwrap_or(raw),
+        backend,
+        passphrase,
+    );
+    TestKitOutcome::Error {
+        error_kind: presentation.kind.error_kind(),
+        detail,
+    }
+}
+
+fn make_test_kit_spec(
+    deps: &TestRecoveryKitDeps<'_>,
+    destination: &Destination,
+    args: Vec<String>,
+) -> ResticCommandSpec {
+    let mut spec = ResticCommandSpec::for_destination(
+        deps.resolved.binary.clone(),
+        deps.kestic_binary,
+        destination,
+        args,
+    )
+    .with_ssh_config(deps.ssh_config);
+    spec.json_output = false;
+    spec.low_priority = false;
+    spec
+}
+
+/// Runs the two-step recovery kit verification against `destination` using `passphrase`.
+/// Never touches `SecretStore`; callers supply only the backend credentials required by `destination`.
+pub fn run_test_recovery_kit(
+    deps: &TestRecoveryKitDeps<'_>,
+    destination: &Destination,
+    backend: &BackendCredentials,
+    expected_kit_id: &str,
+    passphrase: &SecretText,
+) -> TestKitOutcome {
+    let pw_file = match deps.runtime_dir.write_password(passphrase) {
+        Ok(file) => file,
+        Err(err) => return TestKitOutcome::RuntimeDir(err),
+    };
+    let access = StepAccess::File(pw_file.path());
+
+    // Step 1: confirm decryption and exact current key ID via `key list`.
+    let key_spec = make_test_kit_spec(deps, destination, key_list_args(Some(expected_kit_id)));
+    let key_out = match run_step(&key_spec, access, backend, deps.limit, deps.kill_grace) {
+        Ok(out) => out,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    if key_out.wrong_password() {
+        return TestKitOutcome::WrongPassword;
+    }
+    if !key_out.succeeded() {
+        return classify_test_kit_step_error(destination, &key_out, backend, passphrase);
+    }
+    let key_list = match KeyList::parse(&key_out.stdout) {
+        Ok(list) => list,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    let current_id = key_list.current().id.clone();
+    if current_id.as_str() != expected_kit_id {
+        return TestKitOutcome::OtherKey {
+            matched_key_id: current_id,
+        };
+    }
+
+    // Step 2: only after exact key match, verify snapshot metadata readability.
+    let snap_args = [
+        "snapshots",
+        "--json",
+        "--no-lock",
+        "--latest",
+        "1",
+        "--key-hint",
+        expected_kit_id,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let snap_spec = make_test_kit_spec(deps, destination, snap_args);
+    let snap_out = match run_step(&snap_spec, access, backend, deps.limit, deps.kill_grace) {
+        Ok(out) => out,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    if snap_out.wrong_password() {
+        return TestKitOutcome::WrongPassword;
+    }
+    if !snap_out.succeeded() {
+        return classify_test_kit_step_error(destination, &snap_out, backend, passphrase);
+    }
+    let trimmed = snap_out.stdout.trim();
+    if serde_json::from_str::<Option<Vec<ResticSnapshot>>>(trimmed).is_err() {
+        return TestKitOutcome::Error {
+            error_kind: ErrorKind::Unknown,
+            detail: "restic snapshots returned invalid JSON".to_owned(),
+        };
+    }
+
+    TestKitOutcome::Matched {
+        matched_key_id: current_id,
+    }
 }
 
 #[cfg(test)]

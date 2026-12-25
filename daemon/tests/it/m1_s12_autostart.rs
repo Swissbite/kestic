@@ -106,7 +106,7 @@ fn ac_m1_12_1_12_2_12_3_daemon_autostart_lifecycle() {
             let (manual_status, manual_stderr) = manual_child.wait_with_stderr();
             assert!(
                 manual_status.success(),
-                "manual daemon exited with error: {manual_stderr}"
+                "manual daemon exited with error ({manual_status:?}): {manual_stderr}"
             );
             wait_until_within(
                 Duration::from_secs(5),
@@ -158,7 +158,106 @@ fn ac_m1_12_1_12_2_12_3_daemon_autostart_lifecycle() {
             let (auto_status, auto_stderr) = auto_child.wait_with_stderr();
             assert!(
                 auto_status.success(),
-                "autostart daemon exited with error: {auto_stderr}"
+                "autostart daemon exited with error ({auto_status:?}): {auto_stderr}"
+            );
+        },
+    );
+}
+
+/// AC-M1-12-3: shutting down an autostart daemon with `ConfirmQuit` while availability probes are
+/// active exits cleanly with status 0 and `kestic-daemon: stopped` on stderr.
+#[test]
+fn ac_m1_12_3_clean_autostart_shutdown_while_probes_active() {
+    run_isolated_test_with_keyring(
+        "ac_m1_12_3_clean_autostart_shutdown_while_probes_active",
+        "KESTIC_M1_S12_AUTOSTART_PROBES",
+        |root| {
+            let kestic_bin = find_kestic_binary();
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
+            let ready_setup = root.join("daemon-setup.ready");
+            let mut setup_child = KillOnDrop::spawn(
+                Command::new(&kestic_bin)
+                    .args([
+                        "daemon",
+                        "--no-job-view",
+                        "--no-portal-inhibit",
+                        "--suppress-ui-spawn",
+                        "--ready-file",
+                    ])
+                    .arg(&ready_setup)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+                "setup daemon",
+            );
+            wait_for_file(&ready_setup, common::DAEMON_READY_TIMEOUT);
+            let client = common::connect_default_client().expect("connect client");
+            client
+                .set_restic_provider(&ResticProvider::Custom {
+                    path: restic_bin.clone(),
+                })
+                .expect("SetResticProvider");
+            let repo_dir = root.join("repo-probe-shutdown");
+            let src_dir = root.join("src-probe-shutdown");
+            fs::create_dir_all(&repo_dir).expect("mkdir repo");
+            fs::create_dir_all(&src_dir).expect("mkdir src");
+            let dest = Destination::new("ProbeRepo", DestinationKind::Local { path: repo_dir })
+                .expect("dest");
+            connect_local_repo(&client, &restic_bin, &dest);
+            let backup = Backup::new("Docs", Source::folder(&src_dir), dest.id).expect("backup");
+            client.add_backup(&backup).expect("AddBackup");
+            client.confirm_quit().expect("ConfirmQuit setup");
+            let (setup_status, setup_stderr) = setup_child.wait_with_stderr();
+            assert!(
+                setup_status.success(),
+                "setup daemon exited with error ({setup_status:?}): {setup_stderr}"
+            );
+            wait_until_within(Duration::from_secs(5), "setup releases bus name", || {
+                !client.is_bus_owned().expect("is_bus_owned")
+            });
+
+            let watcher_conn = start_fake_sni_watcher();
+            let ready_auto = root.join("daemon-auto-probe.ready");
+            let mut auto_child = KillOnDrop::spawn(
+                Command::new(&kestic_bin)
+                    .args([
+                        "daemon",
+                        "--autostart",
+                        "--require-sni",
+                        "--no-job-view",
+                        "--no-portal-inhibit",
+                        "--suppress-ui-spawn",
+                        "--ready-file",
+                    ])
+                    .arg(&ready_auto)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+                "autostart daemon",
+            );
+            wait_for_file(&ready_auto, common::DAEMON_READY_TIMEOUT);
+            let _sni = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
+
+            // Fire availability probes concurrently with ConfirmQuit to exercise teardown.
+            let c1 = common::connect_default_client().expect("c1");
+            let probe_thread = std::thread::spawn(move || {
+                let _ = c1.check_availability(true);
+            });
+            std::thread::sleep(Duration::from_millis(5));
+            client.confirm_quit().expect("ConfirmQuit autostart");
+            let _ = probe_thread.join();
+
+            let (auto_status, auto_stderr) = auto_child.wait_with_stderr();
+            assert!(
+                auto_status.success(),
+                "autostart daemon exited with error ({auto_status:?}): {auto_stderr}"
+            );
+            assert!(
+                auto_stderr.contains("kestic-daemon: stopped"),
+                "expected clean stop line in stderr: {auto_stderr}"
+            );
+            wait_until_within(
+                Duration::from_secs(5),
+                "autostart releases bus name",
+                || !client.is_bus_owned().expect("is_bus_owned"),
             );
         },
     );

@@ -132,6 +132,14 @@ impl DaemonCore {
             .map(|(id, _)| id.clone())
     }
 
+    /// Whether any restic installation worker is still running (ignoring finished/expired entries
+    /// retained in `restic_installs` for status queries).
+    pub(super) fn has_active_restic_install(&self) -> bool {
+        self.ephemeral.restic_installs.values().any(|progress| {
+            progress.lock_unpoisoned().is_running() || Arc::strong_count(progress) > 1
+        })
+    }
+
     /// Cancels every running installation, as `CancelResticInstall` would (the daemon stops).
     pub(super) fn cancel_running_restic_installs(&self) {
         let now = self.clock.now_utc();

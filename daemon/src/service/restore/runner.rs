@@ -12,20 +12,27 @@ use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
+use crate::service::destination::availability::{
+    apply_single_removable_probe, dispatch_uuid_mismatch_notices, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
+};
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
     service_error_kind,
 };
+use crate::service::removable::trigger_pending_removable_reprobe;
 use crate::service::restore::preview::{RestoreContext, RestoreParams, check_params, fingerprint};
 use crate::service::restore::snapshot_queries::QueryResult;
-use crate::service::run::progress::publish_run_progress;
+use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
     JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
 };
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
+use kestic_core::destination::DestinationError;
 use kestic_core::destination::local::file_url;
+use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunStatus,
 };
@@ -41,7 +48,9 @@ use kestic_core::restore::target::{
     evaluate_preview_for_restore, lies_inside, preview_matches, preview_required,
     remove_empty_folders,
 };
-use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
+use kestic_core::restore::{
+    RestorePlan, RestoreRun, RestoreStreamEvent, RestoreTarget, execute_restore, resolve_plan,
+};
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
@@ -348,47 +357,55 @@ pub(crate) fn start_restore_async(
         Err(err) => {
             remove_created_if_empty(&setup);
             shared.lock_unpoisoned().release_restore(run.id());
+            maybe_emit_removable_safe_notice(shared, &setup.ctx.destination.id);
             return Err(err);
         }
     };
 
-    let mut guard = shared.lock_unpoisoned();
-    // The daemon stopped meanwhile: nothing would start or clean up this restore any more.
-    if guard.stopping() {
-        remove_created_if_empty(&setup);
-        guard.release_restore(run.id());
-        return Err(KesticServiceErr::Internal(STOPPING.to_string()));
-    }
-    // A preview shows what one restore would do; a second restore with it could overwrite
-    // what the user changed after the first.
-    if setup.from_preview.is_some()
-        && let Some(id) = request.preview_id.as_deref()
-    {
-        guard.mark_preview_used(id);
-    }
     let dest_id = setup.ctx.destination.id.clone();
-    let run_id = run.id().as_str().to_string();
-    if guard.has_exclusive_run(&dest_id) {
-        drop(ready);
-        let _ = run.set_restore_stats(base_stats(&setup));
-        if let Err(err) = guard.upsert_run_cached(&run, &[]) {
+    let launch_outcome = {
+        let mut guard = shared.lock_unpoisoned();
+        // The daemon stopped meanwhile: nothing would start or clean up this restore any more.
+        if guard.stopping() {
             remove_created_if_empty(&setup);
             guard.release_restore(run.id());
-            return Err(KesticServiceErr::Internal(err.to_string()));
+            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
         }
-        let conn = guard.conn.clone();
-        guard.ephemeral.pending_restores.push(PendingRestore {
-            run: run.clone(),
-            setup,
-        });
-        guard.push_state();
-        if let Some(conn) = conn {
-            emit_run_updated(&conn, &run);
+        // A preview shows what one restore would do; a second restore with it could overwrite
+        // what the user changed after the first.
+        if setup.from_preview.is_some()
+            && let Some(id) = request.preview_id.as_deref()
+        {
+            guard.mark_preview_used(id);
         }
-        return Ok(run_id);
+        let run_id = run.id().as_str().to_string();
+        if guard.has_exclusive_run(&dest_id) {
+            drop(ready);
+            let _ = run.set_restore_stats(base_stats(&setup));
+            if let Err(err) = guard.upsert_run_cached(&run, &[]) {
+                remove_created_if_empty(&setup);
+                guard.release_restore(run.id());
+                Err(KesticServiceErr::Internal(err.to_string()))
+            } else {
+                let conn = guard.conn.clone();
+                guard.ephemeral.pending_restores.push(PendingRestore {
+                    run: run.clone(),
+                    setup,
+                });
+                guard.push_state();
+                if let Some(conn) = conn {
+                    emit_run_updated(&conn, &run);
+                }
+                Ok(run_id)
+            }
+        } else {
+            launch(shared, &mut guard, run, setup, deps, supervision, ready).map(|()| run_id)
+        }
+    };
+    if launch_outcome.is_err() {
+        maybe_emit_removable_safe_notice(shared, &dest_id);
     }
-    launch(shared, &mut guard, run, setup, deps, supervision, ready)?;
-    Ok(run_id)
+    launch_outcome
 }
 
 /// Registers `run` as active and starts its worker thread. A run that cannot be recorded ends
@@ -432,6 +449,9 @@ fn launch(
             cancel,
             conn: conn_opt,
             speed: TransferSpeed::new(),
+            errors: 0,
+            last_elapsed_secs: 0,
+            last_error_published_at: None,
         });
     });
     Ok(())
@@ -676,12 +696,17 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
         });
         run.set_summary_message(Some(text));
         let _ = run.finish_error(clock.as_ref(), None, Some(kind));
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(dest_id);
         guard.end_pending(&run, &setup);
         let window_active = guard.window_active;
         drop(guard);
         if !window_active {
             notify_restore_finished(&setup.ctx.destination.name, &run);
         }
+        maybe_emit_removable_safe_notice(shared, dest_id);
     }
 }
 
@@ -724,6 +749,9 @@ struct RestoreWorker {
     conn: Option<Connection>,
     /// The speed from the growth of the bytes restored between status lines.
     speed: TransferSpeed,
+    errors: u64,
+    last_elapsed_secs: u64,
+    last_error_published_at: Option<time::OffsetDateTime>,
 }
 
 /// What the restic part of a restore ended with.
@@ -764,10 +792,36 @@ impl RestoreWorker {
         }
     }
 
+    fn publish_job_view(
+        job_view: Option<&JobViewHandle>,
+        p: &crate::dbus_api::ActiveRunProgressDto,
+        elapsed_secs: u64,
+    ) {
+        if let Some(jv) = job_view {
+            update_job_view(
+                jv,
+                &JobViewProgress {
+                    name: &p.backup_name,
+                    kind: RunKindCode::Restore,
+                    phase: p.phase,
+                    percent_done: p.percent_done,
+                    bytes_done: p.bytes_done,
+                    total_bytes: p.total_bytes,
+                    speed_bps: p.speed_bps,
+                    elapsed_secs,
+                    errors: p.errors,
+                },
+            );
+        }
+    }
+
     fn report(&mut self, status: &ResticStatusMessage, job_view: Option<&JobViewHandle>) {
-        let speed = self
-            .speed
-            .update(self.deps.clock.now_utc(), status.bytes_done.unwrap_or(0));
+        let now = self.deps.clock.now_utc();
+        let speed = self.speed.update(now, status.bytes_done.unwrap_or(0));
+        let elapsed_secs = status.seconds_elapsed.unwrap_or(0);
+        self.last_elapsed_secs = elapsed_secs;
+        self.last_error_published_at = Some(now);
+        let errors = self.errors;
         let progress = publish_run_progress(&self.shared, self.run.id(), self.conn.as_ref(), |p| {
             let total = status.total_bytes.unwrap_or(0);
             p.phase = if total > 0 {
@@ -782,21 +836,26 @@ impl RestoreWorker {
             p.files_done = status.files_done.unwrap_or(0);
             p.seconds_remaining = status.seconds_remaining.unwrap_or(0);
             p.speed_bps = speed.unwrap_or(0);
+            p.errors = errors;
         });
-        if let (Some(jv), Some(p)) = (job_view, &progress) {
-            update_job_view(
-                jv,
-                &JobViewProgress {
-                    name: &p.backup_name,
-                    kind: RunKindCode::Restore,
-                    phase: p.phase,
-                    percent_done: p.percent_done,
-                    bytes_done: p.bytes_done,
-                    total_bytes: p.total_bytes,
-                    speed_bps: p.speed_bps,
-                    elapsed_secs: status.seconds_elapsed.unwrap_or(0),
-                },
-            );
+        if let Some(p) = &progress {
+            Self::publish_job_view(job_view, p, elapsed_secs);
+        }
+    }
+
+    fn report_error(&mut self, job_view: Option<&JobViewHandle>) {
+        let now = self.deps.clock.now_utc();
+        self.errors = self.errors.saturating_add(1);
+        if !should_publish_error(self.errors, self.last_error_published_at, now) {
+            return;
+        }
+        self.last_error_published_at = Some(now);
+        let errors = self.errors;
+        let progress = publish_run_progress(&self.shared, self.run.id(), self.conn.as_ref(), |p| {
+            p.errors = errors;
+        });
+        if let Some(p) = &progress {
+            Self::publish_job_view(job_view, p, self.last_elapsed_secs);
         }
     }
 
@@ -851,8 +910,9 @@ impl RestoreWorker {
             &target,
             overwrite,
             Some(&cancel),
-            &mut |st| {
-                self.report(st, job_view);
+            &mut |ev| match ev {
+                RestoreStreamEvent::Status(st) => self.report(st, job_view),
+                RestoreStreamEvent::Error(_) => self.report_error(job_view),
             },
         );
         RestoreOutcome {
@@ -875,7 +935,52 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.cancel,
         Some(destination),
     );
-    let outcome = worker.execute(supervision.job_view.as_ref());
+    let old_kind = worker.setup.ctx.destination.kind.clone();
+    let rem_probe = probe_removable_for_run(
+        &worker.shared,
+        &mut worker.setup.ctx.destination,
+        worker.deps.clock.now_unix_secs(),
+    );
+    let new_kind = worker.setup.ctx.destination.kind.clone();
+    worker
+        .setup
+        .ctx
+        .replace_repository_path(&old_kind, &new_kind);
+    let unreachable_err = if let Some(probe) = rem_probe {
+        let (notices, unreachable_detail, notif_settings) = {
+            let mut guard = worker.shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            let (notices, unreachable_detail) = apply_single_removable_probe(
+                &mut guard,
+                &worker.setup.ctx.destination.id,
+                probe,
+                now,
+                false,
+            );
+            (
+                notices,
+                unreachable_detail,
+                guard.config.notifications.clone(),
+            )
+        };
+        dispatch_uuid_mismatch_notices(notices, notif_settings);
+        unreachable_detail
+    } else {
+        None
+    };
+    let (dir_guard, outcome) = if let Some(detail) = unreachable_err {
+        (
+            None,
+            RestoreOutcome::failed(BackupRunError::Destination(DestinationError::Unreachable(
+                detail,
+            ))),
+        )
+    } else {
+        let dir_guard =
+            crate::removable_drives::RemovableDirGuard::open(&worker.setup.ctx.destination);
+        let outcome = worker.execute(supervision.job_view.as_ref());
+        (Some(dir_guard), outcome)
+    };
     supervision.stop_cancel_watcher();
 
     let secrets_owned = load_dest_secrets(
@@ -892,6 +997,18 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.shared,
         worker.deps.clock.as_ref(),
     );
+    let detected_stale_locks = if run.status() == RunStatus::Error
+        && !worker.cancel.is_cancelled()
+        && !worker.setup.ctx.destination.read_only
+        && (run.exit_code() == Some(11) || run.error_kind() == Some(ErrorKind::Locked))
+    {
+        let runtime = worker.deps.runtime(&worker.resolved);
+        detect_stale_locks_after_host_key_check(&worker.setup.ctx.destination, &runtime, &[])
+            .ok()
+            .map(|lock_class| unlockable_stale_lock_count(&lock_class))
+    } else {
+        None
+    };
     if let Some(jv) = supervision.job_view.take() {
         let code = u32::from(run.status() != RunStatus::Ok);
         let _ = jv.terminate(code, run.summary_message().unwrap_or_default());
@@ -899,7 +1016,8 @@ fn restore_worker(mut worker: RestoreWorker) {
     if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
     }
-    finalize(&worker, &run, &secrets);
+    drop(dir_guard);
+    finalize(&worker, &run, &secrets, detected_stale_locks);
 }
 
 /// The restore stats of `setup` before restic reported anything.
@@ -1033,13 +1151,30 @@ fn write_log(
         .ok()
 }
 
-fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
+fn finalize(
+    worker: &RestoreWorker,
+    run: &Run,
+    secrets: &[&str],
+    detected_stale_locks: Option<usize>,
+) {
     let run_id: RunId = run.id().clone();
     let (state_dto, window_active) = {
         let mut guard = worker.shared.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         remove_created_if_empty(&worker.setup);
         guard.release_restore(&run_id);
+        if run.status() != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&worker.setup.ctx.destination.id);
+        }
+        if let Some(stale_count) = detected_stale_locks {
+            guard
+                .caches
+                .dest_stale_locks
+                .insert(worker.setup.ctx.destination.id.clone(), stale_count);
+        }
         if let Err(err) = guard.upsert_run_cached(run, secrets) {
             eprintln!("kestic-daemon: failed to record finished restore {run_id}: {err}");
         }
@@ -1052,6 +1187,8 @@ fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
     if !window_active {
         notify_restore_finished(&worker.setup.ctx.destination.name, run);
     }
+    maybe_emit_removable_safe_notice(&worker.shared, &worker.setup.ctx.destination.id);
+    trigger_pending_removable_reprobe(&worker.shared, &worker.setup.ctx.destination.id);
 }
 
 #[cfg(test)]

@@ -213,7 +213,19 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(2927, newest_reasons.count(QLatin1Char(',')) == 2, "(e) the newest counts for all three rules");
     w->grabWindow();
     CHECK_RC(shot(w, out_path, 2928));
+    // Issue #802: pointer movement outside chart dismisses detail tooltip, moving over the
+    // non-interactive left legend labels inside chart keeps it dismissed, and Left arrow reopens it.
+    send_mouse(w, QPointF(25, 25), Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(27690, wait_until([&] { return is_closed(detail); }, 1000),
+          "Issue #802: pointer movement outside retentionTimelineChart did not dismiss detail tooltip");
+    send_mouse(w, chart->mapToScene(QPointF(8.0, 20.0)), Qt::NoButton, QEvent::MouseMove, 20);
+    // quiet window: verify hovering left legend column outside plotMouse does not reopen detail tooltip
+    wait_ms(700);
+    CHECK(27695, is_closed(detail),
+          "Issue #802: hovering legend labels outside plotMouse falsely reopened retentionTimelineDetail");
     send_key(w, Qt::Key_Left);
+    CHECK(27691, wait_until([&] { return is_open(detail); }, 3000),
+          "Issue #802: Left arrow did not reopen retentionTimelineDetail after pointer dismissal");
     CHECK(2929, wait_until([&] { return detail->property("text").toString() == detail_of(1); }, 2000),
           "(e) Left shows the next older snapshot");
     // Hover over the third snapshot shows its details.
@@ -442,7 +454,7 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 2987);
 }
 
-// AC-M6-29-3: «Preview…» with changed, unsaved rules shows the same timeline from the
+// AC-M6-29-3: «Preview» with changed, unsaved rules shows the same timeline from the
 // destination's snapshots: (a) what stays, what goes (dashed) and the reasons, (b) before
 // «Save».
 int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_path) {
@@ -457,7 +469,7 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     }
     CHECK(2952, wait_until([&] { return page->property("dirty").toBool(); }, 2000), "the rules did not change");
     QObject* preview_action = lookup<QObject>(w, "previewRetentionAction");
-    CHECK(2953, preview_action != nullptr, "no «Preview…»");
+    CHECK(2953, preview_action != nullptr, "no «Preview»");
     trigger(preview_action);
     QQuickItem* timeline = nullptr;
     CHECK(2954, wait_until([&] {

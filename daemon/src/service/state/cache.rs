@@ -15,7 +15,7 @@ use kestic_core::run::history::{
     last_successful_backup_at,
 };
 use kestic_core::snapshot::presence::MissingSnapshots;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use time::{Duration, OffsetDateTime};
 
 /// Write-through in-memory caches for runs, per-backup runtime state, per-destination
@@ -307,6 +307,16 @@ pub(in crate::service) struct ProbeCache {
     pub(in crate::service) source_probe_generation: u64,
     pub(in crate::service) cached_probe: ProbeTuple,
     pub(in crate::service) blocking_probe_retry_at: Option<OffsetDateTime>,
+    /// Last known connected/mounted state per removable destination (for edge-triggered arming).
+    pub(in crate::service) removable_connected: HashMap<DestinationId, bool>,
+    /// Destinations where a filesystem with a different `fs_uuid` is currently mounted.
+    pub(in crate::service) dest_uuid_mismatch: HashSet<DestinationId>,
+    /// Removable destinations whose mount-change/wake probe was skipped while in use and should
+    /// be re-probed once the active run releases the destination.
+    pub(in crate::service) removable_reprobe_pending: HashSet<DestinationId>,
+    /// Generation counter preventing out-of-order mount-change probes from regressing state.
+    pub(in crate::service) mount_probe_generation: u64,
+    pub(in crate::service) last_applied_mount_generation: u64,
 }
 
 impl ProbeCache {
@@ -320,10 +330,24 @@ impl ProbeCache {
         self.dest_availability.insert(id, dto);
     }
 
+    /// Updates cached availability for a non-arming probe without advancing `dest_availability_seq`,
+    /// so an in-flight arming probe (`handle_mount_changed` / `refresh_availability_unlocked`) is
+    /// not discarded as stale.
+    pub(in crate::service) fn update_dest_availability_preserving_seq(
+        &mut self,
+        id: DestinationId,
+        dto: DestinationAvailabilityDto,
+    ) {
+        self.dest_availability.insert(id, dto);
+    }
+
     pub(in crate::service) fn remove_dest_availability(&mut self, id: &DestinationId) {
         let seq = self.dest_availability_seq.entry(id.clone()).or_insert(0);
         *seq = seq.wrapping_add(1);
         self.dest_availability.remove(id);
+        self.removable_connected.remove(id);
+        self.dest_uuid_mismatch.remove(id);
+        self.removable_reprobe_pending.remove(id);
     }
 
     pub(in crate::service) fn dest_availability_seq(&self, id: &DestinationId) -> u64 {
@@ -348,6 +372,11 @@ impl ProbeCache {
             source_probe_generation: 0,
             cached_probe,
             blocking_probe_retry_at: None,
+            removable_connected: HashMap::new(),
+            dest_uuid_mismatch: HashSet::new(),
+            removable_reprobe_pending: HashSet::new(),
+            mount_probe_generation: 0,
+            last_applied_mount_generation: 0,
         }
     }
 
@@ -432,7 +461,7 @@ impl DaemonCore {
         self.caches.clear_backup_state(&self.history, backup_id)
     }
 
-    pub(super) fn destination_maintenance_state(
+    pub(in crate::service) fn destination_maintenance_state(
         &self,
         dest_id: &DestinationId,
     ) -> DestinationMaintenanceState {

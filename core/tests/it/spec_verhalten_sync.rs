@@ -13,18 +13,23 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Directories scanned for referenced AC IDs.
-const SCAN_DIRS: [&str; 8] = [
+const SCAN_DIRS: [&str; 13] = [
     "core",
     "daemon",
     "gui",
     "i18n",
+    "pdeathsig",
     "test-support",
+    "build-stamp",
     ".github",
+    ".agents",
     "scripts",
     "packaging",
+    "docs",
+    "site/src",
 ];
 
-/// Parses an AC ID matching `AC-M<digits>-(<digits>|Q)-<digits>` at the start of `s`.
+/// Parses an AC ID matching `AC-M<digits>-(<digits>[a-z]*|Q)-<digits>` at the start of `s`.
 fn parse_ac_id_prefix(s: &str) -> Option<&str> {
     let bytes = s.as_bytes();
     if !s.starts_with("AC-M") {
@@ -50,6 +55,9 @@ fn parse_ac_id_prefix(s: &str) -> Option<&str> {
         if i == s_start {
             return None;
         }
+        while i < bytes.len() && bytes[i].is_ascii_lowercase() {
+            i += 1;
+        }
     }
     if i >= bytes.len() || bytes[i] != b'-' {
         return None;
@@ -69,7 +77,7 @@ fn parse_ac_id_prefix(s: &str) -> Option<&str> {
     Some(&s[..i])
 }
 
-/// Extracts all AC IDs (`AC-M<digits>-(<digits>|Q)-<digits>`) referenced anywhere in `text`.
+/// Extracts all AC IDs (`AC-M<digits>-(<digits>[a-z]*|Q)-<digits>`) referenced anywhere in `text`.
 fn extract_ac_ids(text: &str) -> Vec<String> {
     let mut ids = Vec::new();
     for (at, _) in text.match_indices("AC-M") {
@@ -186,6 +194,15 @@ fn find_missing_ac_refs(
     for rel in scan_dirs {
         walk_files(&root.join(rel), &mut files);
     }
+    if let Ok(entries) = fs::read_dir(root) {
+        let mut root_mds: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        root_mds.sort();
+        files.extend(root_mds);
+    }
 
     let mut missing = Vec::new();
     for path in files {
@@ -275,7 +292,7 @@ fn every_referenced_ac_in_code_and_tests_exists_in_verhalten() {
         &SCAN_DIRS,
         &defined,
         &deferred,
-        &[],
+        &["docs/spec/milestones/nach-mvp.md"],
         &["core/tests/it/spec_verhalten_sync.rs"],
     );
     assert!(
@@ -330,19 +347,34 @@ fn detects_duplicate_missing_and_legacy_milestone_violations() {
 
     fs::write(
         tests_dir.join("sample.rs"),
-        "// checks AC-M1-01-1, AC-M9-99-1 and AC-M1-Q-9\n",
+        "// checks AC-M1-01-1, AC-M9-99-1, AC-M1-Q-9, AC-M6-47b-1, and AC-M6-47c-2\n",
     )
     .expect("write sample.rs");
+    let docs_dir = root.join("docs");
+    fs::create_dir_all(&docs_dir).expect("create docs");
+    fs::write(docs_dir.join("note.md"), "See AC-M9-98-1\n").expect("write docs/note.md");
+    fs::write(root.join("ACCESSIBILITY.md"), "See AC-M9-97-1\n").expect("write ACCESSIBILITY.md");
     let defined: BTreeSet<String> = defined_map.into_keys().collect();
-    let deferred = BTreeSet::new();
-    let missing = find_missing_ac_refs(root, &["core"], &defined, &deferred, &[], &[]);
+    let deferred: BTreeSet<String> = ["AC-M6-07-1".to_owned()].into_iter().collect();
+    let missing = find_missing_ac_refs(
+        root,
+        &["core", "docs"],
+        &defined,
+        &deferred,
+        &["docs/spec/milestones/nach-mvp.md"],
+        &[],
+    );
     assert_eq!(
         missing,
         vec![
             "core/tests/sample.rs:1: AC-M9-99-1".to_owned(),
             "core/tests/sample.rs:1: AC-M1-Q-9".to_owned(),
+            "core/tests/sample.rs:1: AC-M6-47b-1".to_owned(),
+            "core/tests/sample.rs:1: AC-M6-47c-2".to_owned(),
+            "docs/note.md:1: AC-M9-98-1".to_owned(),
+            "ACCESSIBILITY.md:1: AC-M9-97-1".to_owned(),
         ],
-        "must report every missing AC reference with path and line number"
+        "must report every missing AC reference (including alphanumeric story suffixes, docs/, and root markdown) with path and line number"
     );
 }
 
@@ -380,7 +412,22 @@ fn marked_after_mvp(line: &str) -> bool {
 }
 
 /// Phrases that promise something for a milestone, each followed by the milestone number.
-const MILESTONE_PROMISES: [&str; 6] = ["ab M", "Ab M", "in M", "In M", "from M", "From M"];
+const MILESTONE_PROMISES: [&str; 14] = [
+    "ab M",
+    "Ab M",
+    "in M",
+    "In M",
+    "from M",
+    "From M",
+    "comes with M",
+    "Comes with M",
+    "come with M",
+    "Come with M",
+    "arrive with M",
+    "Arrive with M",
+    "arrives with M",
+    "Arrives with M",
+];
 
 /// Byte offsets in `line` where something is promised for a milestone: one of
 /// [`MILESTONE_PROMISES`] as whole words, followed by a digit.
@@ -419,14 +466,9 @@ fn promise_backed(line: &str, at: usize) -> bool {
     names_ac(line) || marked_after_mvp(clause_around(line, at))
 }
 
-/// Whether `line` names an acceptance criterion such as `AC-M5-09-1`.
+/// Whether `line` names a full acceptance criterion such as `AC-M5-09-1` or `AC-M6-47b-1`.
 fn names_ac(line: &str) -> bool {
-    line.match_indices("AC-M").any(|(at, _)| {
-        line[at + "AC-M".len()..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit())
-    })
+    !extract_ac_ids(line).is_empty()
 }
 
 /// `file:line` of every line in `files` with a milestone promise that neither the line's AC nor a
@@ -489,7 +531,16 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
          \"Update restic…\" (Post-MVP, from M7)\n\
          Export ab M7\n\
          From M6 on, export is available.\n\
-         In M7: extra view.\n",
+         In M7: extra view.\n\
+         Kit (4b) comes with M6.\n\
+         Editor and schedule arrive with M2/M3.\n\
+         Comes with M7.\n\
+         Arrives with M7.\n\
+         Kit (4b) comes with M6 (AC-M6).\n\
+         Kit (4b) comes with M6 (AC-M6-02).\n\
+         Kit (4b) comes with M6 (AC-M6-02-1).\n\
+         Mounted hint arrives with M6 (AC-M6-47b-1).\n\
+         Feature (post-MVP, comes with M9).\n",
     )
     .expect("write sample");
     assert_eq!(
@@ -501,6 +552,12 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
             "sample.md:9",
             "sample.md:10",
             "sample.md:11",
+            "sample.md:12",
+            "sample.md:13",
+            "sample.md:14",
+            "sample.md:15",
+            "sample.md:16",
+            "sample.md:17",
         ],
         "(b) reports the unbacked lines by file and line number"
     );

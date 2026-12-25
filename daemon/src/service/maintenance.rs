@@ -8,8 +8,9 @@ use super::backup::runner::{
     load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
 };
 use super::destination::availability::{
-    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
-    unlockable_stale_lock_count,
+    DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error,
@@ -55,12 +56,13 @@ use std::thread;
 use time::OffsetDateTime;
 use zbus::Connection;
 
-/// Runs catch-up retention (`forget`) for all backups on `destination_id` marked `pending_forget`.
+/// Runs manual destination maintenance: catch-up retention (`forget`) for all backups marked
+/// `pending_forget`, optional `untagged_retention`, `prune`, and `check`.
 pub(crate) fn run_destination_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<String, KesticServiceErr> {
-    run_destination_maintenance_internal(shared, destination_id, false, false, false)
+    run_destination_maintenance_internal(shared, destination_id, true, true, false)
 }
 
 pub(super) fn run_scheduled_maintenance_async(
@@ -98,6 +100,8 @@ fn claim_maintenance_destination(
     }
     guard.claims.refuse_while_restoring(d_id)?;
     guard.claims.refuse_while_mounted(d_id)?;
+    guard.refuse_while_key_flow(d_id)?;
+    guard.claims.refuse_while_kit_testing(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_exclusive_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
@@ -213,11 +217,25 @@ fn run_destination_maintenance_internal(
         Err(err) => {
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
             return Err(err);
         }
     };
     run_lease.bind(&resolved.binary);
-    let preflight_res = preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved));
+    let rem_probe = probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
+    let mut preflight_res = if let Some(ref probe) = rem_probe
+        && !probe.availability.reachable
+    {
+        Err(DestinationError::Unreachable(
+            probe
+                .availability
+                .detail
+                .clone()
+                .unwrap_or_else(|| "removable destination unavailable".to_string()),
+        ))
+    } else {
+        preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved))
+    };
 
     let launch_res = {
         let mut guard = shared.lock_unpoisoned();
@@ -234,9 +252,18 @@ fn run_destination_maintenance_internal(
                 Err(err) if !err.stops_before_restic() => Err(err),
                 _ => Ok(()),
             };
-            let dto =
-                DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-            guard.probes.record_dest_availability(d_id.clone(), dto);
+            if let Some(probe) = rem_probe {
+                let (notices, unreachable) =
+                    apply_single_removable_probe(&mut guard, &d_id, probe, now, true);
+                if let Some(detail) = unreachable {
+                    preflight_res = Err(DestinationError::Unreachable(detail));
+                }
+                dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+            } else {
+                let dto =
+                    DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
+                guard.probes.record_dest_availability(d_id.clone(), dto);
+            }
 
             let host_key_failure = match preflight_res {
                 Err(err) if err.stops_before_restic() => {
@@ -274,6 +301,8 @@ fn run_destination_maintenance_internal(
         Err(err) => {
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
+            maybe_emit_removable_safe_notice(shared, &d_id);
+            super::removable::trigger_pending_removable_reprobe(shared, &d_id);
             return Err(err);
         }
     };
@@ -378,6 +407,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     let secrets_owned = load_dest_secrets(&ctx.dest, ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
 
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&ctx.dest);
     let mut ops = match host_key_failure {
         Some((kind, text)) => MaintenanceOpOutcome {
             prune_or_check_failed: true,
@@ -445,6 +475,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         "maintenance",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
+    drop(dir_guard);
 
     finalize_maintenance_run_state(MaintenanceFinalizeInput {
         shared_worker: &shared_worker,
@@ -486,7 +517,9 @@ fn record_retention_failure_or_success(
     out: &mut MaintenanceOpOutcome,
 ) {
     let res = step.last;
-    out.last_exit = res.exit_code;
+    if !step.succeeded || (!out.forget_failed && !out.prune_or_check_failed) {
+        out.last_exit = res.exit_code;
+    }
     if let Some(err) = step.error {
         out.last_exit = 1;
         let msg = redact_secrets(&run_error_detail(err), input.secret_strs);
@@ -495,6 +528,13 @@ fn record_retention_failure_or_success(
             .push(kestic_error_line(input.clock.now_utc(), &msg));
     }
     if step.succeeded {
+        out.detected_stale_locks = Some(0);
+        if out.error_kind == Some(ErrorKind::Locked) {
+            out.error_kind = None;
+            if out.last_exit == 11 {
+                out.last_exit = 0;
+            }
+        }
         if let Some(id) = backup_id {
             out.cleared_ids.push(id.clone());
             out.stats.forgets.push(MaintenanceForget {
@@ -545,6 +585,7 @@ pub(super) struct StandalonePruneOutcome {
     pub(super) pruned: bool,
     pub(super) freed_bytes: Option<u64>,
     pub(super) prune_succeeded_at: Option<OffsetDateTime>,
+    pub(super) detected_stale_locks: Option<usize>,
 }
 
 /// Runs `restic prune`, appends its command and timed logs to `run`/`combined_logs`, and returns
@@ -566,6 +607,7 @@ pub(super) fn run_standalone_prune_step(
         pruned: false,
         freed_bytes: None,
         prune_succeeded_at: None,
+        detected_stale_locks: None,
     };
     match execute_prune(dest, runtime, Some(cancel), &[]) {
         Ok(res) => {
@@ -580,6 +622,7 @@ pub(super) fn run_standalone_prune_step(
                 out.pruned = true;
                 out.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
                 out.prune_succeeded_at = Some(clock.now_utc());
+                out.detected_stale_locks = Some(0);
             } else if !cancel.is_cancelled() {
                 out.failed = true;
                 out.error_kind = Some(res.presentation.kind.error_kind());
@@ -587,6 +630,13 @@ pub(super) fn run_standalone_prune_step(
                     &res.presentation.detail_or_summary(),
                     secret_strs,
                 ));
+                if (res.exit_code == 11
+                    || res.presentation.kind
+                        == kestic_core::restic::ResticFailureKind::RepositoryLocked)
+                    && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+                {
+                    out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                }
             }
         }
         Err(err) => {
@@ -701,12 +751,21 @@ fn run_single_maintenance_step(
         Ok(step_res) => {
             run.push_command(step_res.command_record.clone());
             out.combined_logs.extend(step_res.timed_log_lines());
-            out.last_exit = step_res.exit_code;
+            if (!out.prune_or_check_failed && !out.forget_failed) || step_res.exit_code != 0 {
+                out.last_exit = step_res.exit_code;
+            }
             if !is_prune {
                 out.stats.check = parse_check_summary(&step_res.log_lines);
             }
             if step_res.exit_code == 0 {
                 let ts = Some(input.clock.now_utc());
+                out.detected_stale_locks = Some(0);
+                if out.error_kind == Some(ErrorKind::Locked) {
+                    out.error_kind = None;
+                    if out.last_exit == 11 {
+                        out.last_exit = 0;
+                    }
+                }
                 if is_prune {
                     out.prune_succeeded_at = ts;
                     out.stats.pruned = true;
@@ -721,6 +780,7 @@ fn run_single_maintenance_step(
                         == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
                     out.forget_failed = true;
+                    out.detected_stale_locks = Some(0);
                     out.error_kind = Some(ErrorKind::AppendOnly);
                     out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
                 } else {
@@ -798,6 +858,12 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         if let Err(err) = guard.upsert_run_cached(&run, secret_strs) {
             eprintln!("kestic-daemon: failed to record maintenance run {run_id} in history: {err}");
         }
+        if status != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&ctx.dest.id);
+        }
         (
             guard.push_tray_state(),
             guard.config.notifications.clone(),
@@ -820,6 +886,8 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+    maybe_emit_removable_safe_notice(shared_worker, &ctx.dest.id);
+    super::removable::trigger_pending_removable_reprobe(shared_worker, &ctx.dest.id);
 }
 
 pub(super) fn notify_maintenance_failed(
@@ -917,6 +985,21 @@ pub(crate) fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartA
         };
     }
     let entries = collect_start_all_entries(shared);
+    // Pre-enqueue sibling Start entries sharing a destination before dispatching the first one,
+    // so an early-finishing backup never sees an empty queue before the loop reaches the sibling.
+    {
+        let mut seen_dests = std::collections::HashSet::new();
+        let mut guard = shared.lock_unpoisoned();
+        for entry in &entries {
+            if !entry.has_error
+                && entry.source_status.is_ok()
+                && entry.unmet_text.is_none()
+                && !seen_dests.insert(entry.backup.destination_id.clone())
+            {
+                guard.ephemeral.enqueue_backup(entry.backup.id.clone());
+            }
+        }
+    }
     let outcome = dispatch_start_all_entries(shared, entries);
     record_start_all_pending_and_skipped(
         shared,

@@ -141,6 +141,14 @@ enum ExampleCadence {
 fn example_cadence(schedule: &Schedule) -> ExampleCadence {
     match schedule {
         Schedule::ManualOnly | Schedule::Daily { .. } => ExampleCadence::Daily,
+        Schedule::OnConnect { min_interval_hours } => {
+            let step_days = ((*min_interval_hours).div_ceil(24)).max(1);
+            if step_days == 1 {
+                ExampleCadence::Daily
+            } else {
+                ExampleCadence::EveryNDays(step_days)
+            }
+        }
         Schedule::EveryNHours { interval_hours } => {
             let n = (*interval_hours).max(1);
             if n == 1 {

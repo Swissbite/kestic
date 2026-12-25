@@ -157,6 +157,15 @@ ActionScrollablePage {
             onTriggered: appBackend.startBackup(backupId)
         },
         Kirigami.Action {
+            objectName: "backupDetailSafelyRemoveAction"
+            icon.name: "media-eject-symbolic"
+            text: Texts.label("safely_remove")
+            visible: currentData !== null && currentData.destinationIsRemovable && currentData.destinationAvailable && !currentData.isRunning
+            enabled: currentData !== null && !currentData.destinationBusy && appBackend.daemon_usable
+            tooltip: Texts.label("safely_remove_this_drive")
+            onTriggered: if (currentData) appBackend.ejectDestination(currentData.destinationId)
+        },
+        Kirigami.Action {
             objectName: "backupDetailPreviewAction"
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
@@ -227,6 +236,14 @@ ActionScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
         visible: currentData !== null
+
+        LiteralMessage {
+            objectName: "backupDetailLastActionErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
 
         LiteralMessage {
             objectName: "backupDetailPausedBanner"
@@ -330,12 +347,28 @@ ActionScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            plainText: page.lintWarnings.length > 0
-                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
-                       page.lintWarnings[0].line_number,
-                       page.lintWarnings[0].rule,
-                       page.lintWarnings[0].parent_rule)
-                : ""
+            plainText: {
+                if (page.lintWarnings.length === 0) return "";
+                var w = page.lintWarnings[0];
+                if (w.kind === "missing_env_prefix") {
+                    return Texts.labelArgs("exclude_lint_missing_env_prefix",
+                                           [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+                }
+                if (w.kind === "duplicate_rule") {
+                    return Texts.labelArgs("exclude_lint_duplicate_rule",
+                                           [w.line_number, w.rule, w.parent_rule]);
+                }
+                if (w.suggested_fix) {
+                    return Texts.labelArgs("exclude_lint_ineffective_negation",
+                                           [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+                }
+                var sentinel = "\u001F";
+                var full = Texts.labelArgs("exclude_lint_ineffective_negation",
+                                           [w.line_number, w.rule, w.parent_rule, sentinel]);
+                var sentinelPos = full.indexOf(sentinel);
+                var sentenceEnd = sentinelPos > 0 ? full.lastIndexOf(". ", sentinelPos) : -1;
+                return sentenceEnd > 0 ? full.slice(0, sentenceEnd + 1) : full.replace(sentinel, "");
+            }
             actions: [
                 Kirigami.Action {
                     objectName: "reviewExcludeRulesAction"
@@ -422,7 +455,9 @@ ActionScrollablePage {
             Controls.Label {
                 id: backupDetailUnavailableReason
                 objectName: "backupDetailUnavailableReason"
-                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                visible: currentData !== null && !currentData.isRunning && !currentData.available
+                    && currentData.availabilityReason !== ""
+                    && currentData.statusIcon !== "drive-removable-media"
                 text: currentData ? currentData.availabilityReason : ""
                 textFormat: Text.PlainText
                 opacity: 0.85

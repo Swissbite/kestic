@@ -226,15 +226,21 @@ Kirigami.ScrollablePage {
                         HoverHandler {
                             id: rowStatusHover
                         }
-                        Controls.ToolTip.text: row.statusTooltip
-                        Controls.ToolTip.visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
-                            && row.statusTooltip !== ""
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        WrappedToolTip {
+                            text: row.statusTooltip
+                            visible: {
+                                var hovered = rowStatusHover.hovered;
+                                var focused = row.visualFocus && !row.focusShowsNext;
+                                return (hovered || focused) && row.statusTooltip !== "";
+                            }
+                            delay: Kirigami.Units.toolTipDelay
+                        }
                     }
 
                     Controls.Label {
                         objectName: "backupRowNextScheduledLabel"
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
+                        textFormat: Text.PlainText
                         text: row.nextScheduledAtText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: row.shownSelected ? 1.0 : 0.7
@@ -243,9 +249,16 @@ Kirigami.ScrollablePage {
                         HoverHandler {
                             id: rowNextHover
                         }
-                        Controls.ToolTip.text: row.nextScheduledAtTooltip
-                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        WrappedToolTip {
+                            text: row.nextScheduledAtTooltip
+                            visible: {
+                                var hovered = rowNextHover.hovered;
+                                var focused = row.visualFocus;
+                                return (hovered || focused) && row.focusShowsNext
+                                    && row.nextScheduledAtTooltip !== "";
+                            }
+                            delay: Kirigami.Units.toolTipDelay
+                        }
                     }
 
                     Controls.Label {

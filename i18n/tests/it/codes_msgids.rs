@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! Every language-independent code (`docs/spec/dbus-api.md` §Sprachunabhängige Codes) maps to
+//! Every language-independent code (`docs/spec/dbus-api.md` §Language-independent codes) maps to
 //! a non-empty English msgid with a German translation in `po/de/kestic.po`, and every message
 //! fills exactly the placeholders of its msgid.
 
@@ -195,6 +195,7 @@ fn overall_messages() -> Vec<(String, Message)> {
             kind,
             phase,
             percent_done: 50.0,
+            errors: 0,
         };
         push(format!("active/{name}"), active_run_message(&run));
         let failing = OverallCounts {
@@ -209,7 +210,25 @@ fn overall_messages() -> Vec<(String, Message)> {
         if let Some(m) = overall_subtitle(&failing, Some(&run)) {
             push(format!("subtitle/{name}"), m);
         }
+        for errors in [1, 3] {
+            let err_run = ActiveRunInfo { errors, ..run };
+            push(
+                format!("active/{name}/err{errors}"),
+                active_run_message(&err_run),
+            );
+            if let Some(m) = overall_subtitle(&failing, Some(&err_run)) {
+                push(format!("subtitle/{name}/err{errors}"), m);
+            }
+        }
     }
+    push(
+        "error_count/1".into(),
+        kestic_i18n::messages::error_count_message(1),
+    );
+    push(
+        "error_count/3".into(),
+        kestic_i18n::messages::error_count_message(3),
+    );
     for kind in [
         OverallStatusKind::Error,
         OverallStatusKind::Overdue,
@@ -272,7 +291,8 @@ fn every_code_maps_to_a_translated_msgid() {
             "{label}: translation of {:?} must use the same placeholders",
             m.msgid
         );
-        let filled: BTreeSet<u32> = (1..=u32::try_from(m.args.len()).expect("few args")).collect();
+        let arg_count = m.args.len() + usize::from(m.plural.is_some());
+        let filled: BTreeSet<u32> = (1..=u32::try_from(arg_count).expect("few args")).collect();
         assert_eq!(filled, wanted, "{label}: arguments must fill {:?}", m.msgid);
     }
 }

@@ -53,6 +53,8 @@ model_row!(DestinationRow {
     pending_old_daily_key_id: String => "pendingOldDailyKeyId",
     pending_old_daily_key_short_id: String => "pendingOldDailyKeyShortId",
     busy: bool => "busy",
+    is_removable: bool => "isRemovable",
+    reachable: bool => "reachable",
 });
 
 #[derive(Default)]
@@ -176,6 +178,8 @@ fn build_destination_row(
             .as_ref()
             .map_or_default(|p| kestic_core::snapshot::short_id(p.key_id.as_str()).to_owned()),
         busy: daemon_reachable && d.busy,
+        is_removable: d.destination.is_removable_or_legacy_media(),
+        reachable: d.availability.reachable,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }
@@ -293,6 +297,47 @@ mod tests {
         assert_eq!(
             stale.repository_id, "repo-123",
             "(b) cached repository_id retained"
+        );
+    }
+
+    #[test]
+    fn issue_708_destinations_model_treats_legacy_media_path_as_removable() {
+        let dest = Destination::new(
+            "USB-Legacy",
+            DestinationKind::Local {
+                path: "/run/media/alice/USB/repo".into(),
+            },
+        )
+        .expect("dest");
+        let dto: DestinationSummaryDto = serde_json::from_value(serde_json::json!({
+            "destination": dest,
+            "revision": "1",
+            "backup_count": 1,
+            "availability": {
+                "destination_id": dest.id.as_str(),
+                "reachable": true,
+                "checked_at_unix": 1796126400,
+                "detail": null
+            },
+            "password_rejected": false,
+            "has_stale_lock": false,
+            "has_problem": false,
+            "last_prune_at_unix": null,
+            "last_check_at_unix": null,
+            "next_prune_at_unix": null,
+            "next_check_at_unix": null,
+            "maintenance_running": false,
+            "maintenance_pending_reason": null,
+            "maintenance_retry_at_unix": null,
+            "busy": false,
+            "repository_id": null,
+            "repository_format_version": null
+        }))
+        .expect("dto");
+        let row = build_destination_row(&dto, &[], datetime!(2026-12-01 12:00:00 UTC), true);
+        assert!(
+            row.is_removable,
+            "legacy /run/media path must set is_removable"
         );
     }
 }

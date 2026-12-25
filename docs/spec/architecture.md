@@ -146,7 +146,7 @@ Flow FR-38 (5 steps):
 
    - For "needs installation": explanation, package name, and command `sudo apt install <package>` to copy; then re-check. An "Open in Discover" button (`appstream://` URL) exists only for packages with an AppStream component; `rclone` and `openssh-client` have none **[verified: reference system, `appstreamcli get`]**, so no button.
    - Detection runs in the daemon because it starts restic: the daemon's `PATH` counts (`ListDestinationTypes`). Packages: `openssh-client` for `ssh`, `rclone` for `rclone`, both without an AppStream component.
-   - "External drive" is a local destination (`local`) on removable media. Kestic stores only the path; label and FS-UUID are determined at runtime (UDisks2, `/proc/self/mountinfo`) and only displayed.
+   - "External drive" is a local destination (`local`) on removable media. The daemon persists removable metadata detected via UDisks2 (`is_removable`, `fs_uuid`, `drive_label`, `mount_relative_path`) on add/connect/update without bumping `config_version`, follows shifted mountpoints via `fs_uuid` + relative subpath, and refuses to back up when a different filesystem (`fs_uuid` mismatch) is mounted at the path.
    - Not as a separate type: SSHFS mount (SFTP backend directly is simpler), SMB/Windows share (restic advises against CIFS; only as an already mounted folder with a warning). Network locations from Dolphin (`smb://`, `sftp://`) are KIO addresses, not filesystem paths; unusable for restic without `kio-fuse` → restrict file dialog to local paths.
 3. **Destination details** – per-type form, connection test, detection "Repo exists" → connect, otherwise `init`.
 4. **Password + Recovery kit** (FR-35).
@@ -176,7 +176,7 @@ Applies to initial installation and every update of app-managed restic (FR-33, F
 
 Decision: [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md).
 
-- **Workspace:** `core` (pure Rust, testable without Qt via `cargo test`) / `daemon` (incl. tray, notifications, CLI `kestic secret get`) / `gui` (CXX-Qt + Kirigami QML) / `i18n` (shared texts and codes) / `test-support` (dev-dependency for tests only, never in the package). Thin GUI layer, logic in `core`.
+- **Workspace:** `core` (pure Rust, testable without Qt via `cargo test`) / `pdeathsig` (`kestic-pdeathsig`, `publish = false`, isolated `pre_exec` helper for `PR_SET_PDEATHSIG(SIGTERM)`) / `daemon` (incl. tray, notifications, CLI `kestic secret get`) / `gui` (CXX-Qt + Kirigami QML) / `i18n` (shared texts and codes) / `test-support` (dev-dependency for tests only, never in the package). Thin GUI layer, logic in `core`.
 - **Crates (per [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md)):** `notify-rust`, `ksni`, `zbus` (incl. direct `org.freedesktop.secrets` client), `cargo-deb`, `cxx-qt`, `cxx-kde-frameworks` (Git commit in `Cargo.toml`).
 - **Reason for choice:** The maintainer reviews Rust more easily than C++; the compiler catches a lot in agentically written code.
 - **Dependency updates:** Renovate (`.github/renovate.json`) opens Monday PRs for crates (minor/patch bundled; the CXX-Qt crates and the `cxx-kde-frameworks` commit as one group because `cxx-kde-frameworks` requires a specific CXX-Qt version), toolchain with `rust-version`, tools in `scripts/bootstrap.sh` (except minimum restic version), the base image of the CI image, GitHub Actions, and the showcase site; overview in issue "Dependency Dashboard". There are no pinned version locks except typescript `<7`: `just verify` decides whether a combination fits. Patch, digest, lockfile, and minor updates from 1.x upwards are merged automatically by Renovate after green required checks; majors, `0.x` minors, and restic, rest-server, and rclone are reviewed by a human ([decisions.md](decisions.md), row "Renovate: Automerge").
@@ -196,6 +196,7 @@ Decision: [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md).
 | `.deb` package | `cargo-deb` | 3.8.0 |
 | Qt bridge | `cxx-qt` | 0.10.0 |
 | Syscalls without `unsafe` (`access(W_OK)`, user's uid on restore) | `rustix` (features `fs`, `process`) | 1.1 |
+| `PR_SET_PDEATHSIG(SIGTERM)` on child `pre_exec` (isolated `unsafe` crate `pdeathsig`) | `rustix` (feature `process`) | 1.1 |
 | Catch `SIGTERM` in daemon (logout, `kill`) without custom `unsafe` handler | `signal-hook` | 0.4 |
 
 **Packaging pitfalls (`.deb`):** Built against the build system's Qt/KF version → `dpkg-shlibdeps` derives minimum versions from used symbols; the Qt minimum version (6.10) is therefore listed manually in `Depends`; an unsatisfiable `Recommends: package (>= x)` is skipped by apt without error (verified with `apt-get -s install`); App ID in reverse-DNS format of an own domain or `io.github.<owner>.<App>`, `org.kde.*` is reserved for official KDE projects.

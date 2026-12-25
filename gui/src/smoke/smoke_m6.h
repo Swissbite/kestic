@@ -332,6 +332,13 @@ void run_m8_s574_snapshots_preview_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m9_s708_usb_plugin_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m7_700_history_maintenance_scene(
     QQuickWindow* w,
     QObject* backend,
@@ -436,5 +443,35 @@ void run_m8_s661_cross_tab_transition_scene(
     const std::shared_ptr<QStringList>& warnings,
     const QString& out_path,
     const QString& lang);
+
+void run_m15_747_run_maintenance_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m15_787_tooltip_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m9_478_kit_test_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m9_478_kit_reminder_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang);
 
 } // namespace kestic::smoke

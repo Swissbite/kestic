@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 //! M6-S67: the areas of `core/src/`, `daemon/src/service/` and `gui/src/` are the ones the tables
-//! in architecture.md §Code-Struktur name, unit tests sit in `<module>/tests.rs`, and every QML
+//! in architecture.md §Code Structure name, unit tests sit in `<module>/tests.rs`, and every QML
 //! file imports its own module.
 
 use kestic_test_support::workspace::{files_with_ext, workspace_root};

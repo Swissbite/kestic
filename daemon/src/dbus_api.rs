@@ -29,13 +29,14 @@ pub use kestic_core::snapshot::query_list::{PageFilter, PageRequest as SnapshotQ
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome,
-    ErrorKind, PendingReasonCode, ResticInstallCode, ResticInstallOutcome, ResticInstallPhase,
-    ResticPathProblem, ResticSourceCode, ResticStatusCode, ServiceErrorCode, SkipReason,
-    SourceStatus,
+    EjectOutcome, ErrorKind, PendingReasonCode, ResticInstallCode, ResticInstallOutcome,
+    ResticInstallPhase, ResticPathProblem, ResticSourceCode, ResticStatusCode, ServiceErrorCode,
+    SkipReason, SourceStatus,
 };
 pub use kestic_i18n::codes::{
     KeyRole, OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite,
     RestoreTargetCode, RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
+    TestRecoveryKitStatus,
 };
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
@@ -89,6 +90,7 @@ pub enum KesticDbusError {
     ReadOnlyDestination(String),
     FuseUnavailable(String),
     MountBusy(String),
+    DriveBusy(String),
     Internal(String),
 }
 
@@ -120,6 +122,7 @@ impl KesticDbusError {
             Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
             Self::FuseUnavailable(_) => ServiceErrorCode::FuseUnavailable,
             Self::MountBusy(_) => ServiceErrorCode::MountBusy,
+            Self::DriveBusy(_) => ServiceErrorCode::DriveBusy,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -256,6 +259,9 @@ pub struct ActiveRunProgressDto {
     pub speed_bps: u64,
     /// 0 = unknown.
     pub seconds_remaining: u64,
+    /// Count of restic JSON `error` lines received on stderr so far during the run.
+    #[serde(default)]
+    pub errors: u64,
 }
 
 /// Overall system + tray status summary.
@@ -400,6 +406,27 @@ pub struct DestinationSummaryDto {
     /// Whether any backup, maintenance, metadata, key-flow, or restore claim is active on this destination.
     #[serde(default)]
     pub busy: bool,
+    /// Last Unix timestamp when this removable destination was observed connected/mounted.
+    #[serde(default)]
+    pub last_connected_at_unix: Option<i64>,
+    /// Last successful manual recovery kit test timestamp, populated only when matching the
+    /// active `recovery_kit_key_id`.
+    #[serde(default)]
+    pub recovery_kit_last_tested_at_unix: Option<i64>,
+}
+
+/// Result returned as JSON by `TestRecoveryKit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestRecoveryKitResultDto {
+    pub status: TestRecoveryKitStatus,
+    #[serde(default)]
+    pub matched_key_id: Option<String>,
+    #[serde(default)]
+    pub tested_at_unix: Option<i64>,
+    #[serde(default)]
+    pub error_kind: Option<ErrorKind>,
+    #[serde(default)]
+    pub error_detail: Option<String>,
 }
 
 impl DestinationSummaryDto {
@@ -1033,6 +1060,12 @@ pub struct RemovableDriveDto {
     pub size_bytes: u64,
 }
 
+/// Result of `EjectDestination`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EjectDestinationResultDto {
+    pub outcome: EjectOutcome,
+}
+
 /// Skipped backup reason returned by `StartAllBackups`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkippedBackupDto {
@@ -1075,6 +1108,7 @@ impl ActiveRunProgressDto {
             kind: self.kind,
             phase: self.phase,
             percent_done: self.percent_done,
+            errors: self.errors,
         }
     }
 }

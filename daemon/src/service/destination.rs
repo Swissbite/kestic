@@ -85,6 +85,7 @@ impl DaemonCore {
         self.refuse_while_restoring(&id)?;
         self.claims.refuse_while_mounted(&id)?;
         self.refuse_while_key_flow(&id)?;
+        self.claims.refuse_while_kit_testing(&id)?;
         self.refuse_while_destination_active(&id)?;
         let mut next = self.config.clone();
         let removed = next.remove_destination(&id).map_err(|err| match err {
@@ -713,14 +714,24 @@ pub(crate) fn add_destination_unlocked(
     }
     normalize_new_destination_fields(&mut dest);
 
-    let (deps, _id_guard, _setup) = {
+    let (deps, monitor_bus, _id_guard, _setup) = {
         let mut guard = shared.lock_unpoisoned();
         let id_guard = claim_new_destination(shared, &mut guard, &mut dest)?;
         // The host key checked below stays in Kestic's `known_hosts` until the destination is
         // saved, even when another destination on the server is removed meanwhile.
         let setup = SftpSetupGuard::begin(shared, &mut guard, &dest);
-        (guard.restic_deps(), id_guard, setup)
+        (
+            guard.restic_deps(),
+            guard.monitor_bus.clone(),
+            id_guard,
+            setup,
+        )
     };
+    if let DestinationKind::Local { path } = &dest.kind {
+        crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            .unwrap_or_default()
+            .apply_to(&mut dest);
+    }
 
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
@@ -760,6 +771,17 @@ pub(crate) fn add_destination_unlocked(
         }
         if let Some(id) = &prepared.repository_id {
             let _ = guard.history.set_repository_id(&dest.id, id);
+        }
+        if dest.is_removable {
+            let now = guard.clock.now_utc();
+            let mut ds = guard.load_destination_maintenance_state(&dest.id);
+            ds.last_connected_at = Some(now);
+            ds.last_unplugged_reminded_at = None;
+            let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+            guard
+                .probes
+                .removable_connected
+                .insert(dest.id.clone(), true);
         }
         guard.ensure_baselines();
         guard.state_publication()
@@ -818,7 +840,7 @@ pub(crate) fn update_destination_password_unlocked(
         ));
     }
     // Held until the new password is stored, so no key flow starts while it changes.
-    let (dest, deps, _mark) = {
+    let (mut dest, deps, _mark) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -828,11 +850,17 @@ pub(crate) fn update_destination_password_unlocked(
         guard.refuse_while_restoring(&id)?;
         guard.claims.refuse_while_mounted(&id)?;
         guard.refuse_while_key_flow(&id)?;
+        guard.claims.refuse_while_kit_testing(&id)?;
         guard.refuse_while_meta(&dest)?;
         let claim = guard.claim_destination(shared, &dest, false)?;
         let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
         (dest, guard.restic_deps(), (claim, mark))
     };
+    let dir_guard = super::removable::probe_and_apply_removable_if_tracked(
+        shared,
+        &mut dest,
+        deps.clock.now_unix_secs(),
+    )?;
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
@@ -844,6 +872,7 @@ pub(crate) fn update_destination_password_unlocked(
     let candidate = SecretValue::from_str_secret(new_password);
     let updated_pw = verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
         .map_err(map_destination_err)?;
+    drop(dir_guard);
     let persist_result = {
         let mut guard = shared.lock_unpoisoned();
         let mut next = guard.config.clone();

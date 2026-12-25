@@ -1163,6 +1163,7 @@ dependencies = [
  "jiff",
  "kestic-core",
  "kestic-i18n",
+ "kestic-pdeathsig",
  "kestic-test-support",
  "rusqlite",
  "rustix",
@@ -1227,6 +1228,14 @@ dependencies = [
  "kestic-test-support",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kestic-pdeathsig"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]

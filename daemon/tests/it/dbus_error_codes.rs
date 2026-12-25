@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! D-Bus errors are typed codes (`docs/spec/dbus-api.md` §Fehler-Namen): every
+//! D-Bus errors are typed codes (`docs/spec/dbus-api.md` §Error Names): every
 //! `net.daester.Kestic.Error.*` variant survives the trip over D-Bus as the same variant, its
 //! error name is its code, and together the variants cover every `ServiceErrorCode`.
 
@@ -53,6 +53,7 @@ fn every_named_variant() -> Vec<KesticDbusError> {
         KesticDbusError::ReadOnlyDestination(d()),
         KesticDbusError::FuseUnavailable(d()),
         KesticDbusError::MountBusy(d()),
+        KesticDbusError::DriveBusy(d()),
         KesticDbusError::Internal(d()),
     ]
 }

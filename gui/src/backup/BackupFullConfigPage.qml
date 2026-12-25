@@ -16,6 +16,7 @@ ActionScrollablePage {
     required property string backupId
 
     property var backupData: rootWindow.findBackupData(backupId)
+    readonly property var destData: backupData ? rootWindow.findDestinationData(backupData.destinationId) : null
 
     readonly property var excludesObj: {
         if (!backupData || !backupData.excludesJson) return {};
@@ -84,6 +85,7 @@ ActionScrollablePage {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing / 2
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: navRow.rowTitle
                     font.bold: true
                     color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
@@ -111,6 +113,13 @@ ActionScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
         visible: backupData !== null
+
+        LiteralMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
 
         Kirigami.FormLayout {
             id: configurationForm
@@ -269,11 +278,14 @@ ActionScrollablePage {
         }
 
         Controls.Button {
+            id: fullConfigRunMaintenanceButton
+            objectName: "fullConfigRunMaintenanceButton"
             visible: backupData !== null && backupData.pendingForget
             icon.name: "view-refresh-symbolic"
-            text: i18n("Run Destination Maintenance Now")
-            Accessible.name: i18n("Run destination maintenance now")
-            onClicked: if (backupData) appBackend.runDestinationMaintenance(backupData.destinationId)
+            text: Texts.label("run_maintenance_now_ellipsis")
+            Accessible.name: text
+            enabled: backupData !== null && destData !== null && !destData.readOnly && !destData.busy && appBackend.daemon_usable
+            onClicked: if (backupData) rootWindow.openRunMaintenanceDialog(backupData.destinationId)
         }
     }
 }

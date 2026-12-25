@@ -35,6 +35,10 @@ ActionScrollablePage {
     onRunIdChanged: {
         logAutoFollow = true;
         hasLoadedDetailOnce = false;
+        notificationFocus = "";
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
     }
     onDetailLoadingChanged: {
         if (detailLoading) {
@@ -46,6 +50,11 @@ ActionScrollablePage {
         }
     }
     property int modelsUpdateCountWhileLoading: 0
+    property int destModelRevision: 0
+    readonly property var currentDestination: destModelRevision >= 0
+        && appBackend.selected_run_destination_id !== ""
+        ? rootWindow.findDestinationData(appBackend.selected_run_destination_id)
+        : null
     // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
     readonly property Item findField: logSearchField
     // The page opens with the focus on the tab «Result», which reads out the status of the run.
@@ -55,6 +64,7 @@ ActionScrollablePage {
     // Opened from a notification: "focus" or "fix" until the detail has loaded.
     property string notificationFocus: ""
     property int notificationFocusTries: 0
+    property int stateLoadingWaitTries: 0
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
@@ -85,6 +95,9 @@ ActionScrollablePage {
 
     // Loads the run's detail; the log filter applies once it has arrived.
     function refreshDetail() {
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         rootWindow.forgetPendingCall(detailRequest);
         detailRequest = -1;
         modelsUpdateCountWhileLoading = 0;
@@ -118,13 +131,22 @@ ActionScrollablePage {
     // Once the detail has loaded, focuses the run's recovery action or, without one, its status;
     // `fix` also runs the action.
     function focusAfterNotification(fix) {
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         notificationFocus = fix ? "fix" : "focus";
         refreshDetail();
     }
 
     function applyNotificationFocus() {
+        if (appBackend.selected_run_id !== page.runId) return;
+        if (appBackend.state_loading && stateLoadingWaitTries < 600) {
+            stateLoadingWaitTries += 1;
+            notificationFocusRetry.restart();
+            return;
+        }
         detailTabBar.currentIndex = 0;
-        var hasAction = appBackend.selected_run_error_action !== "";
+        var hasAction = page.canRunRecoveryAction();
         var button = hasAction ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
         // The error message builds its buttons only once it shows; until then, try again.
         if (hasAction && !button && notificationFocusTries < 40) {
@@ -135,25 +157,51 @@ ActionScrollablePage {
         var fix = notificationFocus === "fix";
         notificationFocus = "";
         notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         rootWindow.focusItemInPageStack(button ? button : runStatusLineLabel);
         if (fix && button) {
             runFixAction.trigger();
         }
     }
 
+    function canRunRecoveryAction() {
+        var action = appBackend.selected_run_error_action;
+        if (action === "") return false;
+        if (action === "add_to_excludes") {
+            return appBackend.selected_run_backup_id !== "";
+        }
+        if (action === "check_restic_source") {
+            return true;
+        }
+        if (action === "update_stored_password") {
+            return appBackend.selected_run_destination_id !== ""
+                && Boolean(page.currentDestination);
+        }
+        if (action === "unlock_repository") {
+            return appBackend.selected_run_destination_id !== ""
+                && Boolean(page.currentDestination)
+                && !page.currentDestination.readOnly;
+        }
+        return false;
+    }
+
     // Runs the action that fixes the run's error or warning, as the error message offers it.
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
-        var backup = rootWindow.findBackupData(appBackend.selected_run_backup_id);
+        var dest = page.currentDestination;
+        var hasDest = appBackend.selected_run_destination_id !== "" && Boolean(dest);
         if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
             rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
         } else if (action === "check_restic_source") {
             rootWindow.openSettingsWindow();
-        } else if (action === "update_stored_password" && backup) {
-            rootWindow.openUpdatePasswordDialog(backup.destinationId, backup.destinationName);
-        } else if (action === "unlock_repository" && backup) {
+        } else if (action === "update_stored_password" && hasDest) {
+            rootWindow.openUpdatePasswordDialog(
+                appBackend.selected_run_destination_id,
+                dest ? dest.name : appBackend.selected_run_destination_name
+            );
+        } else if (action === "unlock_repository" && hasDest) {
             // The destination detail offers to remove the lock.
-            rootWindow.openDestinationDetailById(backup.destinationId);
+            rootWindow.openDestinationDetailById(appBackend.selected_run_destination_id);
         } else {
             detailTabBar.currentIndex = 1;
         }
@@ -179,6 +227,7 @@ ActionScrollablePage {
     Component.onDestruction: {
         loadingIndicatorTimer.stop();
         activeLogRefreshTimer.stop();
+        notificationFocusRetry.stop();
         rootWindow.forgetPendingCall(detailRequest);
     }
 
@@ -246,6 +295,7 @@ ActionScrollablePage {
     Connections {
         target: appBackend
         function onModelsUpdated() {
+            page.destModelRevision += 1;
             runLogsModel.sync();
             if (page.detailRequest > 0) {
                 page.modelsUpdateCountWhileLoading += 1;
@@ -485,6 +535,7 @@ ActionScrollablePage {
                             readonly property var row: page.cleanUpRows[Math.floor(index / 3)]
                             readonly property int column: index % 3
                             objectName: "runCleanUpCell"
+                            textFormat: Text.PlainText
                             text: column === 0 ? row.label : (column === 1 ? row.blobs : row.size)
                             Layout.fillWidth: column === 0
                             Layout.alignment: column === 0 ? Qt.AlignLeft : Qt.AlignRight
@@ -507,7 +558,7 @@ ActionScrollablePage {
                         Kirigami.Action {
                             id: runFixAction
                             objectName: "runFixAction"
-                            visible: appBackend.selected_run_error_action !== ""
+                            visible: page.canRunRecoveryAction()
                             enabled: appBackend.daemon_usable
                             // The action opens the exclude rules; adding one path is the button
                             // in the list of unreadable files.
@@ -637,13 +688,21 @@ ActionScrollablePage {
                         Layout.fillWidth: true
                         Layout.columnSpan: logToolbar.searchOnOwnRow ? 4 : 1
                         Layout.minimumWidth: Math.min(logToolbar.searchMinimumWidth, logToolbar.width)
-                        placeholderText: i18n("Filter log lines…")
-                        Accessible.name: i18n("Filter log lines")
+                        placeholderText: i18n("Filter log lines")
+                        Accessible.name: placeholderText
                         // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                         focusSequences: []
-                        Controls.ToolTip.text: rootWindow.findShortcutText
-                        Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
+                        WrappedToolTip {
+                            focusRevision: logSearchField.text.length === 0 ? 1 : 0
+                            text: rootWindow.findShortcutText
+                            visible: {
+                                var hovered = logSearchField.hovered;
+                                var focused = logSearchField.activeFocus;
+                                return logSearchField.text.length === 0 && (hovered || focused)
+                                    && rootWindow.findShortcutText !== "";
+                            }
+                        }
                     }
 
                     Controls.ComboBox {
@@ -787,27 +846,18 @@ ActionScrollablePage {
                         onClicked: ListView.view.currentIndex = index
 
                         // In expert mode the raw line of the log file shows as plain-text tooltip.
-                        readonly property bool wantRawToolTip: appBackend.expert_mode && rawLine !== lineText
-                            && (hovered || (ListView.isCurrentItem && runLogsListView.activeFocus))
-                        onWantRawToolTipChanged: {
-                            if (wantRawToolTip) {
-                                rawLogTipTimer.restart();
-                            } else {
-                                rawLogTipTimer.stop();
-                                rawLogTip.close();
-                            }
-                        }
-
-                        Timer {
-                            id: rawLogTipTimer
-                            interval: Kirigami.Units.toolTipDelay
-                            onTriggered: if (logRow.wantRawToolTip) rawLogTip.open()
-                        }
-
                         WrappedToolTip {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
                             labelObjectName: "runLogRawToolTipLabel"
+                            focusRevision: logRow.ListView.isCurrentItem ? 1 : 0
+                            visible: {
+                                var hovered = logRow.hovered;
+                                var focused = logRow.ListView.isCurrentItem && runLogsListView.activeFocus;
+                                return appBackend.expert_mode && logRow.rawLine !== logRow.lineText
+                                    && (hovered || focused);
+                            }
+                            delay: Kirigami.Units.toolTipDelay
                             tipFont: Kirigami.Theme.fixedWidthFont
                             maxTipWidth: Kirigami.Units.gridUnit * 28
                             text: logRow.rawLine
@@ -823,6 +873,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "runLogTimeLabel"
+                                textFormat: Text.PlainText
                                 text: logRow.timeText
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: logRow.rowColor
@@ -846,6 +897,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "runLogSeverityLabel"
+                                textFormat: Text.PlainText
                                 text: logRow.severityText
                                 font.bold: logRow.level !== "info"
                                 color: logRow.rowColor

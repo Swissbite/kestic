@@ -59,6 +59,30 @@ msgstr ""
 msgid "Skipped by ‘Back Up All Now’: %1"
 msgstr ""
 
+#: daemon/src/service/removable.rs
+msgid "%1: Different drive connected"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "Backup on “%1” finished"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "You can safely remove the drive now."
+msgstr ""
+
 #: daemon/src/service/restore/preview.rs
 msgid "not assigned"
 msgstr ""
@@ -78,6 +102,18 @@ msgid "Restoring from %1"
 msgstr ""
 
 #: daemon/src/service/runtime.rs
+msgid "Backup partition on “%1” unmounted"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
+msgid "Could not safely remove “%1”"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
+msgid "Other partitions on the drive are still mounted."
+msgstr ""
+
+#: daemon/src/service/runtime.rs
 msgid "Some backups were skipped"
 msgstr ""
 
@@ -90,6 +126,16 @@ msgstr[1] ""
 #: daemon/src/service/schedule.rs
 msgid "%1: Backup overdue"
 msgstr ""
+
+#: daemon/src/service/schedule.rs
+msgid "%1: Drive not connected"
+msgstr ""
+
+#: daemon/src/service/schedule.rs
+msgid "Connect this drive to back up. Last connected %1 day ago."
+msgid_plural "Connect this drive to back up. Last connected %1 days ago."
+msgstr[0] ""
+msgstr[1] ""
 
 #: daemon/src/service/state/summary.rs
 msgid "Restore running"
@@ -244,6 +290,19 @@ msgid "A backup already exists here – Kestic will connect it."
 msgstr ""
 
 #: gui/src/backend/destinations.rs
+msgid ""
+"Backup partition unmounted. Other partitions on the drive are still mounted."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "Could not test the recovery kit."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "Drive safely removed. You can unplug it now."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
 msgid "No backup here yet – Kestic will create a new one."
 msgstr ""
 
@@ -253,6 +312,20 @@ msgstr ""
 
 #: gui/src/backend/destinations.rs
 msgid "Saved password updated"
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "This passphrase does not open the backups."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid ""
+"This password opens the backups, but it belongs to a different key than your "
+"recovery kit."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "This recovery kit opens the backups."
 msgstr ""
 
 #: gui/src/backend/diagnostics.rs
@@ -369,7 +442,7 @@ msgid "Add"
 msgstr ""
 
 #: gui/src/backup/BackupConditionsEditPage.qml
-msgid "Add Wi-Fi name (SSID)…"
+msgid "Add Wi-Fi name (SSID)"
 msgstr ""
 
 #: gui/src/backup/BackupConditionsEditPage.qml
@@ -480,10 +553,6 @@ msgid "Edit source folder"
 msgstr ""
 
 #: gui/src/backup/BackupDetailPage.qml
-msgid "Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’."
-msgstr ""
-
-#: gui/src/backup/BackupDetailPage.qml
 msgid "Exclude rules"
 msgstr ""
 
@@ -546,6 +615,12 @@ msgid "View last run"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "%1 folder path in Expert Rules no longer exists."
+msgid_plural "%1 folder paths in Expert Rules no longer exist."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "%1 more rule in restic syntax. Enable Expert Mode to edit it."
 msgid_plural "%1 more rules in restic syntax. Enable Expert Mode to edit them."
 msgstr[0] ""
@@ -565,6 +640,10 @@ msgid "Changes apply to future backups only. Existing snapshots do not change."
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Clean Up Missing Folders…"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Enable Expert Mode"
 msgstr ""
 
@@ -577,7 +656,7 @@ msgid "Enable Expert Mode…"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Enter relative or absolute path to test…"
+msgid "Enter relative or absolute path to test"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -613,6 +692,10 @@ msgid "File size limit value"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Folder no longer exists"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Ignore upper and lower case"
 msgstr ""
 
@@ -621,9 +704,7 @@ msgid "Ignore upper/lower case (--iexclude)"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid ""
-"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
-"‘%4’ instead."
+msgid "Import Folders from Expert Rules…"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -647,6 +728,10 @@ msgid "Remove excluded folder %1"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Remove line"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Repository of this destination (automatic)"
 msgstr ""
 
@@ -661,7 +746,7 @@ msgid "Templates"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Test Path…"
+msgid "Test Path"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -750,14 +835,6 @@ msgstr ""
 
 #: gui/src/backup/BackupFullConfigPage.qml
 msgid "Retention policy"
-msgstr ""
-
-#: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run Destination Maintenance Now"
-msgstr ""
-
-#: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run destination maintenance now"
 msgstr ""
 
 #: gui/src/backup/BackupFullConfigPage.qml
@@ -1108,6 +1185,16 @@ msgid "You have unsaved changes to retention rules."
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "At least"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid ""
+"Automatically backs up when this drive is connected, if the minimum interval "
+"has elapsed. Disconnected drives are never marked as overdue."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Backup frequency"
 msgstr ""
 
@@ -1117,6 +1204,10 @@ msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Choose start date"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Days before unplugged reminder"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
@@ -1159,6 +1250,14 @@ msgid ""
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval in hours"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Minute"
 msgstr ""
 
@@ -1195,6 +1294,16 @@ msgid "Start date: %1"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Unplugged drive:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Use custom reminder threshold (default: %1 day)"
+msgid_plural "Use custom reminder threshold (default: %1 days)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Use global default (%1 missed run)"
 msgid_plural "Use global default (%1 missed runs)"
 msgstr[0] ""
@@ -1211,6 +1320,12 @@ msgstr ""
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "day"
 msgid_plural "days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "day without connection"
+msgid_plural "days without connection"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1278,6 +1393,41 @@ msgstr ""
 msgid "New Backup…"
 msgstr ""
 
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Checking excluded folders…"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Clean Up Missing Folders"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Expert Rules · Line %1"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "No missing folders found."
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1 Entry"
+msgid_plural "Remove %1 Entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid ""
+"These excluded folders no longer exist on disk. Select the entries to remove:"
+msgstr ""
+
 #: gui/src/backup/ConditionOverrideDialog.qml
 msgid ""
 "One or more run conditions are currently not met. Start this backup anyway?"
@@ -1291,8 +1441,92 @@ msgstr ""
 msgid "Run Conditions Not Met"
 msgstr ""
 
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Already in Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Checking Expert Rules…"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Contains ‘..’"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Exception (!)"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Follows an exception (!)"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Glob pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1 Folder"
+msgid_plural "Import %1 Folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import Folders from Expert Rules"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Invalid pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "No folder paths can be imported from Expert Rules."
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk · Already in Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Regular file"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Relative pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid ""
+"Selected paths are moved to Excluded Folders without changing backup "
+"behaviour:"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Stays in Expert Rules"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Uses variable or ‘~’"
+msgstr ""
+
 #: gui/src/backup/RemoveBackupDialog.qml
 msgid "Backup removed from Kestic"
+msgstr ""
+
+#: gui/src/backup/RemoveBackupDialog.qml
+msgid "Remove Backup?"
 msgstr ""
 
 #: gui/src/backup/RemoveBackupDialog.qml
@@ -1674,10 +1908,6 @@ msgid "AC power only"
 msgstr ""
 
 #: gui/src/backup/summary_texts.rs
-msgid "Clean up: %1 · Verify: %2"
-msgstr ""
-
-#: gui/src/backup/summary_texts.rs
 msgid "Custom (%1)"
 msgstr ""
 
@@ -1767,6 +1997,16 @@ msgstr ""
 
 #: gui/src/backup/summary_texts.rs
 msgid "Weekly on %1 at %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most every %1 hour)"
+msgid_plural "When drive is connected (at most every %1 hours)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most once a day)"
 msgstr ""
 
 #: gui/src/backup/summary_texts.rs
@@ -2038,6 +2278,10 @@ msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Apply Retention Now…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Backups:"
 msgstr ""
 
@@ -2141,10 +2385,6 @@ msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Repository %1 · Format version %2"
-msgstr ""
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Run Maintenance Now"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -2946,10 +3186,6 @@ msgid "Orphaned metadata of %1 (adopted by %2)"
 msgstr ""
 
 #: gui/src/destination/ForeignCleanupDialog.qml
-msgid "Preview"
-msgstr ""
-
-#: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Preview failed"
 msgstr ""
 
@@ -3072,7 +3308,19 @@ msgid ""
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Checks whether your recovery kit opens this destination without saving the "
+"passphrase."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Creates a new kit; the previous one becomes invalid afterwards."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Enter the recovery passphrase from your stored kit to verify it still opens "
+"the backups. Kestic never stores this passphrase."
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3116,11 +3364,27 @@ msgid "Kit present · created on %1 · Key ID %2"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Last tested on %1"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "No Recovery Kit"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Not tested yet"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Once the new kit is active, the previous kit stops working."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase:"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3133,6 +3397,18 @@ msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "Renew Kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Still have your recovery kit handy? Test it now."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Test Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Testing recovery kit…"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3232,7 +3508,39 @@ msgid "Remove Destination"
 msgstr ""
 
 #: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Remove Destination?"
+msgstr ""
+
+#: gui/src/destination/RemoveDestinationDialog.qml
 msgid "Snapshots on this destination stay as they are."
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "%1 backup has pending retention cleanup."
+msgid_plural "%1 backups have pending retention cleanup."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Clean up: %1"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid ""
+"Maintenance applies pending retention rules and removes unused data on the "
+"destination. Removing snapshots and data cannot be undone."
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance?"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Verify: %1"
 msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml
@@ -3312,10 +3620,6 @@ msgid ""
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
-msgid "Later"
-msgstr ""
-
-#: gui/src/overview/OverviewPage.qml
 msgid "More actions for %1"
 msgstr ""
 
@@ -3324,7 +3628,15 @@ msgid "Restore Files"
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
+msgid "Safely Remove: %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
 msgid "Start all available backups"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Still have your recovery kit for ‘%1’ handy? Test it now."
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
@@ -4015,7 +4327,7 @@ msgid "Reset Filter"
 msgstr ""
 
 #: gui/src/run/HistoryPage.qml
-msgid "Search history…"
+msgid "Search history"
 msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
@@ -4052,10 +4364,6 @@ msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
 msgid "Filter log lines"
-msgstr ""
-
-#: gui/src/run/RunDetailPage.qml
-msgid "Filter log lines…"
 msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
@@ -4447,6 +4755,14 @@ msgid "Errors"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Every 12 months"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Every 6 months"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Expert mode"
 msgstr ""
 
@@ -4456,6 +4772,12 @@ msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Failed maintenance"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Gently reminds you on Overview and the kit page to verify your recovery kit. "
+"Never blocks backups."
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
@@ -4529,11 +4851,23 @@ msgid "Notify when backup is overdue"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Off"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Overdue backups"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Program:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder:"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
@@ -4697,10 +5031,6 @@ msgid "Command"
 msgstr ""
 
 #: gui/src/shared/ShowCommandDialog.qml
-msgid "Command · %1"
-msgstr ""
-
-#: gui/src/shared/ShowCommandDialog.qml
 msgid "restic command (without passwords):"
 msgstr ""
 
@@ -4767,6 +5097,12 @@ msgstr ""
 #: gui/src/status_texts.rs
 msgid "Cancelled"
 msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Drive not plugged in for %1 day"
+msgid_plural "Drive not plugged in for %1 days"
+msgstr[0] ""
+msgstr[1] ""
 
 #: gui/src/status_texts.rs
 msgid "Failed"
@@ -4972,6 +5308,10 @@ msgid "Clean Up (prune)"
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Clean up: %1 · Verify: %2"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Clear Selection"
 msgstr ""
 
@@ -5037,6 +5377,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Drive (%1)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Drive not plugged in"
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5129,6 +5473,26 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Kestic needs the helper program restic in version 0.18 or newer."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Later"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
+"‘%4’ instead."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ "
+"instead."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Line %1: ‘%2’ is redundant because it is already covered by ‘%3’."
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5260,11 +5624,11 @@ msgid "Please fill in all required fields."
 msgstr ""
 
 #: gui/src/ui_texts.rs
-msgid "Preview: What Would Be Backed Up?"
+msgid "Preview"
 msgstr ""
 
 #: gui/src/ui_texts.rs
-msgid "Preview…"
+msgid "Preview: What Would Be Backed Up?"
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5324,6 +5688,10 @@ msgid "Retention"
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Run Maintenance Now…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Run conditions"
 msgstr ""
 
@@ -5333,6 +5701,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "SFTP"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Safely remove this drive"
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5436,6 +5808,14 @@ msgid "Take Backups Over"
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Test Recovery Kit"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Test Recovery Kit…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Text files (*.txt)"
 msgstr ""
 
@@ -5511,6 +5891,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "What you need:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "When drive is connected"
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5884,6 +6268,12 @@ msgid "%1 does not exist; choose a folder"
 msgstr ""
 
 #: i18n/src/messages.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
 msgid "%1 hour ago"
 msgid_plural "%1 hours ago"
 msgstr[0] ""
@@ -5934,6 +6324,30 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "%1: restoring · %2"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "1 Hour"
@@ -6130,6 +6544,18 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "Currently running: %1 (%2)"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "Custom restic path is invalid (%1): %2"
@@ -6428,6 +6854,10 @@ msgid "Run conditions not met"
 msgstr ""
 
 #: i18n/src/messages.rs
+msgid "Safely Remove"
+msgstr ""
+
+#: i18n/src/messages.rs
 msgid "Saved password does not match"
 msgstr ""
 
@@ -6527,6 +6957,10 @@ msgstr ""
 msgid ""
 "The downloaded restic reports another version than its release. Nothing was "
 "installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The drive is still in use."
 msgstr ""
 
 #: i18n/src/messages.rs
@@ -6996,6 +7430,11 @@ msgid "A backup missed scheduled runs"
 msgstr ""
 
 #: packaging/kestic.notifyrc
+msgid ""
+"A backup on a removable drive finished and the drive can be safely removed"
+msgstr ""
+
+#: packaging/kestic.notifyrc
 msgid "A backup succeeded with unreadable files or open retention work"
 msgstr ""
 
@@ -7034,6 +7473,10 @@ msgstr ""
 
 #: packaging/kestic.notifyrc
 msgid "Manual backup cannot start"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Removable drive backup finished"
 msgstr ""
 
 #: packaging/kestic.notifyrc

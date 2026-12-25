@@ -94,8 +94,19 @@ ActionScrollablePage {
 
     // Opens the kit page of this destination; «Back» returns to the kit row.
     function openRecoveryKit() {
+        openRecoveryKitPage(false);
+    }
+
+    function openRecoveryKitAndTest() {
+        openRecoveryKitPage(true);
+    }
+
+    function openRecoveryKitPage(autoOpenTest) {
         rootWindow.nextTriggerItem = recoveryKitRow;
-        rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+        rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, {
+            destinationId: page.destinationId,
+            autoOpenTestDialog: Boolean(autoOpenTest),
+        }), 2);
     }
 
     // Opens the page «Take Backups Over» of this destination; «Back» returns to its row.
@@ -156,6 +167,15 @@ ActionScrollablePage {
             onTriggered: appBackend.checkAvailability(true)
         },
         Kirigami.Action {
+            objectName: "destSafelyRemoveAction"
+            icon.name: "media-eject-symbolic"
+            text: Texts.label("safely_remove")
+            visible: currentData !== null && currentData.isRemovable && currentData.reachable
+            enabled: currentData !== null && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+            tooltip: Texts.label("safely_remove_this_drive")
+            onTriggered: appBackend.ejectDestination(destinationId)
+        },
+        Kirigami.Action {
             objectName: "destEditConnectionAction"
             icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")
@@ -213,6 +233,14 @@ ActionScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
         visible: currentData !== null
+
+        LiteralMessage {
+            objectName: "destLastActionErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
 
         Kirigami.InlineMessage {
             objectName: "destReadOnlyBanner"
@@ -298,21 +326,21 @@ ActionScrollablePage {
             }
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "destPendingForgetBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: currentData !== null && currentData.pendingForgetCount > 0
-            text: currentData
+            plainText: currentData
                 ? i18np("%1 backup still waits for retention because the destination was locked.", "%1 backups still wait for retention because the destination was locked.", currentData.pendingForgetCount)
                 : ""
             actions: [
                 Kirigami.Action {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
-                    text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.daemon_usable
-                    onTriggered: appBackend.runDestinationMaintenance(destinationId)
+                    text: i18n("Apply Retention Now…")
+                    enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+                    onTriggered: rootWindow.openRunMaintenanceDialog(destinationId)
                 },
                 Kirigami.Action {
                     objectName: "destPendingForgetShowCommandAction"
@@ -456,6 +484,16 @@ ActionScrollablePage {
             }
         }
 
+        Controls.Button {
+            id: runDestinationMaintenanceButton
+            objectName: "runDestinationMaintenanceButton"
+            icon.name: "view-refresh-symbolic"
+            text: Texts.label("run_maintenance_now_ellipsis")
+            Accessible.name: text
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+            onClicked: rootWindow.openRunMaintenanceDialog(destinationId)
+        }
+
         NavRow {
             id: foreignCleanupRow
             objectName: "foreignCleanupRow"
@@ -529,6 +567,7 @@ ActionScrollablePage {
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: changeRepoPasswordRow.text
                     color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     elide: Text.ElideRight

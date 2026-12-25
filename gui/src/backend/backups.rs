@@ -763,6 +763,12 @@ fn command_texts(
     };
     let backup_id_str = backup_id.map(QString::to_string);
     let dest_id_str = destination_id.map(QString::to_string);
+    let pending_forget_ids: std::collections::HashSet<BackupId> = state
+        .backups
+        .iter()
+        .filter(|b| b.pending_forget)
+        .map(|b| b.backup.id.clone())
+        .collect();
     render_command_texts(
         &state.config,
         &resolved,
@@ -770,6 +776,7 @@ fn command_texts(
         backup_id_str.as_deref(),
         dest_id_str.as_deref(),
         retention,
+        &pending_forget_ids,
     )
 }
 
@@ -780,6 +787,7 @@ fn render_command_texts(
     backup_id: Option<&str>,
     destination_id: Option<&str>,
     retention: Option<RetentionPolicy>,
+    pending_forget_ids: &std::collections::HashSet<BackupId>,
 ) -> String {
     let backup = backup_id
         .and_then(|id| BackupId::parse(id).ok())
@@ -806,7 +814,19 @@ fn render_command_texts(
         return String::new();
     };
     let (state_dir, exe) = default_command_env();
-    let effective_backup = with_retention.as_ref().or(backup).or_else(|| {
+    let explicit_backup = with_retention.as_ref().or(backup);
+    let pending_forget_backups: Vec<&Backup> = if explicit_backup.is_none()
+        && kinds.contains(&CommandKind::ForgetPlan)
+    {
+        config
+            .backups
+            .iter()
+            .filter(|b| b.destination_id == destination.id && pending_forget_ids.contains(&b.id))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let fallback_backup = explicit_backup.or_else(|| {
         kinds
             .contains(&CommandKind::ForgetPlan)
             .then(|| {
@@ -817,18 +837,35 @@ fn render_command_texts(
             })
             .flatten()
     });
-    let ctx = CommandContext {
-        destination,
-        backup: effective_backup,
-        resolved,
-        kestic_binary: &exe,
-        state_dir: &state_dir,
-    };
-    kinds
-        .iter()
-        .filter_map(|kind| show_command(*kind, &ctx).ok())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut lines = Vec::new();
+    for kind in kinds {
+        if *kind == CommandKind::ForgetPlan && !pending_forget_backups.is_empty() {
+            for b in &pending_forget_backups {
+                let ctx = CommandContext {
+                    destination,
+                    backup: Some(b),
+                    resolved,
+                    kestic_binary: &exe,
+                    state_dir: &state_dir,
+                };
+                if let Ok(cmd) = show_command(*kind, &ctx) {
+                    lines.push(cmd);
+                }
+            }
+            continue;
+        }
+        let ctx = CommandContext {
+            destination,
+            backup: fallback_backup,
+            resolved,
+            kestic_binary: &exe,
+            state_dir: &state_dir,
+        };
+        if let Ok(cmd) = show_command(*kind, &ctx) {
+            lines.push(cmd);
+        }
+    }
+    lines.join("\n")
 }
 
 #[derive(Default, serde::Deserialize)]

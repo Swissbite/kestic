@@ -701,3 +701,167 @@ fn jobview_cancel_is_never_lost() {
         },
     );
 }
+
+fn json_stderr_errors(count: u64, during: &str) -> String {
+    (1..=count)
+        .map(|i| {
+            format!(
+                r#"{{"message_type":"error","error":{{"message":"open /f{i}: denied"}},"during":"{during}","item":"/f{i}"}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn wait_for_run_progress_errors(
+    signals: &KesticSignalCollector,
+    run_id: &str,
+    expected_errors: u64,
+    expected_pct: Option<f64>,
+) {
+    signals.wait_until(Duration::from_secs(20), |sigs| {
+        sigs.iter().any(|s| {
+            matches!(
+                s,
+                CapturedKesticSignal::RunProgress(p)
+                    if p.run_id == run_id
+                        && p.errors == expected_errors
+                        && expected_pct.is_none_or(|pct| (p.percent_done - pct).abs() < f64::EPSILON)
+            )
+        })
+    });
+}
+
+/// AC-M9-155-2 (F14, FR-12, FR-53): a running backup whose restic emits JSON `error` lines on
+/// stderr (plus non-JSON noise) reports (a) `errors == 3` live in `GetState` and `RunProgress`
+/// (with `#[serde(default)]` = 0), (b) `"3 errors"` in `JobViewV3.update` `infoMessage`,
+/// (c) burst pacing on `> 16` errors with exact total published on the next `status` line, and
+/// no error suffix when `errors == 0`.
+#[test]
+fn ac_m9_155_2_backup_live_error_count_in_progress_and_jobview() {
+    run_isolated_test(
+        "ac_m9_155_2_backup_live_error_count_in_progress_and_jobview",
+        "KESTIC_AC_M9_155_2_BACKUP_INNER",
+        |root| {
+            let legacy: kestic_daemon::dbus_api::ActiveRunProgressDto =
+                serde_json::from_value(serde_json::json!({
+                    "run_id": "r0", "backup_id": "b0", "backup_name": "Docs",
+                    "percent_done": 10.0, "bytes_done": 1, "total_bytes": 10,
+                    "speed_bps": 0, "seconds_remaining": 0
+                }))
+                .expect("legacy DTO deserializes");
+            assert_eq!(legacy.errors, 0, "(a) omitted errors defaults to 0");
+
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M9E1");
+            let client = &rig.daemon.client;
+            let bid = &fx.backup.id;
+            let signals = KesticSignalCollector::start(
+                &variant.bus_name("M9E1"),
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
+            let stdout_line = concat!(
+                r#"{"message_type":"status","percent_done":0.25,"files_done":3,"#,
+                r#""bytes_done":1048576,"total_bytes":4194304,"seconds_elapsed":1,"seconds_remaining":30}"#,
+                "\n",
+            );
+            let stderr_lines = format!("plain stderr noise\n{}", json_stderr_errors(3, "archival"));
+            rig.wrapper
+                .hold_with_output_and_stderr("backup", stdout_line, &stderr_lines);
+            let run_id = client.start_backup(&fx.backup_id_str).expect("start run");
+
+            // (a) live errors == 3 in GetState and RunProgress signal while still held.
+            let state = wait_for_state(client, Duration::from_secs(20), "errors == 3", |s| {
+                s.overall.active_run_progress.as_ref().is_some_and(|p| {
+                    p.errors == 3 && p.phase == kestic_i18n::codes::RunProgressPhase::ScanFinished
+                })
+            });
+            assert_eq!(
+                state.overall.active_run_progress.expect("progress").errors,
+                3,
+                "(a) live error count in GetState"
+            );
+            wait_for_run_progress_errors(&signals, &run_id, 3, None);
+
+            // (b) Plasma JobViewV3.update carries "25%" and "3 errors".
+            wait_until("job view shows 3 errors", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("25%") && msg.contains("3 errors"))
+            });
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "run finished", |s| {
+                backup_summary(s, bid).active_run.is_none()
+            });
+
+            // (b) Clean run with errors == 0 omits error suffix.
+            rec.updates.lock().expect("lock").clear();
+            rig.wrapper.hold_with_output("backup", stdout_line);
+            client.start_backup(&fx.backup_id_str).expect("clean run");
+            wait_until("clean job view 25%", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("25%"))
+            });
+            assert!(
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .all(|(_, msg)| !msg.contains("error")),
+                "(b) clean run infoMessage must omit error suffix: {:?}",
+                rec.updates.lock().expect("lock")
+            );
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "clean done", |s| {
+                backup_summary(s, bid).active_run.is_none()
+            });
+
+            // (c) Burst of 20 errors paces >16 on frozen clock; next status publishes exact 20.
+            rec.updates.lock().expect("lock").clear();
+            let burst_stderr = json_stderr_errors(20, "archival");
+            rig.wrapper
+                .hold_with_output_and_stderr("backup", "", &burst_stderr);
+            let burst_id = client.start_backup(&fx.backup_id_str).expect("burst run");
+            wait_for_run_progress_errors(&signals, &burst_id, 16, None);
+            let before_max = signals
+                .snapshot()
+                .into_iter()
+                .filter_map(|s| match s {
+                    CapturedKesticSignal::RunProgress(p) if p.run_id == burst_id => Some(p.errors),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0);
+            assert_eq!(before_max, 16, "(c) errors 17..=20 paced before status");
+            let next_status = concat!(
+                r#"{"message_type":"status","percent_done":0.5,"files_done":6,"#,
+                r#""bytes_done":2097152,"total_bytes":4194304,"seconds_elapsed":2,"seconds_remaining":15}"#,
+                "\n",
+            );
+            rig.wrapper.send_held_status("backup", next_status);
+            wait_for_run_progress_errors(&signals, &burst_id, 20, Some(50.0));
+            wait_until("job view shows 20 errors at 50%", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 50 && msg.contains("20 errors"))
+            });
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "burst done", |s| {
+                backup_summary(s, bid).active_run.is_none()
+            });
+            rig.daemon.stop();
+        },
+    );
+}

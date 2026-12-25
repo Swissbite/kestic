@@ -22,6 +22,7 @@ Item {
     readonly property alias renameBackupDialog: renameBackupDialog
     readonly property alias removeBackupDialog: removeBackupDialog
     readonly property alias removeDestinationDialog: removeDestinationDialog
+    readonly property alias runMaintenanceDialog: runMaintenanceDialog
     readonly property alias quitConfirmDialog: quitConfirmDialog
     readonly property alias conditionOverrideDialog: conditionOverrideDialog
     readonly property alias unsavedTabSwitchDialog: unsavedTabSwitchDialog
@@ -78,6 +79,12 @@ Item {
         appBackend: host.appBackend
         destId: host.rootWindow.removeDestId
         destName: host.rootWindow.removeDestName
+    }
+
+    RunMaintenanceDialog {
+        id: runMaintenanceDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
     }
 
     QuitConfirmDialog {

@@ -13,8 +13,9 @@ use crate::notifications::{
     warning_actions,
 };
 use crate::service::destination::availability::{
-    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
-    unlockable_stale_lock_count,
+    DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
@@ -22,14 +23,15 @@ use crate::service::error::{
     localized_source_check_reason,
 };
 use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_post_backup_recheck};
+use crate::service::removable::trigger_pending_removable_reprobe;
 use crate::service::restore::runner::start_pending_restores;
-use crate::service::run::progress::publish_run_progress;
+use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
     JobViewProgress, RunSupervision, SupervisionConfig, update_job_view, write_run_log_best_effort,
 };
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
-use kestic_core::backup::progress::BackupProgressTracker;
+use kestic_core::backup::progress::{BackupProgress, BackupProgressTracker};
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_after_host_key_check,
     execute_retention, is_forget_lock_failure,
@@ -38,7 +40,7 @@ use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
 use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus,
+    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus, Schedule,
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
@@ -53,7 +55,8 @@ use kestic_core::run::errors::{
 use kestic_core::run::history::BackoffKind;
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::schedule::scheduler::{
-    self, SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,
+    self, BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT, SystemEnvironment, UnmetPrecondition,
+    evaluate_run_conditions, is_pause_active, mark_backup_slot_handled,
     record_backup_backoff_failure,
 };
 use kestic_core::secrets::SecretKind;
@@ -165,6 +168,10 @@ fn handle_backup_precheck_failure(
     is_scheduled: bool,
 ) -> KesticServiceErr {
     let now = guard.clock.now_utc();
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let source_ok = source_status.is_ok();
     let reason = if !source_ok {
         BlockedReason::SourceUnavailable
@@ -180,7 +187,10 @@ fn handle_backup_precheck_failure(
     if is_scheduled {
         if !source_ok {
             upsert_pending_run_entry(guard, backup, PendingReason::SourceUnavailable, source_body);
-        } else {
+        } else if !matches!(backup.schedule, Schedule::OnConnect { .. })
+            && (!dest.is_removable_or_legacy_media()
+                || guard.probes.dest_uuid_mismatch.contains(&dest.id))
+        {
             let mut rs = guard.load_backup_runtime_state(&backup.id);
             record_backup_backoff_failure(&mut rs, now, Some(BackoffKind::Network));
             let _ = guard.store_backup_runtime_state(&backup.id, &rs);
@@ -244,6 +254,10 @@ fn handle_backup_unmet_conditions(
     dest: &Destination,
     unmet_conditions: &[UnmetPrecondition],
 ) -> KesticServiceErr {
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let body = guard.localized_unmet_conditions(unmet_conditions);
     notify_manual_run_blocked(
         guard,
@@ -260,6 +274,7 @@ struct LaunchedBackupRun {
     run: Run,
     cancel: CancelHandle,
     conn_opt: Option<Connection>,
+    on_connect_armed_at: Option<time::OffsetDateTime>,
 }
 
 fn launch_backup_run_record(
@@ -276,6 +291,7 @@ fn launch_backup_run_record(
     let _ = guard.delete_pending_runs_cached(&backup.id);
     guard.sleep_interrupted_backups.remove(&backup.id);
     guard.ephemeral.remove_queued_backup(&backup.id);
+    let on_connect_armed_at = guard.ephemeral.armed_on_connect.remove(&backup.id);
 
     let pending_other_backups: Vec<Backup> = guard
         .config
@@ -309,6 +325,7 @@ fn launch_backup_run_record(
         run,
         cancel,
         conn_opt,
+        on_connect_armed_at,
     })
 }
 
@@ -339,13 +356,31 @@ fn start_backup_internal(
         &ctx.mount_inspector,
     );
     let source_ok = source_status.is_ok();
-    let (dest_res, preflight_stop_err) = if source_ok {
-        match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
-            Err(err) if err.stops_before_restic() => (Ok(()), Some(err)),
-            other => (other, None),
+    let (mut dest_res, preflight_stop_err, removable_probe) = if source_ok {
+        let rem_probe =
+            probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
+        if let Some(ref probe) = rem_probe
+            && !probe.availability.reachable
+        {
+            (
+                Err(DestinationError::Unreachable(
+                    probe
+                        .availability
+                        .detail
+                        .clone()
+                        .unwrap_or_else(|| "removable destination unavailable".to_string()),
+                )),
+                None,
+                rem_probe,
+            )
+        } else {
+            match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
+                Err(err) if err.stops_before_restic() => (Ok(()), Some(err), rem_probe),
+                other => (other, None, rem_probe),
+            }
         }
     } else {
-        (Ok(()), None)
+        (Ok(()), None, None)
     };
     let unmet_conditions =
         if source_ok && dest_res.is_ok() && !is_scheduled && !allow_condition_override {
@@ -354,56 +389,70 @@ fn start_backup_internal(
             Vec::new()
         };
 
-    let launched = {
+    let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
         if guard.stopping() {
             guard.release_claim(&ctx.dest.id, &mut ctx.claim_guard);
-            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
-        }
-        if is_scheduled && guard.sleep_in_progress {
+            Err(KesticServiceErr::Internal(STOPPING.to_string()))
+        } else if is_scheduled && guard.sleep_in_progress {
             guard.release_claim(&ctx.dest.id, &mut ctx.claim_guard);
-            return Err(KesticServiceErr::SleepInProgress);
-        }
-
-        let now = guard.clock.now_utc();
-        guard
-            .probes
-            .source_availability
-            .insert(ctx.backup.id.clone(), source_status.clone());
-        if source_ok {
-            let dto = DestinationAvailabilityDto::from_probe(
-                &ctx.dest.id,
-                &dest_res,
-                now.unix_timestamp(),
-            );
+            Err(KesticServiceErr::SleepInProgress)
+        } else {
+            let now = guard.clock.now_utc();
             guard
                 .probes
-                .record_dest_availability(ctx.dest.id.clone(), dto);
-        }
+                .source_availability
+                .insert(ctx.backup.id.clone(), source_status.clone());
+            if source_ok {
+                if let Some(probe) = removable_probe {
+                    let (notices, unreachable) =
+                        apply_single_removable_probe(&mut guard, &ctx.dest.id, probe, now, true);
+                    if let Some(detail) = unreachable {
+                        dest_res = Err(DestinationError::Unreachable(detail));
+                    }
+                    dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+                } else {
+                    let dto = DestinationAvailabilityDto::from_probe(
+                        &ctx.dest.id,
+                        &dest_res,
+                        now.unix_timestamp(),
+                    );
+                    guard
+                        .probes
+                        .record_dest_availability(ctx.dest.id.clone(), dto);
+                }
+            }
 
-        if !source_ok || dest_res.is_err() {
-            return Err(handle_backup_precheck_failure(
-                &mut guard,
-                &mut ctx.claim_guard,
-                &ctx.backup,
-                &ctx.dest,
-                &source_status,
-                dest_res,
-                is_scheduled,
-            ));
+            if !source_ok || dest_res.is_err() {
+                Err(handle_backup_precheck_failure(
+                    &mut guard,
+                    &mut ctx.claim_guard,
+                    &ctx.backup,
+                    &ctx.dest,
+                    &source_status,
+                    dest_res,
+                    is_scheduled,
+                ))
+            } else if !unmet_conditions.is_empty() {
+                Err(handle_backup_unmet_conditions(
+                    &mut guard,
+                    &mut ctx.claim_guard,
+                    &ctx.backup,
+                    &ctx.dest,
+                    &unmet_conditions,
+                ))
+            } else {
+                launch_backup_run_record(&mut guard, &mut ctx.claim_guard, &ctx.backup, &ctx.dest)
+            }
         }
-        if !unmet_conditions.is_empty() {
-            return Err(handle_backup_unmet_conditions(
-                &mut guard,
-                &mut ctx.claim_guard,
-                &ctx.backup,
-                &ctx.dest,
-                &unmet_conditions,
-            ));
+    };
+    let launched = match launch_res {
+        Ok(launched) => launched,
+        Err(err) => {
+            trigger_pending_removable_reprobe(shared, &ctx.dest.id);
+            return Err(err);
         }
-
-        launch_backup_run_record(&mut guard, &mut ctx.claim_guard, &ctx.backup, &ctx.dest)?
     };
 
     let run_id_str = launched.run.id().as_str().to_string();
@@ -418,6 +467,7 @@ fn start_backup_internal(
             run: launched.run,
             cancel: launched.cancel,
             is_scheduled,
+            on_connect_armed_at: launched.on_connect_armed_at,
             conn_opt: launched.conn_opt,
             preflight_stop_err,
         });
@@ -434,6 +484,7 @@ struct BackupWorkerArgs {
     run: Run,
     cancel: CancelHandle,
     is_scheduled: bool,
+    on_connect_armed_at: Option<time::OffsetDateTime>,
     conn_opt: Option<Connection>,
     preflight_stop_err: Option<DestinationError>,
 }
@@ -448,14 +499,16 @@ struct BackupProgressReporter<'a> {
     conn_opt: Option<&'a Connection>,
     /// Phase and highest percentage shown so far (no jumping percentage).
     tracker: BackupProgressTracker,
+    last_progress: BackupProgress,
+    errors: u64,
+    last_error_published_at: Option<time::OffsetDateTime>,
 }
 
 impl BackupProgressReporter<'_> {
-    fn report(&mut self, st: &ResticStatusMessage) {
-        let elapsed_secs = u64::try_from(self.clock.now_unix_secs() - self.start_unix)
+    fn publish(&self, p: BackupProgress, now: time::OffsetDateTime) {
+        let elapsed_secs = u64::try_from(now.unix_timestamp() - self.start_unix)
             .unwrap_or(0)
             .max(1);
-        let p = self.tracker.update(st);
 
         if let Some(jv) = self.job_view {
             update_job_view(
@@ -469,6 +522,7 @@ impl BackupProgressReporter<'_> {
                     total_bytes: p.total_bytes,
                     speed_bps: p.speed_bps,
                     elapsed_secs,
+                    errors: self.errors,
                 },
             );
         }
@@ -481,7 +535,25 @@ impl BackupProgressReporter<'_> {
             progress.files_done = p.files_done;
             progress.speed_bps = p.speed_bps;
             progress.seconds_remaining = p.seconds_remaining.unwrap_or(0);
+            progress.errors = self.errors;
         });
+    }
+
+    fn report(&mut self, st: &ResticStatusMessage) {
+        let now = self.clock.now_utc();
+        let p = self.tracker.update(st);
+        self.last_progress = p;
+        self.last_error_published_at = Some(now);
+        self.publish(p, now);
+    }
+
+    fn report_error(&mut self) {
+        let now = self.clock.now_utc();
+        self.errors = self.errors.saturating_add(1);
+        if should_publish_error(self.errors, self.last_error_published_at, now) {
+            self.last_error_published_at = Some(now);
+            self.publish(self.last_progress, now);
+        }
     }
 }
 
@@ -511,6 +583,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         mut run,
         cancel,
         is_scheduled,
+        on_connect_armed_at,
         conn_opt,
         preflight_stop_err,
     } = args;
@@ -542,13 +615,19 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         run_id: &run_id,
         conn_opt: conn_opt.as_ref(),
         tracker: BackupProgressTracker::new(),
+        last_progress: BackupProgress::default(),
+        errors: 0,
+        last_error_published_at: None,
     };
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&ctx.dest);
     let exec_res = if let Some(err) = preflight_stop_err {
         Err(BackupRunError::Destination(err))
     } else {
         execute_backup_after_host_key_check(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
-            if let ResticStreamEvent::Status(st) = ev {
-                reporter.report(st);
+            match ev {
+                ResticStreamEvent::Status(st) => reporter.report(st),
+                ResticStreamEvent::Error(_) => reporter.report_error(),
+                _ => {}
             }
         })
     };
@@ -606,16 +685,34 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
     if let Some(jv) = supervision.job_view.take() {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
     }
+    drop(dir_guard);
 
-    let recheck = finalize_backup_run_state(
-        &shared_worker,
-        &ctx,
-        &run,
+    // Re-probe a removable destination outside the DaemonCore lock on transient OnConnect failure
+    // so a mid-run disconnect (whose MountChanged was deferred while the run held a claim) is
+    // detected immediately instead of re-arming backoff and silently deleting the Pending run.
+    let removable_still_connected = if outcome.transient_backoff_kind.is_some()
+        && matches!(ctx.backup.schedule, Schedule::OnConnect { .. })
+    {
+        let mut probe_dest = ctx.dest.clone();
+        probe_removable_for_run(&shared_worker, &mut probe_dest, clock.now_unix_secs())
+            .is_none_or(|probe| probe.connected)
+    } else {
+        true
+    };
+
+    let recheck = finalize_backup_run_state(FinalizeBackupArgs {
+        shared_worker: &shared_worker,
+        ctx: &ctx,
+        run: &mut run,
         outcome,
-        &secret_strs,
-        supervision.logind.as_mut(),
-        conn_opt.as_ref(),
-    );
+        on_connect: OnConnectBackoffContext {
+            armed_at: on_connect_armed_at,
+            removable_still_connected,
+        },
+        secret_strs: &secret_strs,
+        logind_sleep_guard: supervision.logind.as_mut(),
+        conn_opt: conn_opt.as_ref(),
+    });
 
     // After the run has ended, so the extra `snapshots` call neither keeps it running nor blocks
     // queued backups or restores from taking the destination.
@@ -628,6 +725,8 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
             recheck_guard,
         );
     }
+    maybe_emit_removable_safe_notice(&shared_worker, &ctx.dest.id);
+    trigger_pending_removable_reprobe(&shared_worker, &ctx.dest.id);
 }
 
 /// The exit code a run that failed with `err` records: none where the source or the destination
@@ -678,6 +777,7 @@ fn process_backup_exec_result(
             run,
             &err,
             ctx.interruption,
+            ctx.cancel.is_cancelled(),
             ctx.is_scheduled,
             ctx.secret_strs,
         ),
@@ -716,6 +816,52 @@ struct BackupExecContext<'a> {
     secret_strs: &'a [&'a str],
 }
 
+fn format_backup_result_summary(
+    status: RunStatus,
+    presentation: &kestic_core::restic::ErrorPresentation,
+    interruption: Option<Interruption>,
+    secret_strs: &[&str],
+) -> (
+    Option<ErrorKind>,
+    Option<kestic_i18n::codes::InterruptionReason>,
+    Option<String>,
+) {
+    if let Some(cause) = interruption {
+        return (None, Some(cause.reason()), Some(cause.summary()));
+    }
+    if matches!(status, RunStatus::Error | RunStatus::Warning) {
+        let error_kind = Some(presentation.kind.error_kind());
+        let base = localized_failure_summary(&presentation.kind);
+        let raw = presentation
+            .raw_detail
+            .as_deref()
+            .map_or_default(|d| redact_secrets(d, secret_strs));
+        let summary = if raw.is_empty() {
+            base
+        } else if raw.starts_with("subprocess ssh: ")
+            && matches!(
+                presentation.kind,
+                ResticFailureKind::BackendAuthFailed
+                    | ResticFailureKind::HostKeyUnknown
+                    | ResticFailureKind::HostKeyChanged
+            )
+        {
+            // ssh's line starts the summary: the run's error kind is read back only from a
+            // summary that starts with it, never from a file name or banner after other text.
+            format!("{raw} ({base})")
+        } else {
+            let base_head = base.strip_suffix('.').unwrap_or(&base);
+            format!("{base_head}: {raw}")
+        };
+        return (error_kind, None, Some(summary));
+    }
+    (
+        None,
+        None,
+        Some(localized_failure_summary(&presentation.kind)),
+    )
+}
+
 fn process_backup_success_result(
     ctx: BackupExecContext<'_>,
     run: &mut Run,
@@ -750,42 +896,16 @@ fn process_backup_success_result(
         let _ = run.set_backup_stats(stats);
     }
     let mut pending_reason = None;
-    let mut error_kind = None;
-    let mut interruption_reason = None;
+    let (mut error_kind, interruption_reason, mut summary) =
+        format_backup_result_summary(status, &res.presentation, interruption, secret_strs);
 
-    let mut summary = if let Some(cause) = interruption {
-        interruption_reason = Some(cause.reason());
-        Some(cause.summary())
-    } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
-        error_kind = Some(res.presentation.kind.error_kind());
-        let base = localized_failure_summary(&res.presentation.kind);
-        let raw = res
-            .presentation
-            .raw_detail
-            .as_deref()
-            .map_or_default(|d| redact_secrets(d, secret_strs));
-        Some(if raw.is_empty() {
-            base
-        } else if raw.starts_with("subprocess ssh: ")
-            && matches!(
-                res.presentation.kind,
-                ResticFailureKind::BackendAuthFailed
-                    | ResticFailureKind::HostKeyUnknown
-                    | ResticFailureKind::HostKeyChanged
-            )
-        {
-            // ssh's line starts the summary: the run's error kind is read back only from a
-            // summary that starts with it, never from a file name or banner after other text.
-            format!("{raw} ({base})")
-        } else {
-            let base_head = base.strip_suffix('.').unwrap_or(&base);
-            format!("{base_head}: {raw}")
-        })
-    } else {
-        Some(localized_failure_summary(&res.presentation.kind))
-    };
-
-    if !sleep_interrupted
+    let cancelled = !sleep_interrupted && cancel.is_cancelled();
+    if cancelled {
+        status = RunStatus::Cancelled;
+        error_kind = None;
+        pending_reason = None;
+        summary = Some(tr(&ErrorKind::Cancelled.message(None, false)));
+    } else if !sleep_interrupted
         && (backup_exit == 11
             || matches!(res.presentation.kind, ResticFailureKind::RepositoryLocked))
     {
@@ -885,6 +1005,7 @@ fn process_backup_error_result(
     run: &mut Run,
     err: &BackupRunError,
     interruption: Option<Interruption>,
+    cancelled: bool,
     is_scheduled: bool,
     secret_strs: &[&str],
 ) -> BackupPostExecOutcome {
@@ -895,6 +1016,12 @@ fn process_backup_error_result(
     let (status, exit_code, msg) = if let Some(cause) = interruption {
         interruption_reason = Some(cause.reason());
         (RunStatus::Interrupted, None, cause.summary())
+    } else if cancelled {
+        (
+            RunStatus::Cancelled,
+            None,
+            tr(&ErrorKind::Cancelled.message(None, false)),
+        )
     } else if is_scheduled
         && matches!(
             err,
@@ -1039,15 +1166,126 @@ pub(in crate::service) fn record_retention(
     }
 }
 
-fn finalize_backup_run_state(
-    shared_worker: &Arc<Mutex<DaemonCore>>,
+#[derive(Clone, Copy)]
+struct OnConnectBackoffContext {
+    armed_at: Option<time::OffsetDateTime>,
+    removable_still_connected: bool,
+}
+
+/// Applies transient backoff state for a scheduled backup run; for `Schedule::OnConnect`, keeps
+/// `(backup_id, armed_at)` armed while connected and within retry limits, or disarms and surfaces
+/// a visible `RunStatus::Error` upon exhaustion (4th failure) or disconnect. Returns `true` when
+/// the backup was paused while running so the caller removes the deferred `Pending` row.
+fn apply_transient_backoff_state(
+    guard: &mut DaemonCore,
     ctx: &BackupClaimContext,
-    run: &Run,
+    run: &mut Run,
+    outcome: &mut BackupPostExecOutcome,
+    kind: BackoffKind,
+    on_connect: OnConnectBackoffContext,
+    finish_now: time::OffsetDateTime,
+) -> bool {
+    let mut rs = guard.load_backup_runtime_state(&ctx.backup.id);
+    record_backup_backoff_failure(&mut rs, finish_now, Some(kind));
+    let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
+
+    if !matches!(ctx.backup.schedule, Schedule::OnConnect { .. }) {
+        if kind == BackoffKind::Network {
+            guard.probes.record_dest_availability(
+                ctx.dest.id.clone(),
+                DestinationAvailabilityDto {
+                    destination_id: ctx.dest.id.as_str().to_string(),
+                    reachable: false,
+                    detail: run.summary_message().map(str::to_owned),
+                    checked_at_unix: finish_now.unix_timestamp(),
+                },
+            );
+        }
+        return false;
+    }
+
+    let still_on_connect = guard
+        .config
+        .backup(&ctx.backup.id)
+        .is_some_and(|b| matches!(b.schedule, Schedule::OnConnect { .. }));
+    let global_pause = guard.global_pause_cached();
+    let paused = is_pause_active(global_pause.as_ref(), finish_now)
+        || is_pause_active(rs.pause.as_ref(), finish_now);
+    let dest_connected = on_connect.removable_still_connected
+        && guard.probes.removable_connected.get(&ctx.dest.id).copied() != Some(false);
+    if kind == BackoffKind::Network && !dest_connected {
+        guard.probes.record_dest_availability(
+            ctx.dest.id.clone(),
+            DestinationAvailabilityDto {
+                destination_id: ctx.dest.id.as_str().to_string(),
+                reachable: false,
+                detail: run.summary_message().map(str::to_owned),
+                checked_at_unix: finish_now.unix_timestamp(),
+            },
+        );
+    }
+
+    let can_retry = still_on_connect
+        && !paused
+        && !guard.stopping()
+        && dest_connected
+        && rs.backoff_attempt < BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
+    if can_retry {
+        let armed_at = on_connect
+            .armed_at
+            .unwrap_or_else(|| run.started_at())
+            .min(finish_now);
+        guard
+            .ephemeral
+            .armed_on_connect
+            .insert(ctx.backup.id.clone(), armed_at);
+        if kind == BackoffKind::Network {
+            let _ = run.update_pending(PendingReason::Backoff, None);
+            outcome.pending_reason = Some(PendingReason::Backoff);
+        }
+        false
+    } else {
+        guard.ephemeral.armed_on_connect.remove(&ctx.backup.id);
+        if !paused && !guard.stopping() {
+            let err_kind = match kind {
+                BackoffKind::Lock => ErrorKind::Locked,
+                BackoffKind::Network => ErrorKind::DestinationUnreachable,
+            };
+            outcome.final_status = RunStatus::Error;
+            outcome.pending_reason = None;
+            outcome.error_kind = Some(err_kind);
+            let _ = run.finish_error(ctx.deps.clock.as_ref(), outcome.exit_code, Some(err_kind));
+            false
+        } else {
+            paused
+        }
+    }
+}
+
+struct FinalizeBackupArgs<'a> {
+    shared_worker: &'a Arc<Mutex<DaemonCore>>,
+    ctx: &'a BackupClaimContext,
+    run: &'a mut Run,
     outcome: BackupPostExecOutcome,
-    secret_strs: &[&str],
-    logind_sleep_guard: Option<&mut LogindSleepInhibitor>,
-    conn_opt: Option<&Connection>,
+    on_connect: OnConnectBackoffContext,
+    secret_strs: &'a [&'a str],
+    logind_sleep_guard: Option<&'a mut LogindSleepInhibitor>,
+    conn_opt: Option<&'a Connection>,
+}
+
+fn finalize_backup_run_state(
+    args: FinalizeBackupArgs<'_>,
 ) -> Option<(Destination, MetaDispatchGuard)> {
+    let FinalizeBackupArgs {
+        shared_worker,
+        ctx,
+        run,
+        mut outcome,
+        on_connect,
+        secret_strs,
+        logind_sleep_guard,
+        conn_opt,
+    } = args;
     let run_id = run.id().clone();
     let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
     // Declared before `guard` so a panic unwind drops the mutex guard before `MetaDispatchGuard`.
@@ -1076,32 +1314,35 @@ fn finalize_backup_run_state(
         }
 
         let finish_now = ctx.deps.clock.now_utc();
+        let mut clear_paused_pending = false;
         if let Some(kind) = outcome.transient_backoff_kind {
-            if kind == BackoffKind::Network {
-                guard.probes.record_dest_availability(
-                    ctx.dest.id.clone(),
-                    DestinationAvailabilityDto {
-                        destination_id: ctx.dest.id.as_str().to_string(),
-                        reachable: false,
-                        detail: run.summary_message().map(str::to_owned),
-                        checked_at_unix: finish_now.unix_timestamp(),
-                    },
-                );
-            }
-            let mut rs = guard.load_backup_runtime_state(&ctx.backup.id);
-            record_backup_backoff_failure(&mut rs, finish_now, Some(kind));
-            let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
+            clear_paused_pending = apply_transient_backoff_state(
+                &mut guard,
+                ctx,
+                run,
+                &mut outcome,
+                kind,
+                on_connect,
+                finish_now,
+            );
         } else if matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning) {
             let mut rs = guard.load_backup_runtime_state(&ctx.backup.id);
             scheduler::clear_backup_backoff(&mut rs);
             rs.last_overdue_notified_at = None;
             rs.overdue_anchor_at = Some(finish_now);
             let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
+            if ctx.dest.is_removable_or_legacy_media() {
+                let mut ds = guard.load_destination_maintenance_state(&ctx.dest.id);
+                ds.last_connected_at = Some(finish_now);
+                ds.last_unplugged_reminded_at = None;
+                let _ = guard.store_destination_maintenance_state(&ctx.dest.id, &ds);
+            }
         } else if (outcome.final_status == RunStatus::Error
             && outcome.exit_code.is_some()
             && !run_blocks_schedule(run, Transport::of(&ctx.dest.kind)))
             || (outcome.final_status == RunStatus::Cancelled
-                && !guard.shutdown_flag.load(Ordering::SeqCst))
+                && !guard.shutdown_flag.load(Ordering::SeqCst)
+                && !matches!(ctx.backup.schedule, Schedule::OnConnect { .. }))
         {
             // Alert-only restic errors (neither transient nor blocking) and user cancels count
             // as handling the due slot: no restart before the next regular slot. Permanent
@@ -1119,6 +1360,9 @@ fn finalize_backup_run_state(
         if let Err(err) = guard.upsert_run_cached(run, secret_strs) {
             eprintln!("kestic-daemon: failed to record finished run {run_id} in history: {err}");
         }
+        if clear_paused_pending {
+            let _ = guard.delete_pending_runs_cached(&ctx.backup.id);
+        }
         if let Err(err) = guard
             .history
             .prune_logs_for_backup(&ctx.backup.id, ctx.deps.clock.as_ref())
@@ -1132,6 +1376,19 @@ fn finalize_backup_run_state(
             recheck =
                 claim_post_backup_recheck(&mut guard, shared_worker, &ctx.backup.id, &ctx.dest.id);
         }
+        if ctx.dest.is_removable_or_legacy_media() {
+            if outcome.final_status == RunStatus::Ok {
+                guard
+                    .ephemeral
+                    .pending_removable_safe_notice
+                    .insert(ctx.dest.id.clone());
+            } else {
+                guard
+                    .ephemeral
+                    .pending_removable_safe_notice
+                    .remove(&ctx.dest.id);
+            }
+        }
         (guard.push_tray_state(), guard.config.notifications.clone())
     };
 
@@ -1139,42 +1396,7 @@ fn finalize_backup_run_state(
         inh.release();
     }
 
-    let fix = run_recovery_action(
-        run,
-        Transport::of(&ctx.dest.kind),
-        &outcome.unreadable_items,
-    );
-    match outcome.final_status {
-        RunStatus::Error => {
-            let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
-            let body = outcome
-                .raw_detail
-                .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));
-            let _ = send_configured_notification(
-                &notif_settings,
-                KesticEvent::BackupFailed,
-                &summary,
-                &body,
-                &failed_backup_actions(run_id.as_str(), ctx.backup.id.as_str(), fix),
-            );
-        }
-        RunStatus::Warning => {
-            let summary = i18n("%1: Backup finished with warning").subs(&[&ctx.backup.name]);
-            let body = outcome.raw_detail.unwrap_or_else(|| {
-                localized_failure_summary(&ResticFailureKind::IncompleteSnapshot {
-                    unreadable_items: Vec::new(),
-                })
-            });
-            let _ = send_configured_notification(
-                &notif_settings,
-                KesticEvent::BackupWarning,
-                &summary,
-                &body,
-                &warning_actions(run_id.as_str(), fix),
-            );
-        }
-        _ => {}
-    }
+    send_backup_finish_notification(ctx, run, &outcome, &notif_settings);
 
     if let Some(conn) = conn_opt {
         emit_run_updated(conn, run);
@@ -1185,3 +1407,52 @@ fn finalize_backup_run_state(
     drain_queued_backups_async(shared_worker);
     recheck
 }
+
+fn send_backup_finish_notification(
+    ctx: &BackupClaimContext,
+    run: &Run,
+    outcome: &BackupPostExecOutcome,
+    notif_settings: &kestic_core::model::NotificationSettings,
+) {
+    let run_id = run.id();
+    let fix = run_recovery_action(
+        run,
+        Transport::of(&ctx.dest.kind),
+        &outcome.unreadable_items,
+    );
+    match outcome.final_status {
+        RunStatus::Error => {
+            let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
+            let body = outcome
+                .raw_detail
+                .clone()
+                .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));
+            let _ = send_configured_notification(
+                notif_settings,
+                KesticEvent::BackupFailed,
+                &summary,
+                &body,
+                &failed_backup_actions(run_id.as_str(), ctx.backup.id.as_str(), fix),
+            );
+        }
+        RunStatus::Warning => {
+            let summary = i18n("%1: Backup finished with warning").subs(&[&ctx.backup.name]);
+            let body = outcome.raw_detail.clone().unwrap_or_else(|| {
+                localized_failure_summary(&ResticFailureKind::IncompleteSnapshot {
+                    unreadable_items: Vec::new(),
+                })
+            });
+            let _ = send_configured_notification(
+                notif_settings,
+                KesticEvent::BackupWarning,
+                &summary,
+                &body,
+                &warning_actions(run_id.as_str(), fix),
+            );
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests;

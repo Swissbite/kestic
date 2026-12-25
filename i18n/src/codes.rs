@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Language-independent status and error codes shared by daemon and GUI over D-Bus
-//! (`docs/spec/dbus-api.md` §Sprachunabhängige Codes).
+//! (`docs/spec/dbus-api.md` §Language-independent codes).
 //!
 //! Every code serialises as a `snake_case` string. The texts for these codes live in
 //! [`crate::messages`]. `kestic-core` converts its domain types into these codes.
@@ -319,6 +319,16 @@ code_enum! {
 }
 
 code_enum! {
+    /// Outcome of `TestRecoveryKit` (`TestRecoveryKitResultDto.status`).
+    TestRecoveryKitStatus {
+        Matched => "matched",
+        OtherKey => "other_key",
+        WrongPassword => "wrong_password",
+        Error => "error",
+    }
+}
+
+code_enum! {
     /// Note of a successful connection test that the user confirms before the destination is
     /// added (`ConnectionTestResultDto.notes`).
     ConnectionNoteCode {
@@ -391,7 +401,7 @@ code_enum! {
 
 code_enum! {
     /// Code of a D-Bus error: the error name `net.daester.Kestic.Error.<Name>`
-    /// (`dbus-api.md` §Fehler-Namen). The error message is raw detail only.
+    /// (`dbus-api.md` §Error Names). The error message is raw detail only.
     ServiceErrorCode {
         InvalidInput => "InvalidInput",
         NotFound => "NotFound",
@@ -433,6 +443,8 @@ code_enum! {
         FuseUnavailable => "FuseUnavailable",
         /// The mounted folder is still in use (`EBUSY`).
         MountBusy => "MountBusy",
+        /// The removable drive is still in use (`DeviceBusy` on `EjectDestination`).
+        DriveBusy => "DriveBusy",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",
@@ -545,6 +557,16 @@ impl Default for RunKindCode {
     /// Progress from a daemon that does not name the kind belongs to a backup.
     fn default() -> Self {
         Self::Backup
+    }
+}
+
+code_enum! {
+    /// Result of `EjectDestination` (`EjectDestinationResultDto.outcome`).
+    EjectOutcome {
+        /// The destination was unmounted (and any LUKS container locked and drive powered off / ejected).
+        Ejected => "ejected",
+        /// The destination was unmounted, but another volume on the same drive remains mounted or unlocked.
+        UnmountedOtherVolumesMounted => "unmounted_other_volumes_mounted",
     }
 }
 
@@ -736,6 +758,10 @@ mod tests {
         for v in InterruptionReason::ALL {
             assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
             assert_eq!(InterruptionReason::parse("nope"), None);
+        }
+        for v in EjectOutcome::ALL {
+            assert_eq!(EjectOutcome::parse(v.as_str()), Some(v));
+            assert_eq!(EjectOutcome::parse("nope"), None);
         }
     }
 

@@ -111,7 +111,7 @@ pub fn format_local_hhmm(dt: OffsetDateTime, tz_spec: &TimezoneSpec) -> String {
 
 fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<crate::schedule::TimeOfDay> {
     match schedule {
-        Schedule::ManualOnly | Schedule::EveryNHours { .. } => None,
+        Schedule::ManualOnly | Schedule::EveryNHours { .. } | Schedule::OnConnect { .. } => None,
         Schedule::Daily { time } => Some(*time),
         Schedule::SpecificWeekdays { weekdays, time } => {
             let wd = Weekday::from_jiff(date.weekday());
@@ -278,7 +278,7 @@ pub fn backup_slots_between(
     up_to_inclusive: OffsetDateTime,
     tz_spec: &TimezoneSpec,
 ) -> Vec<OffsetDateTime> {
-    if matches!(schedule, Schedule::ManualOnly) {
+    if matches!(schedule, Schedule::ManualOnly | Schedule::OnConnect { .. }) {
         return Vec::new();
     }
     if let Schedule::EveryNHours { interval_hours } = schedule {
@@ -296,7 +296,7 @@ pub fn next_backup_slots(
     count: usize,
     tz_spec: &TimezoneSpec,
 ) -> Vec<OffsetDateTime> {
-    if count == 0 || matches!(schedule, Schedule::ManualOnly) {
+    if count == 0 || matches!(schedule, Schedule::ManualOnly | Schedule::OnConnect { .. }) {
         return Vec::new();
     }
     if let Schedule::EveryNHours { interval_hours } = schedule {
@@ -456,7 +456,7 @@ pub fn compute_backoff_until(
 
 /// `backoff_attempt` value meaning "all retries used, wait for the next regular slot strictly
 /// after `last_failure_at`"; see [`evaluate_backup_schedule`].
-const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
+pub const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
 
 /// Records a transient failure finished at `now` on a backup's backoff state (5/15/60 min).
 pub fn record_backup_backoff_failure(
@@ -505,7 +505,7 @@ pub fn catchup_due_slot(
         .copied();
     match missing {
         // A snapshot dated in the future (clock skew) must not make the slot lie ahead of now.
-        Some(_) if !matches!(schedule, Schedule::ManualOnly) => {
+        Some(_) if !matches!(schedule, Schedule::ManualOnly | Schedule::OnConnect { .. }) => {
             slot.or_else(|| Some(anchor.min(now)))
         }
         _ => slot,
@@ -753,6 +753,10 @@ pub struct BackupScheduleEvalInput<'a> {
     pub has_permanent_error: bool,
     /// The snapshot of the last success is missing from the destination: the backup is due.
     pub missing_last_snapshot: Option<MissingLastSnapshot>,
+    /// Whether the target destination is removable/USB media (disconnected drives stay calm).
+    pub destination_is_removable: bool,
+    /// Timestamp when an `OnConnect` backup was armed for the connected mount session.
+    pub on_connect_armed_at: Option<OffsetDateTime>,
 }
 
 /// Result of evaluating a backup's schedule at `now`.
@@ -805,14 +809,18 @@ pub fn evaluate_backup_schedule(
 
     let catchup_anchor = catchup_anchor(input.last_success_at, rs.baseline_at, now);
 
-    let due_slot = catchup_due_slot(
-        &backup.schedule,
-        input.last_success_at,
-        input.missing_last_snapshot,
-        rs.baseline_at,
-        now,
-        tz_spec,
-    );
+    let due_slot = if matches!(backup.schedule, Schedule::OnConnect { .. }) {
+        input.on_connect_armed_at
+    } else {
+        catchup_due_slot(
+            &backup.schedule,
+            input.last_success_at,
+            input.missing_last_snapshot,
+            rs.baseline_at,
+            now,
+            tz_spec,
+        )
+    };
 
     // Overdue anchor resets after an expired or resumed pause and after success.
     let mut overdue_anchor = catchup_anchor;
@@ -835,16 +843,20 @@ pub fn evaluate_backup_schedule(
         overdue_anchor = overdue_anchor.max(until);
     }
 
-    let missed_slots_for_overdue = if is_paused || matches!(backup.schedule, Schedule::ManualOnly) {
+    let calm_unplugged = input.destination_is_removable && !input.destination_reachable;
+    let non_calendar = matches!(
+        backup.schedule,
+        Schedule::ManualOnly | Schedule::OnConnect { .. }
+    );
+    let missed_slots_for_overdue = if is_paused || non_calendar || calm_unplugged {
         0
     } else {
         backup_slots_between(&backup.schedule, overdue_anchor, now, tz_spec).len()
     };
 
     let threshold = backup.effective_overdue_threshold(input.global_overdue_threshold) as usize;
-    let is_overdue = !is_paused
-        && !matches!(backup.schedule, Schedule::ManualOnly)
-        && missed_slots_for_overdue >= threshold;
+    let is_overdue =
+        !is_paused && !non_calendar && !calm_unplugged && missed_slots_for_overdue >= threshold;
 
     // Backoff check: after 3 exhausted retries (`backoff_attempt >= 4`), wait until a newer
     // regular slot strictly after `last_failure_at`.

@@ -18,6 +18,7 @@ EditorPage {
     property var initialData: null
     property string savedScheduleJson: "{}"
     property int savedOverdueThreshold: 0
+    property int savedUnpluggedReminderDays: 0
     property bool hydrating: false
 
     // The fields; the first load fills them with the values core starts the editor with.
@@ -26,20 +27,31 @@ EditorPage {
     property var selectedWeekdays: []
     property int intervalDays: 0
     property int intervalHours: 1
+    property int minIntervalHours: 24
     property string startDate: ""
     property int hour: 0
     property int minute: 0
     property bool useGlobalOverdue: true
     property int customOverdueThreshold: 0
+    property bool useUnpluggedReminder: false
+    property int unpluggedReminderDays: 14
     property var previewSlots: []
 
-    readonly property var frequencyOptions: [
-        { key: "daily", label: Texts.label("daily") },
-        { key: "specific_weekdays", label: i18n("On specific weekdays") },
-        { key: "every_n_days", label: i18n("Every n days") },
-        { key: "every_n_hours", label: i18n("Every n hours") },
-        { key: "manual_only", label: Texts.label("manual_only") }
-    ]
+    readonly property bool destinationIsRemovable: initialData !== null && initialData.destinationIsRemovable === true
+
+    readonly property var frequencyOptions: {
+        var opts = [
+            { key: "daily", label: Texts.label("daily") },
+            { key: "specific_weekdays", label: i18n("On specific weekdays") },
+            { key: "every_n_days", label: i18n("Every n days") },
+            { key: "every_n_hours", label: i18n("Every n hours") },
+            { key: "manual_only", label: Texts.label("manual_only") }
+        ];
+        if (destinationIsRemovable || scheduleKind === "on_connect") {
+            opts.push({ key: "on_connect", label: Texts.label("when_drive_connected") });
+        }
+        return opts;
+    }
 
     readonly property var weekdayOptions: [
         { key: "monday", shortLabel: Texts.label("mon"), fullLabel: Texts.label("monday") },
@@ -62,6 +74,7 @@ EditorPage {
             weekdays: selectedWeekdays,
             interval_days: intervalDays,
             interval_hours: intervalHours,
+            min_interval_hours: minIntervalHours,
             start_date: startDate,
             hour: hour,
             minute: minute,
@@ -89,12 +102,15 @@ EditorPage {
     }
 
     readonly property int effectiveOverdueThreshold: formState.overdue_threshold || 0
+    readonly property int currentUnpluggedReminderDays: (!destinationIsRemovable || scheduleKind === "manual_only")
+        ? savedUnpluggedReminderDays
+        : (useUnpluggedReminder ? unpluggedReminderDays : 0)
     readonly property bool hourlyRetentionHintVisible: initialData !== null
         && appBackend.hourlyRuleMeetsSlowerSchedule(initialData.retentionJson, currentScheduleJson())
-    dirty: initialData !== null && formState.dirty === true
+    dirty: initialData !== null && (formState.dirty === true || currentUnpluggedReminderDays !== savedUnpluggedReminderDays)
 
     function refreshPreview() {
-        if (!valid || scheduleKind === "manual_only") {
+        if (!valid || scheduleKind === "manual_only" || scheduleKind === "on_connect") {
             previewSlots = [];
             return;
         }
@@ -102,7 +118,7 @@ EditorPage {
             appBackend.previewScheduleSlotsJson(currentScheduleJson()), []);
     }
 
-    function loadFromSaved(schedJson, thresholdVal) {
+    function loadFromSaved(schedJson, thresholdVal, reminderDaysVal) {
         hydrating = true;
         // Fields the saved schedule does not use keep their value, except on the first load.
         var form = rootWindow.parseJsonOr(appBackend.scheduleFormJson(
@@ -112,11 +128,15 @@ EditorPage {
         selectedWeekdays = form.weekdays;
         intervalDays = form.interval_days;
         intervalHours = form.interval_hours;
+        minIntervalHours = form.min_interval_hours;
         startDate = form.start_date;
         hour = form.hour;
         minute = form.minute;
         useGlobalOverdue = form.use_global_overdue;
         customOverdueThreshold = form.custom_overdue_threshold;
+        var rem = reminderDaysVal || 0;
+        useUnpluggedReminder = rem > 0;
+        unpluggedReminderDays = rem > 0 ? rem : 14;
         hydrating = false;
         refreshPreview();
     }
@@ -136,7 +156,9 @@ EditorPage {
             return;
         }
         saving = true;
-        page.callDaemon(appBackend.updateBackupSchedule(backupId, currentScheduleJson(), effectiveOverdueThreshold, page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupScheduleWithReminder(
+            backupId, currentScheduleJson(), effectiveOverdueThreshold, currentUnpluggedReminderDays, page.revision
+        ), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
@@ -144,7 +166,8 @@ EditorPage {
                 if (initialData) {
                     savedScheduleJson = initialData.scheduleJson;
                     savedOverdueThreshold = initialData.overdueThreshold;
-                    loadFromSaved(savedScheduleJson, savedOverdueThreshold);
+                    savedUnpluggedReminderDays = initialData.unpluggedReminderDays;
+                    loadFromSaved(savedScheduleJson, savedOverdueThreshold, savedUnpluggedReminderDays);
                 }
                 rootWindow.showToast(i18n("Schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
@@ -166,9 +189,11 @@ EditorPage {
         if (initialData) {
             savedScheduleJson = initialData.scheduleJson;
             savedOverdueThreshold = initialData.overdueThreshold;
-            loadFromSaved(savedScheduleJson, savedOverdueThreshold);
+            savedUnpluggedReminderDays = initialData.unpluggedReminderDays;
+            loadFromSaved(savedScheduleJson, savedOverdueThreshold, savedUnpluggedReminderDays);
         } else {
-            loadFromSaved("", 0);
+            savedUnpluggedReminderDays = 0;
+            loadFromSaved("", 0, 0);
         }
     }
 
@@ -219,7 +244,7 @@ EditorPage {
 
     onUnsavedSaveRequested: page.commitSave(true)
     onUnsavedDiscardRequested: {
-        page.loadFromSaved(page.savedScheduleJson, page.savedOverdueThreshold);
+        page.loadFromSaved(page.savedScheduleJson, page.savedOverdueThreshold, page.savedUnpluggedReminderDays);
         rootWindow.popSubPage();
     }
 
@@ -227,20 +252,20 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: scheduleValidationBanner
             objectName: "scheduleValidationBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: page.validationError !== ""
-            text: page.validationError
+            plainText: page.validationError
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.InlineMessage {
@@ -370,6 +395,7 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("day", "days", page.intervalDays)
                 }
             }
@@ -427,7 +453,62 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("hour", "hours", page.intervalHours)
+                }
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: i18n("Minimum interval:")
+                visible: page.scheduleKind === "on_connect"
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    text: i18n("At least")
+                }
+
+                Item {
+                    implicitWidth: minIntervalHoursSpinBox.implicitWidth + 4
+                    implicitHeight: minIntervalHoursSpinBox.implicitHeight + 4
+
+                    Controls.SpinBox {
+                        id: minIntervalHoursSpinBox
+                        objectName: "scheduleMinIntervalHoursSpinBox"
+                        topPadding: 0
+                        bottomPadding: 0
+                        anchors.centerIn: parent
+                        from: 0
+                        to: page.formState.min_interval_hours_max
+                        value: page.minIntervalHours
+                        editable: true
+                        Accessible.name: i18n("Minimum interval in hours")
+                        Accessible.description: page.intervalInvalid ? page.validationError : ""
+                        onValueModified: {
+                            if (!page.hydrating) {
+                                page.minIntervalHours = value;
+                            }
+                        }
+                        onValueChanged: {
+                            if (!page.hydrating && page.minIntervalHours !== value) {
+                                page.minIntervalHours = value;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        objectName: "scheduleMinIntervalHoursInvalidBorder"
+                        anchors.fill: parent
+                        color: "transparent"
+                        radius: Kirigami.Units.cornerRadius
+                        border.width: page.intervalInvalid ? 2 : 0
+                        border.color: Kirigami.Theme.negativeTextColor
+                        visible: page.intervalInvalid
+                    }
+                }
+
+                Controls.Label {
+                    textFormat: Text.PlainText
+                    text: i18np("hour", "hours", page.minIntervalHours)
                 }
             }
 
@@ -439,21 +520,19 @@ EditorPage {
                 Controls.Button {
                     id: startDatePickerButton
                     objectName: "scheduleStartDatePickerButton"
-                    property bool startDateFocusTipReady: false
-                    onVisualFocusChanged: if (!visualFocus) startDateFocusTipReady = false
                     icon.name: "view-calendar-symbolic"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
-                    Controls.ToolTip.visible: hovered || (visualFocus && startDateFocusTipReady)
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    Controls.ToolTip.text: i18n("Choose start date")
 
-                    Timer {
-                        id: startDateFocusTipTimer
-                        interval: Kirigami.Units.toolTipDelay
-                        running: startDatePickerButton.visualFocus && !startDatePickerButton.hovered
-                        onTriggered: startDatePickerButton.startDateFocusTipReady = true
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = startDatePickerButton.hovered;
+                            var focused = startDatePickerButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: Kirigami.Units.toolTipDelay
+                        text: i18n("Choose start date")
                     }
 
                     Rectangle {
@@ -544,13 +623,13 @@ EditorPage {
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
                 Kirigami.FormData.label: i18n("Monitoring")
-                visible: page.scheduleKind !== "manual_only"
+                visible: page.scheduleKind !== "manual_only" && (page.scheduleKind !== "on_connect" || page.destinationIsRemovable)
             }
 
             Controls.CheckBox {
                 id: useGlobalOverdueCheck
                 objectName: "useGlobalOverdueCheck"
-                visible: page.scheduleKind !== "manual_only"
+                visible: page.scheduleKind !== "manual_only" && page.scheduleKind !== "on_connect"
                 Kirigami.FormData.label: i18n("Report overdue after:")
                 text: i18np("Use global default (%1 missed run)", "Use global default (%1 missed runs)", appBackend.default_overdue_threshold)
                 Accessible.name: text
@@ -559,7 +638,7 @@ EditorPage {
             }
 
             RowLayout {
-                visible: page.scheduleKind !== "manual_only" && !page.useGlobalOverdue
+                visible: page.scheduleKind !== "manual_only" && page.scheduleKind !== "on_connect" && !page.useGlobalOverdue
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.SpinBox {
@@ -579,7 +658,44 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("missed run", "missed runs", page.customOverdueThreshold)
+                }
+            }
+
+            Controls.CheckBox {
+                id: unpluggedReminderCheck
+                objectName: "unpluggedReminderCheck"
+                visible: page.destinationIsRemovable && page.scheduleKind !== "manual_only"
+                Kirigami.FormData.label: i18n("Unplugged drive:")
+                text: i18np("Use custom reminder threshold (default: %1 day)", "Use custom reminder threshold (default: %1 days)", 14)
+                Accessible.name: text
+                checked: page.useUnpluggedReminder
+                onToggled: if (!page.hydrating) page.useUnpluggedReminder = checked
+            }
+
+            RowLayout {
+                objectName: "unpluggedReminderRow"
+                visible: page.destinationIsRemovable && page.scheduleKind !== "manual_only" && page.useUnpluggedReminder
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.SpinBox {
+                    id: unpluggedReminderDaysSpinBox
+                    objectName: "unpluggedReminderDaysSpinBox"
+                    topPadding: 0
+                    bottomPadding: 0
+                    from: 1
+                    to: page.formState.unplugged_reminder_days_max
+                    value: page.unpluggedReminderDays
+                    editable: true
+                    Accessible.name: i18n("Days before unplugged reminder")
+                    onValueModified: if (!page.hydrating) page.unpluggedReminderDays = value
+                    onValueChanged: if (!page.hydrating && page.unpluggedReminderDays !== value) page.unpluggedReminderDays = value
+                }
+
+                Controls.Label {
+                    textFormat: Text.PlainText
+                    text: i18np("day without connection", "days without connection", page.unpluggedReminderDays)
                 }
             }
         }
@@ -593,9 +709,18 @@ EditorPage {
             text: i18n("Manual backups do not run automatically and are never marked as overdue.")
         }
 
+        Controls.Label {
+            objectName: "scheduleOnConnectHint"
+            Layout.fillWidth: true
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            visible: page.scheduleKind === "on_connect"
+            text: i18n("Automatically backs up when this drive is connected, if the minimum interval has elapsed. Disconnected drives are never marked as overdue.")
+        }
+
         ColumnLayout {
             Layout.fillWidth: true
-            visible: page.scheduleKind !== "manual_only" && page.valid && page.previewSlots.length > 0
+            visible: page.scheduleKind !== "manual_only" && page.scheduleKind !== "on_connect" && page.valid && page.previewSlots.length > 0
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
@@ -609,6 +734,7 @@ EditorPage {
                 delegate: Controls.Label {
                     required property string modelData
                     objectName: "schedulePreviewSlotLabel"
+                    textFormat: Text.PlainText
                     text: "• " + modelData
                     opacity: 0.85
                     Layout.fillWidth: true

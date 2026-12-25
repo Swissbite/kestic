@@ -7,7 +7,8 @@
 use super::daemon_call::Lane;
 use super::{Finish, qobject};
 use crate::backup::dto_builders::{
-    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule, json_or,
+    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule,
+    clone_updated_backup_schedule_with_reminder, json_or,
 };
 use crate::backup::summary_texts::{
     format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
@@ -24,7 +25,7 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
-    Run, RunConditions, Schedule,
+    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, Run, RunConditions, Schedule,
 };
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
@@ -130,6 +131,34 @@ impl qobject::KesticApp {
         })
     }
 
+    pub(super) fn update_backup_schedule_with_reminder(
+        mut self: Pin<&mut Self>,
+        backup_id: &QString,
+        schedule_json: &QString,
+        overdue_threshold: i32,
+        unplugged_reminder_days: i32,
+        revision: &QString,
+    ) -> i32 {
+        let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
+            return 0;
+        };
+        let Some(schedule) = self.as_mut().parse_json_or_err::<Schedule>(schedule_json) else {
+            return 0;
+        };
+        let threshold_opt = u32::try_from(overdue_threshold).ok().filter(|&t| t > 0);
+        let reminder_opt = u32::try_from(unplugged_reminder_days)
+            .ok()
+            .filter(|&d| d > 0);
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
+            clone_updated_backup_schedule_with_reminder(
+                backup,
+                schedule,
+                threshold_opt,
+                reminder_opt,
+            )
+        })
+    }
+
     pub(super) fn update_backup_conditions(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
@@ -210,6 +239,20 @@ impl qobject::KesticApp {
         self.request_daemon(
             Lane::settings(),
             move |client| client.set_expert_mode(enabled),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
+        )
+    }
+
+    pub(super) fn set_recovery_kit_reminder(self: Pin<&mut Self>, interval_months: i32) -> i32 {
+        let months = u32::try_from(interval_months).unwrap_or(u32::MAX);
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.set_recovery_kit_reminder(months),
             |app, result| {
                 (
                     app.finish_daemon_action(result, Finish::Plain).is_some(),
@@ -351,6 +394,10 @@ impl qobject::KesticApp {
             .set_selected_run_log_path(QString::from(&fields.log_path));
         self.as_mut()
             .set_selected_run_backup_id(QString::from(&fields.backup_id));
+        self.as_mut()
+            .set_selected_run_destination_id(QString::from(&fields.destination_id));
+        self.as_mut()
+            .set_selected_run_destination_name(QString::from(&fields.destination_name));
     }
 
     fn clear_run_detail_only_fields(mut self: Pin<&mut Self>) {
@@ -546,6 +593,8 @@ struct RunDetailHeaderFields {
     result_summary: String,
     log_path: String,
     backup_id: String,
+    destination_id: String,
+    destination_name: String,
 }
 
 fn build_run_detail_header_fields(
@@ -566,6 +615,8 @@ fn build_run_detail_header_fields(
         .log_path()
         .map_or_default(|p| p.to_string_lossy().into_owned());
     let backup_id = run.backup_id().map_or_default(|b| b.as_str().to_string());
+    let destination_id = run.destination_id().as_str().to_string();
+    let destination_name = dest_name.to_string();
     RunDetailHeaderFields {
         title,
         status_line,
@@ -575,6 +626,8 @@ fn build_run_detail_header_fields(
         result_summary,
         log_path,
         backup_id,
+        destination_id,
+        destination_name,
     }
 }
 
@@ -633,6 +686,13 @@ fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
                     &EVERY_N_HOURS_RANGE.end().to_string(),
                 ]),
             ),
+            Err(ScheduleDraftError::MinIntervalHoursOutOfRange) => (
+                "interval",
+                i18n("Interval must be between %1 and %2 hours.").subs(&[
+                    &ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.start().to_string(),
+                    &ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.end().to_string(),
+                ]),
+            ),
             Err(ScheduleDraftError::InvalidTime) => ("", i18n("Invalid schedule.").to_string()),
         },
         Err(_) => ("", i18n("Invalid schedule.").to_string()),
@@ -682,6 +742,15 @@ mod tests {
         let ok_reply = validate_schedule_json_reply(&valid);
         assert_eq!(ok_reply["field"], "");
         assert_eq!(ok_reply["message"], "");
+
+        let bad_on_connect = serde_json::json!({
+            "kind": "on_connect",
+            "min_interval_hours": 0,
+        })
+        .to_string();
+        let bad_reply = validate_schedule_json_reply(&bad_on_connect);
+        assert_eq!(bad_reply["field"], "interval");
+        assert!(!bad_reply["message"].as_str().unwrap_or_default().is_empty());
     }
 
     fn test_state(
@@ -820,6 +889,8 @@ mod tests {
             repository_id: None,
             repository_format_version: None,
             busy: false,
+            last_connected_at_unix: None,
+            recovery_kit_last_tested_at_unix: None,
         }
     }
 
@@ -862,6 +933,7 @@ mod tests {
 
         let run_id = run.id().as_str().to_string();
         let backup_id = backup.id.as_str().to_string();
+        let dest_id = dest.id.as_str().to_string();
         let state = test_state(
             &[test_backup_summary(backup.clone(), "NAS")],
             &[test_dest_summary(dest)],
@@ -893,6 +965,8 @@ mod tests {
         );
         assert!(!cached.result_summary.is_empty());
         assert_eq!(cached.backup_id, backup_id);
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "NAS");
         assert_eq!(cached.log_path, "/tmp/alpha.log");
     }
 
@@ -906,6 +980,7 @@ mod tests {
 
         let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
         let missing_dest = DestinationId::generate().expect("missing_dest");
+        let missing_dest_id = missing_dest.as_str().to_string();
         let mut run = Run::new_maintenance(&clock, missing_dest).expect("maint run");
         run.finish_ok(&clock, Some(0)).expect("finish_ok");
         let run_id = run.id().as_str().to_string();
@@ -921,6 +996,73 @@ mod tests {
         );
         assert_eq!(cached.subtitle, deleted_name);
         assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, missing_dest_id);
+        assert_eq!(cached.destination_name, deleted_name);
+    }
+
+    /// Issue #735: maintenance runs populate `destination_id` and `destination_name` even though
+    /// `backup_id` is empty.
+    #[test]
+    fn issue_735_cached_run_detail_header_populates_maintenance_destination() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Destination, DestinationKind};
+        use std::path::PathBuf;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let dest = Destination::new(
+            "Archive",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/archive"),
+            },
+        )
+        .expect("dest");
+        let dest_id = dest.id.as_str().to_string();
+        let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("maint run");
+        run.finish_ok(&clock, Some(0)).expect("finish_ok");
+        let run_id = run.id().as_str().to_string();
+
+        let state = test_state(&[], &[test_dest_summary(dest)], &[run]);
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+
+        assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "Archive");
+    }
+
+    /// Issue #735: unassigned restore runs populate `destination_id` and `destination_name` even
+    /// though `backup_id` is empty.
+    #[test]
+    fn issue_735_cached_run_detail_header_populates_unassigned_restore_destination() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Destination, DestinationKind};
+        use std::path::PathBuf;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let dest = Destination::new(
+            "Vault",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/vault"),
+            },
+        )
+        .expect("dest");
+        let dest_id = dest.id.as_str().to_string();
+        let mut run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore run");
+        run.finish_error(
+            &clock,
+            Some(11),
+            Some(kestic_i18n::codes::ErrorKind::Locked),
+        )
+        .expect("finish_error");
+        let run_id = run.id().as_str().to_string();
+
+        let state = test_state(&[], &[test_dest_summary(dest)], &[run]);
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+
+        assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "Vault");
     }
 
     /// Issue #677: unknown run IDs return `None` so `prepare_run_detail` clears header fields.

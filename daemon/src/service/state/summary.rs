@@ -108,6 +108,11 @@ impl StatePublication {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn state_dto(&self) -> &DaemonStateDto {
+        &self.state_dto
+    }
+
     /// [`Self::publish`] for a D-Bus method: the method returns once `StatusChanged` is sent.
     pub(crate) async fn publish_async(self) {
         if let Some(tray) = self.tray {
@@ -180,6 +185,7 @@ impl DaemonCore {
             files_done: 0,
             speed_bps: 0,
             seconds_remaining: 0,
+            errors: 0,
         };
         let cancel =
             self.claims
@@ -398,6 +404,10 @@ impl DaemonCore {
             &backup.destination_id,
         );
 
+        let dest_is_removable = self
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(Destination::is_removable_or_legacy_media);
         let eval = evaluate_backup_schedule(
             &BackupScheduleEvalInput {
                 backup,
@@ -411,6 +421,8 @@ impl DaemonCore {
                 destination_busy: dest_busy,
                 has_permanent_error: err_info.blocks_schedule,
                 missing_last_snapshot,
+                destination_is_removable: dest_is_removable,
+                on_connect_armed_at: self.ephemeral.armed_on_connect.get(&backup.id).copied(),
             },
             &self.system_env,
             now,
@@ -492,6 +504,16 @@ impl DaemonCore {
             has_error,
             dest_busy,
         } = input;
+        let dest_is_removable = self
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(Destination::is_removable_or_legacy_media);
+        let calm_unplugged = dest_is_removable
+            && !availability.destination_available
+            && !self
+                .probes
+                .dest_uuid_mismatch
+                .contains(&backup.destination_id);
         resolve_backup_pending_summary(&BackupPendingInput {
             backup,
             runtime_state: rs,
@@ -499,7 +521,7 @@ impl DaemonCore {
             source_available: availability.source_available,
             destination_available: availability.destination_available,
             has_active_run: active_run.is_some(),
-            last_run,
+            last_run: if calm_unplugged { None } else { last_run },
             has_error,
             dest_busy,
             is_queued: self.ephemeral.queued_backups.contains(&backup.id),
@@ -575,7 +597,13 @@ impl DaemonCore {
         let maint_failed = last_maintenance_run
             .as_ref()
             .is_some_and(|r| r.status() == RunStatus::Error);
-        let has_problem = !avail.reachable || password_rejected || has_stale_lock || maint_failed;
+        let is_calm_unplugged = dest.is_removable_or_legacy_media()
+            && !avail.reachable
+            && !self.probes.dest_uuid_mismatch.contains(&dest.id);
+        let has_problem = (!avail.reachable && !is_calm_unplugged)
+            || password_rejected
+            || has_stale_lock
+            || maint_failed;
         let maintenance_pending_reason = (!maintenance_running
             && !is_pause_active(global_pause_raw, now))
         .then(|| self.maintenance_pending_code(&m_eval, avail.reachable, dest_busy))
@@ -618,6 +646,10 @@ impl DaemonCore {
             repository_id: stored_repository.map(|id| id.to_string()),
             repository_format_version,
             busy: self.claims.has_any_activity(&dest.id),
+            last_connected_at_unix: ds.last_connected_at.map(OffsetDateTime::unix_timestamp),
+            recovery_kit_last_tested_at_unix: ds
+                .tested_at_for_kit(dest.recovery_kit_key())
+                .map(OffsetDateTime::unix_timestamp),
         }
     }
 

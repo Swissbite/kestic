@@ -14,7 +14,7 @@ use crate::i18n::{i18n, tr};
 use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
-use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
+use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix_warning};
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
 use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::maintenance::PrunePreviewSummary;
@@ -36,6 +36,7 @@ use kestic_i18n::messages::{Message, PASSWORD_TOO_LONG};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::Path;
+use std::pin::Pin;
 
 /// `json` read as `T`; `None` when it is not one.
 fn parsed<T: DeserializeOwned>(json: &QString) -> Option<T> {
@@ -274,17 +275,11 @@ impl qobject::KesticApp {
         QString::from(&json_or(&matches, "[]"))
     }
 
-    pub(super) fn exclude_lint_fix(
-        &self,
-        lines_text: &QString,
-        parent_rule: &QString,
-        suggested_fix: &QString,
-    ) -> QString {
-        QString::from(&apply_lint_fix(
-            &lines_text.to_string(),
-            &parent_rule.to_string(),
-            &suggested_fix.to_string(),
-        ))
+    pub(super) fn exclude_lint_fix(&self, lines_text: &QString, warning_json: &QString) -> QString {
+        let Some(warning) = parsed::<kestic_core::model::ExcludeLintWarning>(warning_json) else {
+            return lines_text.clone();
+        };
+        QString::from(&apply_lint_fix_warning(&lines_text.to_string(), &warning))
     }
 
     pub(super) fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {
@@ -332,6 +327,176 @@ impl qobject::KesticApp {
             &folders_json.to_string(),
             index,
         ))
+    }
+
+    pub(super) fn plan_exclude_folder_import(
+        self: Pin<&mut Self>,
+        folders_json: &QString,
+        lines_text: &QString,
+    ) -> i32 {
+        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let lines = lines_text.to_string();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let plan = kestic_core::excludes::plan_exclude_folder_import(
+                &folders,
+                &lines,
+                home.as_deref(),
+            );
+            (true, json_or(&plan, "{}"))
+        })
+    }
+
+    pub(super) fn apply_exclude_folder_import(
+        self: Pin<&mut Self>,
+        folders_json: &QString,
+        lines_text: &QString,
+        selected_lines_json: &QString,
+    ) -> i32 {
+        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let lines = lines_text.to_string();
+        let selected: Vec<usize> = parsed(selected_lines_json).unwrap_or_default();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let (new_folders, new_lines_text) = kestic_core::excludes::apply_exclude_folder_import(
+                &folders,
+                &lines,
+                &selected,
+                home.as_deref(),
+            );
+            #[derive(serde::Serialize)]
+            struct ImportAppliedDto {
+                folders: Vec<String>,
+                lines_text: String,
+            }
+            (
+                true,
+                json_or(
+                    &ImportAppliedDto {
+                        folders: new_folders,
+                        lines_text: new_lines_text,
+                    },
+                    "{}",
+                ),
+            )
+        })
+    }
+
+    fn lookup_backup_for_cleanup(id: &str) -> Result<Option<kestic_core::model::Backup>, ()> {
+        if id.trim().is_empty() {
+            return Ok(None);
+        }
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        match guard
+            .state
+            .as_ref()
+            .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
+        {
+            Some(b) => Ok(Some(b.backup.clone())),
+            None => Err(()),
+        }
+    }
+
+    pub(super) fn scan_missing_exclude_folders(
+        self: Pin<&mut Self>,
+        backup_id: &QString,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+        ignore_case: bool,
+    ) -> i32 {
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
+        let source = source_path.to_string();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
+        let lines = lines_text.to_string();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let plan = match lookup {
+                Err(()) => kestic_core::excludes::MissingExcludeFoldersPlan::default(),
+                Ok(Some(b)) => kestic_core::excludes::scan_missing_exclude_folders_for_backup(
+                    &b,
+                    &folders,
+                    &lines,
+                    home.as_deref(),
+                    &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
+                ),
+                Ok(None) => kestic_core::excludes::scan_missing_exclude_folders(
+                    std::path::Path::new(&source),
+                    &folders,
+                    &lines,
+                    home.as_deref(),
+                    ignore_case,
+                ),
+            };
+            (true, json_or(&plan, "{}"))
+        })
+    }
+
+    pub(super) fn apply_missing_exclude_cleanup(
+        self: Pin<&mut Self>,
+        backup_id: &QString,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+        selected_json: &QString,
+        ignore_case: bool,
+    ) -> i32 {
+        #[derive(serde::Deserialize, Default)]
+        struct CleanupSelectedDto {
+            #[serde(default)]
+            folder_indices: Vec<usize>,
+            #[serde(default)]
+            line_numbers: Vec<usize>,
+        }
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
+        let source = source_path.to_string();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
+        let lines = lines_text.to_string();
+        let selected: CleanupSelectedDto = parsed(selected_json).unwrap_or_default();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let (new_folders, new_lines_text) = match lookup {
+                Err(()) => (folders, lines),
+                Ok(Some(b)) => kestic_core::excludes::apply_missing_exclude_cleanup_for_backup(
+                    &b,
+                    &folders,
+                    &lines,
+                    (&selected.folder_indices, &selected.line_numbers),
+                    home.as_deref(),
+                    &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
+                ),
+                Ok(None) => kestic_core::excludes::apply_missing_exclude_cleanup(
+                    std::path::Path::new(&source),
+                    &folders,
+                    &lines,
+                    &selected.folder_indices,
+                    &selected.line_numbers,
+                    home.as_deref(),
+                    ignore_case,
+                ),
+            };
+            #[derive(serde::Serialize)]
+            struct CleanupAppliedDto {
+                folders: Vec<String>,
+                lines_text: String,
+            }
+            (
+                true,
+                json_or(
+                    &CleanupAppliedDto {
+                        folders: new_folders,
+                        lines_text: new_lines_text,
+                    },
+                    "{}",
+                ),
+            )
+        })
     }
 
     pub(super) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {

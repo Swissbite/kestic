@@ -5,11 +5,12 @@
 
 use super::backup::runner::start_backup_async;
 use super::destination::availability::{
-    drain_queued_backups_async, refresh_availability_unlocked,
-    trigger_background_availability_probe,
+    apply_removable_probe_results, dispatch_uuid_mismatch_notices, drain_queued_backups_async,
+    refresh_availability_unlocked, trigger_background_availability_probe,
 };
 use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
+use super::removable::probe_matches_current_dest;
 use super::restore::runner;
 use super::schedule::tick_scheduler_async;
 use super::shutdown::{stop_after_confirm_quit, stop_after_signal, stop_requested};
@@ -17,7 +18,7 @@ use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
 };
 use crate::binary_watch::{BinaryIdentity, BinaryStatus};
-use crate::dbus_api::{DestinationAvailabilityDto, KESTIC_BUS_NAME};
+use crate::dbus_api::KESTIC_BUS_NAME;
 use crate::dbus_server::{
     close_after_pending_replies, emit_quit_confirmation_requested, emit_show_about_requested,
     emit_show_backup_requested, emit_show_restore_requested, emit_show_run_requested,
@@ -26,15 +27,18 @@ use crate::dbus_server::{
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
 use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::removable_drives::{list_removable_drives_optional, probe_local_destination};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
-use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
+use kestic_core::process::child_registry::ChildRegistry;
 use kestic_core::process::hardening;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::schedule::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -45,6 +49,54 @@ use zbus::Connection;
 
 /// How long the shutdown waits for replies still under way before it leaves the connection.
 const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
+/// How long re-exec waits for any racing child processes to finish after closing the registry.
+const REEXEC_DRAIN_DEADLINE: Duration = Duration::from_secs(10);
+/// Short reap grace after `SIGKILL` during re-exec drain.
+const REEXEC_REAP_GRACE: Duration = Duration::from_millis(1500);
+const REEXEC_DRAIN_POLL: Duration = Duration::from_millis(25);
+
+/// Whether the daemon has zero active work, zero running restic installations, zero
+/// `ResticBinaryGate` read leases, and zero live registered child processes, so binary-replacement
+/// re-exec will not destroy `kestic-spawner` underneath live children.
+fn can_reexec_now(core: &DaemonCore, registry: &ChildRegistry) -> bool {
+    !core.claims.has_any_active_work()
+        && !core.has_active_restic_install()
+        && ResticBinaryGate::global().readers() == 0
+        && registry.live_count() == 0
+}
+
+/// Closes `registry` and drains any racing child processes before `cmd.exec()` replaces the
+/// daemon process image (destroying `kestic-spawner`).
+fn drain_children_before_reexec(core: &Arc<Mutex<DaemonCore>>, registry: &ChildRegistry) {
+    registry.close();
+    let deadline = Instant::now() + REEXEC_DRAIN_DEADLINE;
+    let mut idle = false;
+    loop {
+        if registry.live_count() == 0
+            && !core.lock_unpoisoned().claims.has_in_flight_runs_or_claims()
+        {
+            idle = true;
+            break;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        thread::sleep(REEXEC_DRAIN_POLL.min(deadline - now));
+    }
+    if !idle {
+        let killed = registry.kill_remaining();
+        eprintln!(
+            "kestic-daemon: child processes remained before re-exec; killed {killed} process(es)"
+        );
+        let reap_end = Instant::now() + REEXEC_REAP_GRACE;
+        while registry.live_count() > 0 && Instant::now() < reap_end {
+            thread::sleep(
+                REEXEC_DRAIN_POLL.min(reap_end.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+}
 
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
@@ -94,9 +146,16 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            if core_for_about.lock_unpoisoned().stopping() {
+                return None;
+            }
             super::restore::mount::reap_dead_mounts(&core_for_about);
             trigger_background_availability_probe(Arc::clone(&core_for_about));
-            Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
+            let guard = core_for_about.lock_unpoisoned();
+            if guard.stopping() {
+                return None;
+            }
+            Some(guard.build_state_and_tray().1)
         });
 
     let tray = Arc::new(
@@ -168,15 +227,13 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
 
     crate::notifications::uninstall_action_router();
-    while let Ok(action) = action_rx.try_recv() {
-        handle_tray_action(&core, &conn, config, action);
-    }
+    while action_rx.try_recv().is_ok() {}
 
     if let Some((_, handle)) = monitor_rx_and_handle.take() {
         handle.stop();
     }
 
-    shutdown_daemon_and_maybe_reexec(&core, lock, conn, tray, config, pending_exec_path)
+    shutdown_daemon_and_maybe_reexec(&core, lock, conn, &tray, config, pending_exec_path)
 }
 
 /// Why the event loop ended.
@@ -259,8 +316,16 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
         {
             state.last_bin_check = Instant::now();
             if let BinaryStatus::Replaced(reason) = bin_id.check() {
-                let has_in_flight = core.lock_unpoisoned().claims.has_any_active_work();
-                if !has_in_flight {
+                let may_reexec = {
+                    let guard = core.lock_unpoisoned();
+                    if can_reexec_now(&guard, ChildRegistry::global()) {
+                        guard.shutdown_flag.store(true, Ordering::SeqCst);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if may_reexec {
                     eprintln!(
                         "{}: event loop ends: binary replaced ({}), re-executing",
                         crate::log_label(),
@@ -304,7 +369,7 @@ fn shutdown_daemon_and_maybe_reexec(
     core: &Arc<Mutex<DaemonCore>>,
     lock: SingleInstanceLock,
     conn: Connection,
-    tray: Arc<TrayHandle>,
+    tray: &TrayHandle,
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
@@ -316,14 +381,13 @@ fn shutdown_daemon_and_maybe_reexec(
         // Runs cancelled by shutdown are interrupted, not user-cancelled (no slot handling).
         guard.shutdown_flag.store(true, Ordering::SeqCst);
         guard.cancel_any_active_run();
+        guard.cancel_running_restic_installs();
         guard.drop_pending_restores();
         guard.tray = None;
         guard.conn = None;
     }
 
-    if let Ok(owned) = Arc::try_unwrap(tray) {
-        owned.shutdown();
-    }
+    tray.shutdown();
     let _ = zbus::block_on(conn.release_name(config.bus_name.as_str()));
     drop(lock);
     if !close_after_pending_replies(conn, PENDING_REPLY_LIMIT) {
@@ -333,10 +397,16 @@ fn shutdown_daemon_and_maybe_reexec(
         );
     }
 
-    // A `SIGTERM` that arrived after the loop ended still wins over the restart.
+    // A `SIGTERM` that arrived after the loop ended — or while draining children — still wins over
+    // the restart.
     if let Some(exe_path) =
         pending_exec_path.filter(|_| !stop_requested(config.stop_signal.as_ref()))
     {
+        drain_children_before_reexec(core, ChildRegistry::global());
+        if stop_requested(config.stop_signal.as_ref()) {
+            eprintln!("kestic-daemon: stopped");
+            return Ok(DaemonOutcome::RanAndStopped);
+        }
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(&exe_path);
         if let Some(args) = &config.binary_watch_args {
@@ -424,14 +494,20 @@ fn handle_environment_changed(
         let core_bg = Arc::clone(core);
         let enable_scheduler = config.enable_scheduler;
         thread::spawn(move || {
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             let _ = refresh_availability_unlocked(&core_bg, force_probe);
             let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
+                if guard.stopping() {
+                    return;
+                }
                 guard.clear_network_backoff_for_reachable_destinations();
                 guard.state_publication()
             };
             publication.publish();
-            if enable_scheduler {
+            if enable_scheduler && !core_bg.lock_unpoisoned().stopping() {
                 tick_scheduler_async(&core_bg);
             }
         });
@@ -444,13 +520,27 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
     let core_bg = Arc::clone(core);
     let enable_scheduler = config.enable_scheduler;
     thread::spawn(move || {
-        let (backups, destinations, mount_inspector, clock) = {
-            let guard = core_bg.lock_unpoisoned();
+        let (backups, destinations, mount_inspector, clock, monitor_bus, my_gen, prev_seqs) = {
+            let mut guard = core_bg.lock_unpoisoned();
+            if guard.stopping() {
+                return;
+            }
+            guard.probes.mount_probe_generation =
+                guard.probes.mount_probe_generation.wrapping_add(1);
+            let prev_seqs: HashMap<_, _> = guard
+                .config
+                .destinations
+                .iter()
+                .map(|d| (d.id.clone(), guard.probes.dest_availability_seq(&d.id)))
+                .collect();
             (
                 guard.config.backups.clone(),
                 guard.config.destinations.clone(),
                 Arc::clone(&guard.mount_inspector),
                 Arc::clone(&guard.clock),
+                guard.monitor_bus.clone(),
+                guard.probes.mount_probe_generation,
+                prev_seqs,
             )
         };
         let home = current_home_dir();
@@ -460,25 +550,68 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 check_source_status_with(backup, home.as_deref(), mount_inspector.as_ref());
             source_updates.push((backup.id.clone(), status));
         }
-        let now_unix = clock.now_unix_secs();
-        let mut dest_updates = Vec::new();
+        let now = clock.now_utc();
+        let now_unix = now.unix_timestamp();
+        let has_local = destinations
+            .iter()
+            .any(|d| matches!(d.kind, DestinationKind::Local { .. }));
+        let mounted_drives = has_local
+            .then(|| list_removable_drives_optional(&monitor_bus))
+            .flatten();
+        let mut local_probes = Vec::new();
         for dest in &destinations {
             if matches!(dest.kind, DestinationKind::Local { .. }) {
-                let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
-                let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-                dest_updates.push((dest.id.clone(), dto));
+                let probe = probe_local_destination(
+                    dest,
+                    mounted_drives.as_deref(),
+                    mount_inspector.as_ref(),
+                    now_unix,
+                );
+                local_probes.push((dest.clone(), probe));
             }
         }
-        let publication = {
+        let (publication, notices, notif_settings) = {
             let mut guard = core_bg.lock_unpoisoned();
+            if guard.stopping()
+                || my_gen.wrapping_sub(guard.probes.last_applied_mount_generation)
+                    > (i64::MAX as u64)
+            {
+                return;
+            }
+            guard.probes.last_applied_mount_generation = my_gen;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
-            for (id, dto) in dest_updates {
-                guard.probes.record_dest_availability(id, dto);
+            let mut eligible_probes = Vec::new();
+            for (snap_dest, probe) in local_probes {
+                let expected_seq = prev_seqs.get(&snap_dest.id).copied().unwrap_or(0);
+                let still_current = guard
+                    .config
+                    .destinations
+                    .iter()
+                    .any(|d| probe_matches_current_dest(d, &snap_dest, &probe));
+                if !still_current {
+                    continue;
+                }
+                if guard.claims.destination_in_use(&snap_dest.id) {
+                    if probe.is_removable {
+                        guard.probes.removable_reprobe_pending.insert(snap_dest.id);
+                    }
+                    continue;
+                }
+                if guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq {
+                    eligible_probes.push((snap_dest.id, probe));
+                }
             }
-            guard.state_publication()
+            let notices =
+                apply_removable_probe_results(&mut guard, eligible_probes, now, true).notices;
+            (
+                guard.state_publication(),
+                notices,
+                guard.config.notifications.clone(),
+            )
         };
+        dispatch_uuid_mismatch_notices(notices, notif_settings);
         publication.publish();
         if enable_scheduler {
             tick_scheduler_async(&core_bg);
@@ -521,6 +654,9 @@ fn handle_prepare_for_sleep(
         let monitor_bus = config.monitor_bus.clone();
         let enable_scheduler = config.enable_scheduler;
         thread::spawn(move || {
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             let new_env = if enable_monitors {
                 read_system_environment(&monitor_bus)
             } else {
@@ -529,11 +665,17 @@ fn handle_prepare_for_sleep(
             let _ = refresh_availability_unlocked(&core_bg, true);
             let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
+                if guard.stopping() {
+                    return;
+                }
                 guard.system_env = new_env;
                 guard.sleep_in_progress = false;
                 guard.state_publication()
             };
             publication.publish();
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             drain_queued_backups_async(&core_bg);
             runner::start_all_pending_restores(&core_bg);
             if enable_scheduler {
@@ -753,6 +895,9 @@ fn handle_tray_action(
                 }
             });
         }
+        TrayAction::EjectDestination(dest_id) => {
+            eject_destination_from_tray(core, dest_id);
+        }
         TrayAction::OpenAbout => {
             open_gui(core, conn, config, &GuiStart::About, |c| {
                 // A GUI that does not know `ShowAboutRequested` yet still shows its window.
@@ -792,6 +937,72 @@ fn handle_tray_action(
             });
         }
     }
+}
+
+fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id: String) {
+    use crate::dbus_api::KesticDbusError;
+    use crate::i18n::tr;
+    use crate::notifications::send_configured_notification;
+    use kestic_core::model::DestinationId;
+    use kestic_i18n::codes::EjectOutcome;
+
+    let shared = Arc::clone(core);
+    thread::spawn(move || {
+        let result = super::eject_destination(&shared, &dest_id);
+        let needs_notice = matches!(
+            result,
+            Err(_)
+                | Ok(crate::dbus_api::EjectDestinationResultDto {
+                    outcome: EjectOutcome::UnmountedOtherVolumesMounted
+                })
+        );
+        if !needs_notice {
+            return;
+        }
+        let (drive_name, notif_settings) = {
+            let guard = shared.lock_unpoisoned();
+            let label = DestinationId::parse(&dest_id)
+                .ok()
+                .and_then(|id| guard.config.destination(&id))
+                .map_or_else(
+                    || dest_id.clone(),
+                    |d| {
+                        d.drive_label
+                            .as_deref()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(&d.name)
+                            .to_string()
+                    },
+                );
+            (label, guard.config.notifications.clone())
+        };
+        match result {
+            Ok(dto) if dto.outcome == EjectOutcome::UnmountedOtherVolumesMounted => {
+                let summary = i18n("Backup partition on “%1” unmounted").subs(&[&drive_name]);
+                let body = i18n("Other partitions on the drive are still mounted.").to_string();
+                let _ = send_configured_notification(
+                    &notif_settings,
+                    KesticEvent::RemovableBackupFinished,
+                    &summary,
+                    &body,
+                    &[],
+                );
+            }
+            Ok(_) => {}
+            Err(err) => {
+                let code = KesticDbusError::from(err).code();
+                let summary = i18n("Could not safely remove “%1”").subs(&[&drive_name]);
+                let body = tr(&code.message());
+                let _ = send_configured_notification(
+                    &notif_settings,
+                    KesticEvent::ManualRunBlocked,
+                    &summary,
+                    &body,
+                    &[],
+                );
+            }
+        }
+    });
 }
 
 fn open_gui(
@@ -879,5 +1090,105 @@ mod tests {
             t3,
             &mut last,
         ));
+    }
+
+    /// AC-M3-11-2 (#771-1.1): `can_reexec_now` defers while a registered child is live, while a
+    /// `ResticBinaryGate` read lease is held, or while a restic installation is running, and
+    /// allows re-exec once a finished installation remains only for status retention.
+    #[test]
+    fn ac_771_1_1_reexec_defers_while_live_children_gate_or_installs_active() {
+        use kestic_core::restic::install::InstallProgress;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let registry = ChildRegistry::default();
+        assert!(can_reexec_now(&core, &registry));
+
+        // Active ResticBinaryGate read lease defers re-exec.
+        let gate_lease = ResticBinaryGate::global().read();
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while ResticBinaryGate read lease is held"
+        );
+        drop(gate_lease);
+        assert!(can_reexec_now(&core, &registry));
+
+        // Running restic install defers re-exec; finished entry kept for KEEP_FINISHED does not.
+        let progress = Arc::new(Mutex::new(InstallProgress::new()));
+        core.ephemeral
+            .restic_installs
+            .insert("inst-1".to_owned(), Arc::clone(&progress));
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while restic install is running"
+        );
+        progress.lock_unpoisoned().cancel(core.clock.now_utc());
+        // Still held by a worker Arc clone -> defers until worker drops its Arc.
+        assert!(
+            !can_reexec_now(&core, &registry),
+            "re-exec must defer while install worker still holds progress Arc"
+        );
+        drop(progress);
+        assert!(
+            can_reexec_now(&core, &registry),
+            "finished restic install retained in map must not permanently block re-exec"
+        );
+
+        // Live child in ChildRegistry defers re-exec until reaped.
+        let fake_restic = dir.path().join("fake-restic.sh");
+        std::fs::write(&fake_restic, "#!/bin/sh\nsleep 5\n").expect("write fake restic");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake_restic, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod fake restic");
+        }
+        let dest = kestic_core::model::Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let cancel = kestic_core::restic::CancelHandle::new();
+        let cancel_bg = cancel.clone();
+        let fake_restic_bg = fake_restic;
+        let clock = Arc::clone(&core.clock);
+        let handle = thread::spawn(move || {
+            let mut spec = kestic_core::restic::ResticCommandSpec::for_destination(
+                fake_restic_bg.clone(),
+                &fake_restic_bg,
+                &dest,
+                vec!["version".to_owned()],
+            );
+            spec.json_output = false;
+            let _ = kestic_core::restic::run_restic(
+                &spec,
+                &dest,
+                None,
+                clock.as_ref(),
+                Some(&cancel_bg),
+                &[],
+                |_| {},
+            );
+        });
+        kestic_test_support::wait::wait_until_within(
+            Duration::from_secs(5),
+            "child registered in ChildRegistry",
+            || ChildRegistry::global().live_count() > 0,
+        );
+        assert!(
+            !can_reexec_now(&core, ChildRegistry::global()),
+            "re-exec must defer while ChildRegistry::global().live_count() > 0"
+        );
+        cancel.cancel();
+        handle.join().expect("join fake restic thread");
+        assert_eq!(ChildRegistry::global().live_count(), 0);
+        assert!(can_reexec_now(&core, ChildRegistry::global()));
     }
 }

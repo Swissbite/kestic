@@ -101,6 +101,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/kestic-setup
+        with:
+          build-cache: dev
       - run: .github/scripts/ci-just.sh _static-checks
 
   # Defines the YAML anchors `build-cache-paths` (same list as the restore step

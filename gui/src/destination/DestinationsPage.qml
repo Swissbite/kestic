@@ -77,6 +77,7 @@ Kirigami.ScrollablePage {
             required property string destinationId
             required property string name
             required property string kindName
+            required property bool isRemovable
             required property int backupCount
             required property string statusText
             required property string statusIcon
@@ -108,7 +109,7 @@ Kirigami.ScrollablePage {
 
                 RowIcon {
                     iconSize: Kirigami.Units.iconSizes.medium
-                    source: (row.kindName === "rest" || row.kindName === "sftp") ? "network-server" : (row.kindName === "s3" || row.kindName === "generic") ? "folder-cloud" : "folder"
+                    source: (row.kindName === "rest" || row.kindName === "sftp") ? "network-server" : (row.kindName === "s3" || row.kindName === "generic") ? "folder-cloud" : row.isRemovable ? "drive-removable-media" : "folder"
                     objectName: "destinationRowIcon"
                     onSelection: row.shownSelected
                 }

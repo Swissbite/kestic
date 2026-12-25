@@ -44,7 +44,7 @@ use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{KeyFlowCode, KeyRole};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
 
@@ -54,6 +54,9 @@ const OFFER_LIFETIME: Duration = Duration::minutes(10);
 pub(in crate::service) struct OldDailyKeyOffer {
     pub(in crate::service) dest_id: DestinationId,
     dest_kind: DestinationKind,
+    dest_is_removable: bool,
+    dest_fs_uuid: Option<String>,
+    dest_mount_relative_path: Option<PathBuf>,
     new_daily_key_id: KeyId,
     recovery_key_id: KeyId,
     recovery_passphrase: SecretText,
@@ -66,6 +69,41 @@ pub(in crate::service) struct OldDailyKeyOffer {
 impl OldDailyKeyOffer {
     pub(in crate::service) fn recovery_passphrase(&self) -> &SecretText {
         &self.recovery_passphrase
+    }
+
+    /// Returns the effective `DestinationKind` for `validate_old_daily_key_offer`: accepts a
+    /// shifted removable local mountpoint when non-empty `fs_uuid` and `mount_relative_path`
+    /// match unchanged.
+    fn effective_dest_kind<'a>(&'a self, dest: &'a Destination) -> &'a DestinationKind {
+        if self.dest_kind == dest.kind {
+            return &self.dest_kind;
+        }
+        if self.dest_is_removable
+            && dest.is_removable
+            && matches!(
+                (&self.dest_kind, &dest.kind),
+                (DestinationKind::Local { .. }, DestinationKind::Local { .. })
+            )
+            && let (Some(orig_uuid), Some(curr_uuid)) = (
+                self.dest_fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+                dest.fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+            )
+            && let (Some(orig_rel), Some(curr_rel)) = (
+                self.dest_mount_relative_path.as_ref(),
+                dest.mount_relative_path.as_ref(),
+            )
+            && orig_uuid == curr_uuid
+            && orig_rel == curr_rel
+        {
+            return &dest.kind;
+        }
+        &self.dest_kind
     }
 }
 
@@ -317,6 +355,17 @@ fn persist_destination_and_offer_under_lock(
     if let Some(id) = repo_id {
         let _ = guard.history.set_repository_id(&dest.id, id);
     }
+    if dest.is_removable {
+        let now = guard.clock.now_utc();
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        ds.last_connected_at = Some(now);
+        ds.last_unplugged_reminded_at = None;
+        let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), true);
+    }
     guard.ensure_baselines();
     let offer = match (prepared, recovery_passphrase) {
         (Some(prep), Some(passphrase)) => {
@@ -329,6 +378,9 @@ fn persist_destination_and_offer_under_lock(
                 OldDailyKeyOffer {
                     dest_id: dest.id.clone(),
                     dest_kind: dest.kind.clone(),
+                    dest_is_removable: dest.is_removable,
+                    dest_fs_uuid: dest.fs_uuid.clone(),
+                    dest_mount_relative_path: dest.mount_relative_path.clone(),
                     new_daily_key_id: prep.new_daily_key_id,
                     recovery_key_id: prep.recovery_key_id,
                     recovery_passphrase: passphrase,
@@ -602,6 +654,12 @@ pub(crate) fn connect_destination_unlocked(
     let mut run_lease = ResticBinaryGate::global().read();
     let (dest, backend) = parse_connect_input(dest_json, &entered_password, backend_secrets_json)?;
     let (mut dest, deps, _id_guard, _setup_guard) = claim_connect_destination(shared, dest)?;
+    if let DestinationKind::Local { path } = &dest.kind {
+        let monitor_bus = shared.lock_unpoisoned().monitor_bus.clone();
+        crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            .unwrap_or_default()
+            .apply_to(&mut dest);
+    }
 
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
@@ -704,7 +762,13 @@ fn validate_offer_before_claim(
         .ephemeral
         .old_daily_key_offers
         .get(removal_token)
-        .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str()));
+        .map(|o| {
+            (
+                &o.dest_id,
+                o.effective_dest_kind(dest),
+                o.old_daily_key.id.as_str(),
+            )
+        });
     validate_old_daily_key_offer(dest, offer, key_id)
         .map_err(|err| map_offer_validation_err(err, dest, removal_token))
 }
@@ -731,16 +795,21 @@ pub(crate) fn remove_old_daily_key_unlocked(
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         prune_expired_offers(&mut guard, now);
+        let check = guard
+            .ephemeral
+            .old_daily_key_offers
+            .get(removal_token)
+            .map(|o| {
+                (
+                    &o.dest_id,
+                    o.effective_dest_kind(&session.dest),
+                    o.old_daily_key.id.as_str(),
+                )
+            });
+        validate_old_daily_key_offer(&session.dest, check, key_id)
+            .map_err(|err| map_offer_validation_err(err, &session.dest, removal_token))?;
         guard.ephemeral.old_daily_key_offers.remove(removal_token)
     };
-    validate_old_daily_key_offer(
-        &session.dest,
-        offer
-            .as_ref()
-            .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str())),
-        key_id,
-    )
-    .map_err(|err| map_offer_validation_err(err, &session.dest, removal_token))?;
     let Some(offer) = offer else {
         return Err(KesticServiceErr::NotFound(removal_token.to_string()));
     };

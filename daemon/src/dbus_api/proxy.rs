@@ -52,6 +52,7 @@ pub trait Kestic1 {
     fn mount_destination(&self, destination_id: &str, snapshot_id: &str) -> zbus::Result<String>;
     fn unmount_destination(&self, destination_id: &str) -> zbus::Result<()>;
     fn force_unmount_destination(&self, destination_id: &str) -> zbus::Result<()>;
+    fn eject_destination(&self, destination_id: &str) -> zbus::Result<String>;
     fn get_snapshot_query_status(&self, query_id: &str, page_json: &str) -> zbus::Result<String>;
     fn cancel_snapshot_query(&self, query_id: &str) -> zbus::Result<()>;
     fn test_destination_connection(
@@ -99,6 +100,8 @@ pub trait Kestic1 {
         stored_safely: bool,
         replaces_key_id: &str,
     ) -> zbus::Result<()>;
+    fn test_recovery_kit(&self, dest_id: &str, passphrase: &str) -> zbus::Result<String>;
+    fn set_recovery_kit_reminder(&self, interval_months: u32) -> zbus::Result<()>;
     fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()>;
     fn change_repository_password(&self, dest_id: &str, new_password: &str) -> zbus::Result<()>;
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;

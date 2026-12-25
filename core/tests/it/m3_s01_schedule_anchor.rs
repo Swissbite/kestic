@@ -86,6 +86,8 @@ fn backup_at(
             destination_busy: false,
             has_permanent_error: false,
             missing_last_snapshot: None,
+            destination_is_removable: false,
+            on_connect_armed_at: None,
         },
         &SystemEnvironment::desktop_connected(),
         now,

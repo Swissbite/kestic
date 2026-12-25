@@ -194,6 +194,7 @@ ActionScrollablePage {
         id: confirmAdoptDialog
         objectName: "confirmAdoptDialog"
         title: i18n("Take Backups Over?")
+        // qml-token-allow: V-06 adoptConfirmText formats only an integer snapshot count; subtitle asserted by smoke_m6_adopt
         subtitle: appBackend.adoptConfirmText(page.confirmSnapshots)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [

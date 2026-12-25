@@ -16,7 +16,10 @@
 //! scheduler runs it later.
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
-use super::destination::availability::drain_queued_backups_async;
+use super::destination::availability::{
+    apply_single_removable_probe, dispatch_uuid_mismatch_notices, drain_queued_backups_async,
+    maybe_emit_removable_safe_notice, probe_removable_for_run,
+};
 use super::error::{KesticServiceErr, backup_run_error_kind, localized_backup_run_error};
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
@@ -193,6 +196,20 @@ impl DaemonCore {
                 .is_some_and(|a| a.reachable))
     }
 
+    /// Whether `dest_id` has pending metadata work (`Write`, `Recheck`, or `Forget`) ready to run.
+    pub(in crate::service) fn has_pending_meta_for_destination(
+        &self,
+        dest_id: &DestinationId,
+        global_pause: Option<&PauseState>,
+        now: OffsetDateTime,
+    ) -> bool {
+        self.meta.enabled
+            && !self.scheduled_probe_blocked(now)
+            && self.config.backups.iter().any(|b| {
+                &b.destination_id == dest_id && self.meta_work(b, global_pause, now).is_some()
+            })
+    }
+
     /// The metadata work for `backup` that may start now, if any. Pause, other runs on the
     /// destination and a destination last seen unreachable hold every kind back; one not checked
     /// yet is tried, and the work itself finds out whether it answers. A pending document comes
@@ -351,9 +368,14 @@ impl Drop for MetaDispatchGuard {
             let pub_state = {
                 let mut guard = self.shared.lock_unpoisoned();
                 guard.claims.meta_dispatching.remove(&self.dest_id);
+                if guard.stopping() {
+                    return;
+                }
                 guard.state_publication()
             };
             pub_state.publish();
+            maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
+            super::removable::trigger_pending_removable_reprobe(&self.shared, &self.dest_id);
         }
     }
 }
@@ -435,9 +457,13 @@ fn run_deferred_recheck(
             });
         let Some((backup, dest)) = valid else {
             dispatch_guard.disarm();
+            if guard.stopping() {
+                return;
+            }
             let pub_state = guard.state_publication();
             drop(guard);
             pub_state.publish();
+            maybe_emit_removable_safe_notice(shared, &dispatch.destination_id);
             return;
         };
         guard.meta.recheck_due.remove(&(backup.id, dest.id.clone()));
@@ -471,13 +497,19 @@ fn register_meta_run(
         let start = register_meta_run_locked(&mut guard, dispatch);
         match start {
             Some(s) => Ok(s),
-            None => Err(guard.state_publication()),
+            None => {
+                if guard.stopping() {
+                    return None;
+                }
+                Err(guard.state_publication())
+            }
         }
     };
     match result {
         Ok(start) => Some(start),
         Err(pub_state) => {
             pub_state.publish();
+            maybe_emit_removable_safe_notice(shared, &dispatch.destination_id);
             None
         }
     }
@@ -549,21 +581,43 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
     let secrets = secret_strs(&secrets_owned);
     let run_id = run.id().clone();
-    let may_forget = || {
-        shared
-            .lock_unpoisoned()
-            .claim_meta_forget(&run_id, &dest.id)
-    };
-    let access = MetaWriteAccess {
-        runtime: &runtime,
-        cancel: Some(&cancel),
-        extra_env: &[],
-        recovery_kit_key_id: dest.recovery_kit_key(),
-        may_forget: &may_forget,
-    };
-    let outcome = match work {
-        MetaWork::Forget => execute_meta_forget(&backup.id, &dest, &access),
-        MetaWork::Write | MetaWork::Recheck => execute_meta_write(&backup, &dest, &access),
+    let mut dest = dest;
+    let (probe_unreachable, outcome, dir_guard) = if let Some(detail) =
+        probe_and_apply_removable_for_meta(shared, &mut dest, deps.clock.now_unix_secs())
+    {
+        (
+            true,
+            MetaWriteRun {
+                results: Vec::new(),
+                written: None,
+                forget_failed: false,
+                forget_skipped: false,
+                cancelled: false,
+                error: Some(BackupRunError::Destination(DestinationError::Unreachable(
+                    detail,
+                ))),
+            },
+            None,
+        )
+    } else {
+        let may_forget = || {
+            shared
+                .lock_unpoisoned()
+                .claim_meta_forget(&run_id, &dest.id)
+        };
+        let access = MetaWriteAccess {
+            runtime: &runtime,
+            cancel: Some(&cancel),
+            extra_env: &[],
+            recovery_kit_key_id: dest.recovery_kit_key(),
+            may_forget: &may_forget,
+        };
+        let dir_guard = crate::removable_drives::RemovableDirGuard::open(&dest);
+        let outcome = match work {
+            MetaWork::Forget => execute_meta_forget(&backup.id, &dest, &access),
+            MetaWork::Write | MetaWork::Recheck => execute_meta_write(&backup, &dest, &access),
+        };
+        (false, outcome, Some(dir_guard))
     };
     let interruption = shared.lock_unpoisoned().run_interruption(&run_id);
     let status = meta_run_status(work, &outcome, interruption, cancel.is_cancelled());
@@ -612,10 +666,19 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         interruption_reason,
         "metadata",
     );
+    drop(dir_guard);
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
-        finalize_meta_run(shared, &run, &backup, &dest, &outcome, &secrets);
+        finalize_meta_run(
+            shared,
+            &run,
+            &backup,
+            &dest,
+            &outcome,
+            &secrets,
+            probe_unreachable,
+        );
     }
     if let Some(conn) = &conn_opt {
         let state = shared.lock_unpoisoned().push_tray_state();
@@ -624,6 +687,30 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     }
     start_pending_restores(shared, &dest.id);
     drain_queued_backups_async(shared);
+    if !probe_unreachable {
+        maybe_emit_removable_safe_notice(shared, &dest.id);
+    }
+    super::removable::trigger_pending_removable_reprobe(shared, &dest.id);
+}
+
+/// Probes a removable destination before metadata I/O, applies the probe result without arming
+/// `OnConnect` backups, dispatches any UUID-mismatch notice, and returns the unreachable detail
+/// when the destination must not be touched.
+fn probe_and_apply_removable_for_meta(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    now_unix: i64,
+) -> Option<String> {
+    let probe = probe_removable_for_run(shared, dest, now_unix)?;
+    let (notices, unreachable, notif_settings) = {
+        let mut guard = shared.lock_unpoisoned();
+        let now = guard.clock.now_utc();
+        let (notices, unreachable) =
+            apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
+        (notices, unreachable, guard.config.notifications.clone())
+    };
+    dispatch_uuid_mismatch_notices(notices, notif_settings);
+    unreachable
 }
 
 /// A written document counts even when the run was stopped during its `forget`; a `forget` alone
@@ -661,6 +748,7 @@ fn finalize_meta_run(
     dest: &Destination,
     outcome: &MetaWriteRun,
     secrets: &[&str],
+    probe_unreachable: bool,
 ) {
     let mut guard = shared.lock_unpoisoned();
     guard.claims.active_runs.remove(run.id());
@@ -716,7 +804,8 @@ fn finalize_meta_run(
         && let Some(fingerprint) = fingerprint
     {
         let unreachable = outcome.error.as_ref().is_some_and(is_unreachable);
-        if unreachable {
+        if unreachable && !probe_unreachable && !guard.probes.dest_uuid_mismatch.contains(&dest.id)
+        {
             let checked_at_unix = run
                 .finished_at()
                 .unwrap_or_else(|| run.started_at())
@@ -739,6 +828,12 @@ fn finalize_meta_run(
                 unreachable,
             },
         );
+    }
+    if run.status() != RunStatus::Ok {
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(&dest.id);
     }
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
@@ -763,6 +858,12 @@ fn finalize_meta_forget(
         .meta
         .forget_due
         .remove(&(backup.id.clone(), dest.id.clone()));
+    if run.status() != RunStatus::Ok {
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(&dest.id);
+    }
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {} in history: {err}",
@@ -819,26 +920,78 @@ fn recheck_listing(
     backup_id: &BackupId,
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
-    mut dispatch_guard: MetaDispatchGuard,
+    dispatch_guard: MetaDispatchGuard,
     verify_host_key: bool,
 ) {
-    let access = SnapshotListAccess::from_runtime(runtime, dest, &[]);
+    let mut resolved_dest = dest.clone();
+    let probe_unreachable = probe_and_apply_removable_for_meta(
+        shared,
+        &mut resolved_dest,
+        runtime.clock.now_unix_secs(),
+    )
+    .is_some();
+    execute_recheck_listing(
+        shared,
+        backup_id,
+        &resolved_dest,
+        runtime,
+        dispatch_guard,
+        verify_host_key,
+        probe_unreachable,
+    );
+}
+
+fn execute_recheck_listing(
+    shared: &Arc<Mutex<DaemonCore>>,
+    backup_id: &BackupId,
+    resolved_dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+    mut dispatch_guard: MetaDispatchGuard,
+    verify_host_key: bool,
+    probe_unreachable: bool,
+) {
+    if probe_unreachable {
+        let pub_state = {
+            let mut guard = shared.lock_unpoisoned();
+            guard.claims.meta_dispatching.remove(&resolved_dest.id);
+            dispatch_guard.disarm();
+            guard
+                .meta
+                .recheck_due
+                .insert((backup_id.clone(), resolved_dest.id.clone()));
+            if guard.stopping() {
+                return;
+            }
+            guard.state_publication()
+        };
+        pub_state.publish();
+        return;
+    }
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(resolved_dest);
+    let access = SnapshotListAccess::from_runtime(runtime, resolved_dest, &[]);
     let listing = if verify_host_key {
         list_meta_snapshots_for_backup(backup_id, &access)
     } else {
         list_meta_snapshots_after_host_key_check(backup_id, &access)
     };
+    drop(dir_guard);
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.meta_dispatching.remove(&dest.id);
+        guard.claims.meta_dispatching.remove(&resolved_dest.id);
         dispatch_guard.disarm();
+        if guard.stopping() {
+            return;
+        }
         if listing.is_ok_and(|snapshots| snapshots.is_empty()) {
-            match guard.history.delete_meta_state(backup_id, &dest.id) {
+            match guard
+                .history
+                .delete_meta_state(backup_id, &resolved_dest.id)
+            {
                 Ok(()) => {
                     guard
                         .meta
                         .written
-                        .remove(&(backup_id.clone(), dest.id.clone()));
+                        .remove(&(backup_id.clone(), resolved_dest.id.clone()));
                 }
                 Err(err) => eprintln!(
                     "kestic-daemon: failed to reset the metadata snapshot state of {backup_id}: {err}"
@@ -848,6 +1001,8 @@ fn recheck_listing(
         guard.state_publication()
     };
     pub_state.publish();
+    maybe_emit_removable_safe_notice(shared, &resolved_dest.id);
+    super::removable::trigger_pending_removable_reprobe(shared, &resolved_dest.id);
 }
 
 /// Records that `dest` holds the current document of `backup`, written at `at` by a run that
@@ -894,4 +1049,182 @@ pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &Desti
         eprintln!("kestic-daemon: failed to reset the metadata snapshot state of {dest_id}: {err}");
     }
     guard.meta.remove_destination(dest_id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::state::DaemonRunConfig;
+    use kestic_core::model::DestinationKind;
+    use std::sync::atomic::Ordering;
+
+    /// AC-M1-12-3: when `shutdown_flag` is set, `MetaDispatchGuard::drop` clears
+    /// `meta_dispatching` and exits without calling `state_publication()`.
+    #[test]
+    fn ac_m1_12_3_meta_dispatch_guard_clears_claim_and_bails_when_stopping() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let dest = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        core.config.destinations.push(dest.clone());
+        let shared = Arc::new(Mutex::new(core));
+        let dispatch_guard = {
+            let mut guard = shared.lock_unpoisoned();
+            let dg = MetaDispatchGuard::acquire(&mut guard, &shared, dest.id.clone());
+            guard.shutdown_flag.store(true, Ordering::SeqCst);
+            dg
+        };
+        drop(dispatch_guard);
+        assert!(
+            !shared
+                .lock_unpoisoned()
+                .claims
+                .meta_dispatching
+                .contains(&dest.id),
+            "meta_dispatching must still be cleared on drop while stopping"
+        );
+    }
+
+    /// AC-M9-706-3: `execute_recheck_listing` and `probe_and_apply_removable_for_meta` abort before
+    /// invoking `restic` on a UUID-mismatched removable drive, record `dest_uuid_mismatch`,
+    /// preserve `availability.detail`, re-queue `recheck_due`, and clear `meta_dispatching`.
+    #[test]
+    fn ac_m9_706_3_recheck_listing_aborts_on_uuid_mismatch_without_restic() {
+        use crate::removable_drives::probe_local_destination;
+        use kestic_core::clock::SystemClock;
+        use kestic_core::model::{Backup, Source};
+        use kestic_core::mount::MountInspector;
+        use kestic_core::secrets::{InMemorySecretStore, SecretStore};
+        use std::path::Path;
+
+        struct MismatchMountInspector {
+            mount_point: String,
+        }
+
+        impl MountInspector for MismatchMountInspector {
+            fn read_mountinfo(&self) -> std::io::Result<String> {
+                Ok(format!(
+                    "100 1 8:17 / {} rw,relatime shared:1 - ext4 /dev/sdb1 rw\n",
+                    self.mount_point
+                ))
+            }
+
+            fn fs_uuid_for_device(
+                &self,
+                _mount_source: &str,
+                _major_minor: &str,
+            ) -> Option<(String, Option<String>)> {
+                Some((
+                    "uuid-foreign-recheck".to_string(),
+                    Some("Decoy".to_string()),
+                ))
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mount_dir = dir.path().join("media/Drive");
+        let repo_dir = mount_dir.join("repo");
+        let src_dir = dir.path().join("src");
+        let marker = dir.path().join("restic-ran");
+        let fake_restic = dir.path().join("fake-restic");
+        std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+        std::fs::create_dir_all(&src_dir).expect("mkdir src");
+        std::fs::write(
+            &fake_restic,
+            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+        )
+        .expect("write fake restic");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&fake_restic).expect("meta").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&fake_restic, perms).expect("chmod");
+        }
+
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let inspector = MismatchMountInspector {
+            mount_point: mount_dir.to_string_lossy().into_owned(),
+        };
+        let mut dest =
+            Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("dest");
+        dest.is_removable = true;
+        dest.fs_uuid = Some("uuid-expected-recheck".to_string());
+        dest.mount_relative_path = Some(std::path::PathBuf::from("repo"));
+        let backup = Backup::new("Photos", Source::folder(src_dir), dest.id.clone()).expect("bk");
+        core.config.destinations.push(dest.clone());
+        core.config.backups.push(backup.clone());
+        let shared = Arc::new(Mutex::new(core));
+        let dispatch_guard = {
+            let mut guard = shared.lock_unpoisoned();
+            MetaDispatchGuard::acquire(&mut guard, &shared, dest.id.clone())
+        };
+        let probe = probe_local_destination(&dest, None, &inspector, 1_700_000_000);
+        let unreachable = {
+            let mut guard = shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            let (_notices, unreachable) =
+                apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
+            unreachable.is_some()
+        };
+        assert!(unreachable, "mismatch probe must report unreachable");
+
+        let resolved =
+            kestic_core::provider::resolved_from_report(&fake_restic.to_string_lossy(), "0.20.0")
+                .expect("resolved");
+        let clock = SystemClock;
+        let secrets = InMemorySecretStore::default();
+        let runtime = ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: Path::new("/bin/false"),
+            secret_store: &secrets as &dyn SecretStore,
+            clock: &clock,
+            ssh_config: None,
+            cache_dir: None,
+            runtime_dir: None,
+        };
+        execute_recheck_listing(
+            &shared,
+            &backup.id,
+            &dest,
+            &runtime,
+            dispatch_guard,
+            false,
+            unreachable,
+        );
+
+        assert!(!marker.exists(), "restic must not run on UUID mismatch");
+        let guard = shared.lock_unpoisoned();
+        assert!(!guard.claims.meta_dispatching.contains(&dest.id));
+        assert!(guard.probes.dest_uuid_mismatch.contains(&dest.id));
+        assert!(
+            guard
+                .meta
+                .recheck_due
+                .contains(&(backup.id, dest.id.clone())),
+            "unreachable recheck must remain queued in recheck_due"
+        );
+        let avail = guard
+            .probes
+            .dest_availability
+            .get(&dest.id)
+            .expect("availability recorded");
+        assert!(!avail.reachable);
+        assert!(avail.detail.is_some());
+    }
 }

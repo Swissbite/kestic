@@ -191,6 +191,17 @@ impl KesticClient {
             .map_err(KesticDbusError::from)
     }
 
+    /// Safely unmounts and powers off / ejects a removable destination via UDisks2.
+    pub fn eject_destination(
+        &self,
+        destination_id: &str,
+    ) -> Result<EjectDestinationResultDto, KesticDbusError> {
+        let json = self
+            .with_proxy(async |p| p.eject_destination(destination_id).await)
+            .map_err(KesticDbusError::from)?;
+        serde_json::from_str(&json).map_err(|e| KesticDbusError::Internal(e.to_string()))
+    }
+
     pub fn test_destination_connection(
         &self,
         dest: &Destination,
@@ -309,6 +320,20 @@ impl KesticClient {
     /// Removes the key `dest_id` has recorded as due for removal (`RemoveKey`).
     pub fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()> {
         self.with_proxy(async |p| p.remove_key(dest_id, key_id).await)
+    }
+
+    /// Verifies an entered recovery kit passphrase without storing it (`TestRecoveryKit`).
+    pub fn test_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: &str,
+    ) -> Result<super::TestRecoveryKitResultDto, KesticDbusError> {
+        self.call_json(async |p| p.test_recovery_kit(dest_id, passphrase).await)
+    }
+
+    /// Sets the global recovery kit test reminder interval in months (`0`, `6`, or `12`).
+    pub fn set_recovery_kit_reminder(&self, interval_months: u32) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.set_recovery_kit_reminder(interval_months).await)
     }
 
     /// Changes the everyday repository password of `dest_id` (`ChangeRepositoryPassword`).

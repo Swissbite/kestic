@@ -6,7 +6,12 @@ description: KI18n workflow, single-owner text architecture, po/de/kestic.po Sta
 # Kestic i18n
 
 - **Catalog spelling (`po/de/kestic.po`):** Standard German with `ß`, `„…“`, and `25\u{a0}%` (NBSP) — never Swiss guillemets (`«…»`). `de_CH` and `de_LI` (`ss`, `«…»`, `25%`) are generated at build time by `scripts/po-generate-variants.sh` (`msgfilter`). English prose uses typographic quotes (`‘…’`, `“…”`, `’`), never guillemets or ASCII quotes outside explicit code/path tokens (`i18n/tests/it/m6_s30_typographic_quotes.rs`).
-- **Sync `po/kestic.pot` and `po/de/kestic.po` immediately:** After any `msgid` add/change/remove, run `just pot` and update `po/de/kestic.po` in the same change — 0 untranslated, 0 fuzzy, 0 obsolete `#~` entries, valid placeholders (`msgfmt --check`, checked by `i18n/tests/it/m1_s16_i18n.rs` and `daemon/tests/it/m1_s16_i18n.rs`).
+- **Sync `po/kestic.pot` and `po/de/kestic.po` immediately:** After any `msgid` add/change/remove, run `just pot` and merge into `po/de/kestic.po` using deterministic flags matching `scripts/extract-pot.sh` (`--sort-by-file --add-location=file --no-fuzzy-matching`), suppressing `.po~` backups and stripping `#~` obsolete entries:
+  ```bash
+  msgmerge --quiet --update --backup=none --sort-by-file --add-location=file --no-fuzzy-matching \
+      po/de/kestic.po po/kestic.pot && msgattrib --no-obsolete -o po/de/kestic.po po/de/kestic.po
+  ```
+  Never omit `--backup=none` (it leaves untracked `po/de/kestic.po~` files) or `msgattrib --no-obsolete` (obsolete `#~` entries fail `m1_s16_i18n`). Translate all new entries in the same change — 0 untranslated, 0 fuzzy, 0 obsolete `#~` entries, valid placeholders (`msgfmt --check`, checked by `i18n/tests/it/m1_s16_i18n.rs` and `daemon/tests/it/m1_s16_i18n.rs`).
 - **Single owner per text** (`docs/spec/dbus-api.md` §Texts and Translations):
   - Shared daemon + GUI texts live in `kestic-i18n` (`i18n/src/messages.rs`, `i18n_noop("…")`, rendered per side via `tr(&Message)`; QML reads via `Texts`).
   - Reused GUI-only texts live in `gui/src/ui_texts.rs` (`GuiText`: Rust `GuiText::Close.text()`, QML `Texts.label("close")` / `Texts.labelArgs("code", [a, b])`).

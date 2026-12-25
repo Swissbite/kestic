@@ -12,22 +12,20 @@ use std::path::{Path, PathBuf};
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "pattern", rename_all = "snake_case")]
-enum ExcludeRule {
+pub(crate) enum ExcludeRule {
     Pattern(String),
     Negated(String),
 }
 
 impl ExcludeRule {
     /// Parses a non-empty, non-comment line into an [`ExcludeRule`].
-    fn parse_line(line: &str) -> Option<Self> {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
-        }
-        if let Some(rest) = trimmed.strip_prefix('!') {
-            Some(Self::Negated(rest.to_string()))
-        } else {
-            Some(Self::Pattern(trimmed.to_string()))
+    pub(crate) fn parse_line(line: &str) -> Option<Self> {
+        match classify_exclude_line(line) {
+            ExcludeLineKind::BlankOrComment => None,
+            ExcludeLineKind::Negated(pat) => Some(Self::Negated(pat)),
+            ExcludeLineKind::PlainPath(pat) | ExcludeLineKind::GlobPattern(pat) => {
+                Some(Self::Pattern(pat))
+            }
         }
     }
 }
@@ -104,7 +102,10 @@ fn relativize_to_home(norm: &Path, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
-fn normalize_and_expand_rule(trimmed: &str, home_dir: Option<&Path>) -> (String, PathBuf) {
+pub(crate) fn normalize_and_expand_rule(
+    trimmed: &str,
+    home_dir: Option<&Path>,
+) -> (String, PathBuf) {
     let norm = normalize_folder_rule(trimmed, home_dir);
     let key = if norm.is_empty() {
         trimmed.to_string()
@@ -422,24 +423,56 @@ impl ExcludeRules {
     }
 }
 
-/// Advisory warning emitted when a `!negation` rule is shadowed by a whole-directory exclusion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExcludeLintWarning {
-    /// 1-based line number inside `ExcludeRules::lines`.
-    pub line_number: usize,
-    /// The shadowed negation rule (e.g. `"!dir/inner"`).
-    pub rule: String,
-    /// The parent rule that excludes the whole directory (e.g. `"dir"`).
-    pub parent_rule: String,
-    /// Suggested replacement for the parent rule (e.g. `"dir/*"`).
-    pub suggested_fix: String,
+/// Classification of a single line in `ExcludeRules::lines`, shared with folder import/cleanup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExcludeLineKind {
+    /// Empty, whitespace-only, or `#` comment line.
+    BlankOrComment,
+    /// Negated rule (`!pattern`).
+    Negated(String),
+    /// Literal folder/file path without unescaped glob metacharacters (`*`, `?`, `[`).
+    PlainPath(String),
+    /// Pattern containing unescaped glob metacharacters (`*`, `?`, `[`).
+    GlobPattern(String),
 }
 
-fn strip_trailing_slash(s: &str) -> &str {
+fn has_unescaped_glob_meta(s: &str) -> bool {
+    let mut escaped = false;
+    for ch in s.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '*' | '?' | '[' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Classifies a raw exclude line into blank/comment, negated, plain path, or glob pattern.
+pub fn classify_exclude_line(line: &str) -> ExcludeLineKind {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return ExcludeLineKind::BlankOrComment;
+    }
+    if let Some(rest) = trimmed.strip_prefix('!') {
+        return ExcludeLineKind::Negated(rest.to_string());
+    }
+    if has_unescaped_glob_meta(trimmed) {
+        ExcludeLineKind::GlobPattern(trimmed.to_string())
+    } else {
+        ExcludeLineKind::PlainPath(trimmed.to_string())
+    }
+}
+
+pub(crate) fn strip_trailing_slash(s: &str) -> &str {
     if s == "/" { s } else { s.trim_end_matches('/') }
 }
 
-fn is_whole_dir_pattern(pat: &str) -> bool {
+pub(crate) fn is_whole_dir_pattern(pat: &str) -> bool {
     let trimmed = pat.trim();
     if trimmed.is_empty() {
         return false;
@@ -448,7 +481,7 @@ fn is_whole_dir_pattern(pat: &str) -> bool {
     !clean.ends_with("/*") && !clean.ends_with("/**") && !clean.ends_with('\\')
 }
 
-fn pattern_components(pat: &str) -> Vec<&str> {
+pub(crate) fn pattern_components(pat: &str) -> Vec<&str> {
     let clean = strip_trailing_slash(pat.trim());
     clean
         .trim_start_matches('/')
@@ -457,151 +490,398 @@ fn pattern_components(pat: &str) -> Vec<&str> {
         .collect()
 }
 
-fn is_ancestor_exclusion(parent_pat: &str, negated_pat: &str) -> bool {
-    if !is_whole_dir_pattern(parent_pat) {
-        return false;
+pub(crate) fn normalize_home_brace_prefix(pat: &str) -> std::borrow::Cow<'_, str> {
+    if pat == "${HOME}" {
+        std::borrow::Cow::Borrowed("$HOME")
+    } else if let Some(rest) = pat.strip_prefix("${HOME}/") {
+        std::borrow::Cow::Owned(format!("$HOME/{rest}"))
+    } else {
+        std::borrow::Cow::Borrowed(pat)
     }
-    let parent_anchored = parent_pat.trim().starts_with('/');
-    let neg_anchored = negated_pat.trim().starts_with('/');
-    let parent_comps = pattern_components(parent_pat);
-    let neg_comps = pattern_components(negated_pat);
-    if parent_comps.is_empty() || neg_comps.len() <= parent_comps.len() {
-        return false;
-    }
+}
 
-    if parent_anchored || parent_pat.contains('/') {
-        if parent_anchored != neg_anchored {
-            return false;
+fn unescape_glob_literal(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    let mut chars = seg.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(ch);
         }
-        return neg_comps.starts_with(&parent_comps);
     }
+    out
+}
 
-    // Single-component unanchored parent pattern (e.g. `dir` excludes any `dir` subtree)
-    let target = parent_comps[0];
-    let has_wildcards = target.contains('*') || target.contains('?') || target.contains('[');
-    if !has_wildcards {
-        return neg_comps[..neg_comps.len() - 1].contains(&target);
+fn collapse_escaped_dollars(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains("$$") {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find("$$") {
+        out.push_str(&rest[..pos]);
+        out.push('$');
+        rest = &rest[pos + 2..];
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
+pub(crate) fn segment_has_env_var(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if bytes.get(i + 1) == Some(&b'$') {
+                i += 2;
+                continue;
+            }
+            if bytes.get(i + 1) == Some(&b'{') && seg[i + 2..].contains('}') {
+                return true;
+            }
+            if bytes
+                .get(i + 1)
+                .is_some_and(|&n| n.is_ascii_alphanumeric() || n == b'_')
+            {
+                return true;
+            }
+        }
+        i += 1;
     }
     false
 }
 
-/// Checks `rules` for ineffective `!` negation rules shadowed by whole-directory exclusions.
-/// Non-blocking: produces warnings only, never prevents saving.
-pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
-    let mut active_exclusions: Vec<(String, Option<String>)> = Vec::new();
-    for folder in &rules.folders {
-        let trimmed = folder.trim();
-        if !trimmed.is_empty() {
-            let line = folder_rule_line(strip_trailing_slash(trimmed));
-            let fix = format!("{line}/*");
-            active_exclusions.push((line, Some(fix)));
+/// Returns `true` when pattern component `parent_comp` provably covers every path segment matched
+/// by `target_comp` (either identical tokens, or `target_comp` is a concrete literal path segment
+/// with no unescaped glob metacharacters or env vars whose unescaped text matches `parent_comp`).
+pub(crate) fn pattern_component_covers(
+    parent_comp: &str,
+    target_comp: &str,
+    ignore_case: bool,
+) -> bool {
+    let exact = if ignore_case {
+        parent_comp.to_lowercase() == target_comp.to_lowercase()
+    } else {
+        parent_comp == target_comp
+    };
+    if exact {
+        return true;
+    }
+    if segment_has_env_var(parent_comp)
+        || segment_has_env_var(target_comp)
+        || has_unescaped_glob_meta(target_comp)
+    {
+        return false;
+    }
+    let parent_norm = collapse_escaped_dollars(parent_comp);
+    let target_norm = collapse_escaped_dollars(target_comp);
+    let literal = unescape_glob_literal(&target_norm);
+    glob_segment_matches(&parent_norm, &literal, ignore_case)
+}
+
+/// Returns `true` when `parent_comps` provably covers every path matched by `target_comps`
+/// (`**` in `parent_comps` matches 0+ arbitrary components; non-`**` segments use
+/// [`pattern_component_covers`]).
+pub(crate) fn pattern_components_cover(
+    parent_comps: &[&str],
+    target_comps: &[&str],
+    ignore_case: bool,
+) -> bool {
+    let stride = target_comps.len() + 1;
+    let mut failed = if parent_comps.contains(&"**") {
+        vec![false; (parent_comps.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    pattern_components_cover_dp(parent_comps, target_comps, ignore_case, stride, &mut failed)
+}
+
+fn pattern_components_cover_dp(
+    mut parent_comps: &[&str],
+    target_comps: &[&str],
+    ignore_case: bool,
+    stride: usize,
+    failed: &mut [bool],
+) -> bool {
+    while parent_comps.len() >= 2 && parent_comps[0] == "**" && parent_comps[1] == "**" {
+        parent_comps = &parent_comps[1..];
+    }
+    if parent_comps.is_empty() {
+        return target_comps.is_empty();
+    }
+    if !failed.is_empty() {
+        let idx = parent_comps.len() * stride + target_comps.len();
+        if failed[idx] {
+            return false;
         }
+        failed[idx] = true;
+    }
+    if parent_comps[0] == "**" {
+        return pattern_components_cover_dp(
+            &parent_comps[1..],
+            target_comps,
+            ignore_case,
+            stride,
+            failed,
+        ) || (!target_comps.is_empty()
+            && pattern_components_cover_dp(
+                parent_comps,
+                &target_comps[1..],
+                ignore_case,
+                stride,
+                failed,
+            ));
+    }
+    if target_comps.is_empty() {
+        return false;
+    }
+    pattern_component_covers(parent_comps[0], target_comps[0], ignore_case)
+        && pattern_components_cover_dp(
+            &parent_comps[1..],
+            &target_comps[1..],
+            ignore_case,
+            stride,
+            failed,
+        )
+}
+
+pub(crate) fn matched_ancestor_prefix_for_exclusion(
+    parent_pat: &str,
+    negated_pat: &str,
+    ignore_case: bool,
+) -> Option<String> {
+    if !is_whole_dir_pattern(parent_pat) {
+        return None;
+    }
+    let parent_norm = normalize_home_brace_prefix(strip_trailing_slash(parent_pat.trim()));
+    let neg_norm = normalize_home_brace_prefix(strip_trailing_slash(negated_pat.trim()));
+    let parent_anchored = parent_norm.starts_with('/');
+    let neg_anchored = neg_norm.starts_with('/');
+    let parent_is_home = parent_norm == "$HOME" || parent_norm.starts_with("$HOME/");
+    let neg_is_home = neg_norm == "$HOME" || neg_norm.starts_with("$HOME/");
+    let parent_comps = pattern_components(&parent_norm);
+    let neg_comps = pattern_components(&neg_norm);
+    // Trailing `**` components match zero path segments in restic (`!dir/**` matches `dir`
+    // itself), so only prefixes ending before the last non-`**` segment are strict ancestors.
+    let strict_end = neg_comps.iter().rposition(|&c| c != "**")?;
+    if parent_comps.is_empty() || strict_end == 0 {
+        return None;
     }
 
-    let mut warnings = Vec::new();
-    for (idx, raw_line) in rules.lines.iter().enumerate() {
-        let line_no = idx + 1;
-        let Some(parsed) = ExcludeRule::parse_line(raw_line) else {
-            continue;
-        };
-        match parsed {
-            ExcludeRule::Pattern(pat) => {
-                let clean = strip_trailing_slash(pat.trim());
-                let fix = if is_whole_dir_pattern(&pat) {
-                    Some(format!("{clean}/*"))
-                } else {
-                    None
-                };
-                active_exclusions.push((pat, fix));
+    let build_prefix = |len: usize| -> String {
+        let joined = neg_comps[..len].join("/");
+        if neg_anchored {
+            format!("/{joined}")
+        } else {
+            joined
+        }
+    };
+
+    if parent_comps[0] == "**" {
+        for prefix_len in 1..=strict_end {
+            if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
+                return Some(build_prefix(prefix_len));
             }
-            ExcludeRule::Negated(neg_pat) => {
-                // Only consider exclusions active *before* or unconditionally via folders.
-                if let Some((parent, Some(suggested_fix))) = active_exclusions
-                    .iter()
-                    .rev()
-                    .find(|(p, _)| is_ancestor_exclusion(p, &neg_pat))
-                {
-                    let already_wildcarded = active_exclusions
-                        .iter()
-                        .any(|(p, _)| strip_trailing_slash(p) == suggested_fix);
-                    if !already_wildcarded {
-                        warnings.push(ExcludeLintWarning {
-                            line_number: line_no,
-                            rule: format!("!{neg_pat}"),
-                            parent_rule: parent.clone(),
-                            suggested_fix: suggested_fix.clone(),
-                        });
-                    }
+        }
+        return None;
+    }
+
+    if parent_anchored || parent_is_home {
+        if parent_anchored != neg_anchored || parent_is_home != neg_is_home {
+            return None;
+        }
+        for prefix_len in 1..=strict_end {
+            if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
+                return Some(build_prefix(prefix_len));
+            }
+        }
+        return None;
+    }
+
+    // Unanchored multi-component whole-dir pattern (e.g. `a/b`) matches any strict ancestor suffix.
+    if parent_comps.len() > 1 {
+        for prefix_len in 1..=strict_end {
+            for start in 0..prefix_len {
+                if pattern_components_cover(
+                    &parent_comps,
+                    &neg_comps[start..prefix_len],
+                    ignore_case,
+                ) {
+                    return Some(build_prefix(prefix_len));
                 }
             }
         }
+        return None;
     }
-    warnings
+
+    // Single-component unanchored whole-dir pattern (e.g. `dir`, `d*`) matches any strict ancestor component.
+    let target = parent_comps[0];
+    for (idx, comp) in neg_comps[..strict_end].iter().enumerate() {
+        if pattern_component_covers(target, comp, ignore_case) {
+            return Some(build_prefix(idx + 1));
+        }
+    }
+    None
 }
 
-/// Which part of the exclude configuration matched a tested path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExcludeMatchSource {
-    Empty,
-    None,
-    Folder,
-    Trash,
-    Expert,
+pub(crate) fn is_ancestor_exclusion(
+    parent_pat: &str,
+    negated_pat: &str,
+    ignore_case: bool,
+) -> bool {
+    matched_ancestor_prefix_for_exclusion(parent_pat, negated_pat, ignore_case).is_some()
 }
 
-/// Result of testing a path against [`ExcludeRules`] («Test path…»).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExcludePathTestResult {
-    pub included: bool,
-    pub matched_rule: Option<String>,
-    /// 1-based line number in expert `lines` if matched by an expert rule.
-    pub matched_line: Option<usize>,
-    pub matched_source: ExcludeMatchSource,
-}
-
-fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
-    if let Some(home) = home_dir {
-        let home_str = home.to_string_lossy();
-        pattern.replace("$HOME", &home_str)
-    } else if let Some(home) = crate::mount::current_home_dir() {
-        pattern.replace("$HOME", &home.to_string_lossy())
+fn next_glob_token(p: &[char]) -> (&[char], &[char]) {
+    if p[0] == '\\' && p.len() > 1 {
+        (&p[..2], &p[2..])
+    } else if p[0] == '['
+        && let Some(end) = p[1..].iter().position(|&c| c == ']')
+    {
+        (&p[..end + 2], &p[end + 2..])
     } else {
-        pattern.to_string()
+        (&p[..1], &p[1..])
     }
+}
+
+fn token_literal(tok: &[char], ignore_case: bool) -> Option<char> {
+    let ch = match tok {
+        ['\\', c] => *c,
+        [c] if !matches!(c, '*' | '?' | '[') => *c,
+        _ => return None,
+    };
+    Some(if ignore_case {
+        ch.to_ascii_lowercase()
+    } else {
+        ch
+    })
+}
+
+fn globs_intersect_dp(
+    p1: &[char],
+    p2: &[char],
+    failed: &mut std::collections::HashSet<(usize, usize)>,
+) -> bool {
+    let mut p1 = p1;
+    let mut p2 = p2;
+    while p1.len() >= 2 && p1[0] == '*' && p1[1] == '*' {
+        p1 = &p1[1..];
+    }
+    while p2.len() >= 2 && p2[0] == '*' && p2[1] == '*' {
+        p2 = &p2[1..];
+    }
+    if !failed.insert((p1.len(), p2.len())) {
+        return false;
+    }
+    match (p1.first(), p2.first()) {
+        (None, None) => true,
+        (Some(&'*'), _) => {
+            globs_intersect_dp(&p1[1..], p2, failed)
+                || (!p2.is_empty() && {
+                    let (_, rest2) = next_glob_token(p2);
+                    globs_intersect_dp(p1, rest2, failed)
+                })
+        }
+        (_, Some(&'*')) => {
+            globs_intersect_dp(p1, &p2[1..], failed)
+                || (!p1.is_empty() && {
+                    let (_, rest1) = next_glob_token(p1);
+                    globs_intersect_dp(rest1, p2, failed)
+                })
+        }
+        (None, _) | (_, None) => false,
+        (Some(_), Some(_)) => {
+            let (t1, r1) = next_glob_token(p1);
+            let (t2, r2) = next_glob_token(p2);
+            let matches = match (token_literal(t1, false), token_literal(t2, false)) {
+                (Some(c1), Some(c2)) => c1 == c2,
+                (Some(c), None) => t2 == ['?'] || glob_segment_rec(t2, &[c]),
+                (None, Some(c)) => t1 == ['?'] || glob_segment_rec(t1, &[c]),
+                (None, None) => true,
+            };
+            matches && globs_intersect_dp(r1, r2, failed)
+        }
+    }
+}
+
+pub(crate) fn segment_could_overlap(s1: &str, s2: &str, ignore_case: bool) -> bool {
+    let s1 = collapse_escaped_dollars(s1);
+    let s2 = collapse_escaped_dollars(s2);
+    let c1: Vec<char> = if ignore_case {
+        s1.to_lowercase().chars().collect()
+    } else {
+        s1.chars().collect()
+    };
+    let c2: Vec<char> = if ignore_case {
+        s2.to_lowercase().chars().collect()
+    } else {
+        s2.chars().collect()
+    };
+    let mut failed = std::collections::HashSet::new();
+    globs_intersect_dp(&c1, &c2, &mut failed)
 }
 
 fn glob_segment_matches(pat: &str, text: &str, ignore_case: bool) -> bool {
-    let p_chars: Vec<char> = if ignore_case {
-        pat.to_lowercase().chars().collect()
-    } else {
-        pat.chars().collect()
+    if !pat.contains(['*', '?', '[', '\\']) {
+        return if ignore_case {
+            pat.to_lowercase() == text.to_lowercase()
+        } else {
+            pat == text
+        };
+    }
+    let to_chars = |s: &str| -> Vec<char> {
+        if ignore_case {
+            s.to_lowercase().chars().collect()
+        } else {
+            s.chars().collect()
+        }
     };
-    let t_chars: Vec<char> = if ignore_case {
-        text.to_lowercase().chars().collect()
-    } else {
-        text.chars().collect()
-    };
-    glob_segment_rec(&p_chars, &t_chars)
+    glob_segment_rec(&to_chars(pat), &to_chars(text))
 }
 
 fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
+    let stride = t.len() + 1;
+    let mut failed = if p.contains(&'*') {
+        vec![false; (p.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    glob_segment_dp(p, t, stride, &mut failed)
+}
+
+fn glob_segment_dp(mut p: &[char], t: &[char], stride: usize, failed: &mut [bool]) -> bool {
+    while p.len() >= 2 && p[0] == '*' && p[1] == '*' {
+        p = &p[1..];
+    }
     if p.is_empty() {
         return t.is_empty();
     }
+    if !failed.is_empty() {
+        let idx = p.len() * stride + t.len();
+        if failed[idx] {
+            return false;
+        }
+        failed[idx] = true;
+    }
     match p[0] {
         '*' => {
-            for skip in 0..=t.len() {
-                if glob_segment_rec(&p[1..], &t[skip..]) {
-                    return true;
-                }
-            }
-            false
+            glob_segment_dp(&p[1..], t, stride, failed)
+                || (!t.is_empty() && glob_segment_dp(p, &t[1..], stride, failed))
         }
-        '?' => !t.is_empty() && glob_segment_rec(&p[1..], &t[1..]),
+        '?' => !t.is_empty() && glob_segment_dp(&p[1..], &t[1..], stride, failed),
         // As in restic, `\` takes the next character literally; a lone `\` at the end matches
         // nothing.
-        '\\' => p.len() > 1 && !t.is_empty() && t[0] == p[1] && glob_segment_rec(&p[2..], &t[1..]),
+        '\\' => {
+            p.len() > 1
+                && !t.is_empty()
+                && t[0] == p[1]
+                && glob_segment_dp(&p[2..], &t[1..], stride, failed)
+        }
         '[' => {
             if t.is_empty() {
                 return false;
@@ -629,35 +909,68 @@ fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
                 if negate {
                     matched = !matched;
                 }
-                matched && glob_segment_rec(&p[2 + close..], &t[1..])
+                matched && glob_segment_dp(&p[2 + close..], &t[1..], stride, failed)
             } else {
-                t[0] == '[' && glob_segment_rec(&p[1..], &t[1..])
+                t[0] == '[' && glob_segment_dp(&p[1..], &t[1..], stride, failed)
             }
         }
-        c => !t.is_empty() && t[0] == c && glob_segment_rec(&p[1..], &t[1..]),
+        c => !t.is_empty() && t[0] == c && glob_segment_dp(&p[1..], &t[1..], stride, failed),
     }
 }
 
-fn glob_components_match(pat_comps: &[&str], path_comps: &[&str], ignore_case: bool) -> bool {
+pub(crate) fn glob_components_match(
+    pat_comps: &[&str],
+    path_comps: &[&str],
+    ignore_case: bool,
+) -> bool {
+    let stride = path_comps.len() + 1;
+    let mut failed = if pat_comps.contains(&"**") {
+        vec![false; (pat_comps.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    glob_components_dp(pat_comps, path_comps, ignore_case, stride, &mut failed)
+}
+
+fn glob_components_dp(
+    mut pat_comps: &[&str],
+    path_comps: &[&str],
+    ignore_case: bool,
+    stride: usize,
+    failed: &mut [bool],
+) -> bool {
+    while pat_comps.len() >= 2 && pat_comps[0] == "**" && pat_comps[1] == "**" {
+        pat_comps = &pat_comps[1..];
+    }
     if pat_comps.is_empty() {
         return path_comps.is_empty();
     }
-    if pat_comps[0] == "**" {
-        for skip in 0..=path_comps.len() {
-            if glob_components_match(&pat_comps[1..], &path_comps[skip..], ignore_case) {
-                return true;
-            }
+    if !failed.is_empty() {
+        let idx = pat_comps.len() * stride + path_comps.len();
+        if failed[idx] {
+            return false;
         }
-        return false;
+        failed[idx] = true;
+    }
+    if pat_comps[0] == "**" {
+        return glob_components_dp(&pat_comps[1..], path_comps, ignore_case, stride, failed)
+            || (!path_comps.is_empty()
+                && glob_components_dp(pat_comps, &path_comps[1..], ignore_case, stride, failed));
     }
     if path_comps.is_empty() {
         return false;
     }
     glob_segment_matches(pat_comps[0], path_comps[0], ignore_case)
-        && glob_components_match(&pat_comps[1..], &path_comps[1..], ignore_case)
+        && glob_components_dp(
+            &pat_comps[1..],
+            &path_comps[1..],
+            ignore_case,
+            stride,
+            failed,
+        )
 }
 
-fn restic_pattern_matches(
+pub(crate) fn restic_pattern_matches(
     pattern: &str,
     path_comps: &[&str],
     match_ancestors: bool,
@@ -682,7 +995,7 @@ fn restic_pattern_matches(
             slice
                 .last()
                 .is_some_and(|seg| glob_segment_matches(pat_comps[0], seg, ignore_case))
-        } else if trimmed.starts_with('/') {
+        } else if trimmed.starts_with('/') || pat_comps[0] == "**" {
             glob_components_match(&pat_comps, slice, ignore_case)
         } else {
             // Unanchored multi-component or wildcard pattern matches suffix OR full relative slice
@@ -708,113 +1021,234 @@ fn restic_pattern_matches(
     false
 }
 
-struct ExcludeEvalState<'a> {
-    abs_comps: Vec<&'a str>,
-    rel_comps: Vec<&'a str>,
-    home_dir: Option<&'a Path>,
-    ignore_case: bool,
-    excluded: bool,
-    matched_rule: Option<String>,
-    matched_line: Option<usize>,
-    matched_source: ExcludeMatchSource,
-    ancestor_blocked_by_whole_dir: Option<(String, Option<usize>, ExcludeMatchSource)>,
+/// Which part of the exclude configuration matched a tested path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeMatchSource {
+    Empty,
+    None,
+    Folder,
+    Trash,
+    Expert,
 }
 
-impl<'a> ExcludeEvalState<'a> {
-    fn select_comps(&self, expanded: &str) -> &[&'a str] {
-        if expanded.starts_with('/') {
-            &self.abs_comps
+/// Result of testing a path against [`ExcludeRules`] («Test path…»).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcludePathTestResult {
+    pub included: bool,
+    pub matched_rule: Option<String>,
+    /// 1-based line number in expert `lines` if matched by an expert rule.
+    pub matched_line: Option<usize>,
+    pub matched_source: ExcludeMatchSource,
+}
+
+fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
+    let resolved_home = home_dir
+        .map(Path::to_path_buf)
+        .or_else(crate::mount::current_home_dir);
+    let home_str = resolved_home
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned());
+
+    let bytes = pattern.as_bytes();
+    let mut out = String::with_capacity(pattern.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'$' {
+            let ch = pattern[i..].chars().next().expect("non-empty");
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        // `$$` escapes a literal `$`, matching restic's exclude-file env expansion.
+        if bytes.get(i + 1) == Some(&b'$') {
+            out.push('$');
+            i += 2;
+            continue;
+        }
+        // `${NAME}` braced variable token.
+        if bytes.get(i + 1) == Some(&b'{')
+            && let Some(close_rel) = pattern[i + 2..].find('}')
+        {
+            let var_name = &pattern[i + 2..i + 2 + close_rel];
+            if var_name == "HOME" {
+                if let Some(ref home) = home_str {
+                    out.push_str(home);
+                }
+            } else if !var_name.is_empty()
+                && let Ok(val) = std::env::var(var_name)
+            {
+                out.push_str(&val);
+            }
+            i += 2 + close_rel + 1;
+            continue;
+        }
+        // `$NAME` bare identifier token (`[A-Za-z0-9_]+`), matching Go's `os.ExpandEnv`.
+        let start = i + 1;
+        let mut end = start;
+        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+            end += 1;
+        }
+        if end > start {
+            let var_name = &pattern[start..end];
+            if var_name == "HOME" {
+                if let Some(ref home) = home_str {
+                    out.push_str(home);
+                }
+            } else if let Ok(val) = std::env::var(var_name) {
+                out.push_str(&val);
+            }
+            i = end;
         } else {
-            &self.rel_comps
+            // Lone `$` (such as `[$]`, `$/`, or trailing `$`) stays literal.
+            out.push('$');
+            i += 1;
         }
     }
+    out
+}
 
-    fn apply_folder_rules(&mut self, folders: &[String]) {
-        for folder in folders {
-            let norm_folder = normalize_folder_rule(folder, self.home_dir);
-            if norm_folder.is_empty() {
-                continue;
-            }
-            let expanded = expand_home_var(&folder_rule_line(&norm_folder), self.home_dir);
-            let comps = self.select_comps(&expanded);
-            if restic_pattern_matches(&expanded, comps, true, self.ignore_case) {
-                self.excluded = true;
-                self.matched_rule = Some(folder.clone());
-                self.matched_line = None;
-                self.matched_source = ExcludeMatchSource::Folder;
-                self.ancestor_blocked_by_whole_dir =
-                    Some((folder.clone(), None, ExcludeMatchSource::Folder));
-            }
+enum CompiledExcludeRule {
+    Folder {
+        display: String,
+        expanded: String,
+    },
+    Trash {
+        display: &'static str,
+        expanded: String,
+    },
+    ExpertPattern {
+        line_no: usize,
+        display: String,
+        expanded: String,
+    },
+    ExpertNegated {
+        line_no: usize,
+        display: String,
+        expanded: String,
+    },
+}
+
+fn compile_exclude_rules(
+    rules: &ExcludeRules,
+    home_dir: Option<&Path>,
+) -> Vec<CompiledExcludeRule> {
+    let mut compiled = Vec::with_capacity(
+        rules.folders.len()
+            + usize::from(rules.exclude_trash) * TRASH_EXCLUDE_PATTERNS.len()
+            + rules.lines.len(),
+    );
+    for folder in &rules.folders {
+        let norm_folder = normalize_folder_rule(folder, home_dir);
+        if norm_folder.is_empty() {
+            continue;
+        }
+        let expanded = expand_home_var(&folder_rule_line(&norm_folder), home_dir);
+        compiled.push(CompiledExcludeRule::Folder {
+            display: folder.clone(),
+            expanded,
+        });
+    }
+    if rules.exclude_trash {
+        for &pat in &TRASH_EXCLUDE_PATTERNS {
+            compiled.push(CompiledExcludeRule::Trash {
+                display: pat,
+                expanded: expand_home_var(pat, home_dir),
+            });
         }
     }
-
-    fn apply_trash_rules(&mut self) {
-        for pat in TRASH_EXCLUDE_PATTERNS {
-            let expanded = expand_home_var(pat, self.home_dir);
-            let comps = self.select_comps(&expanded);
-            if restic_pattern_matches(&expanded, comps, true, self.ignore_case) {
-                self.excluded = true;
-                self.matched_rule = Some(pat.to_string());
-                self.matched_line = None;
-                self.matched_source = ExcludeMatchSource::Trash;
-            }
-        }
-    }
-
-    fn apply_expert_line(&mut self, line_no: usize, raw_line: &str) {
+    for (idx, raw_line) in rules.lines.iter().enumerate() {
+        let line_no = idx + 1;
         let Some(parsed) = ExcludeRule::parse_line(raw_line) else {
-            return;
+            continue;
         };
         match parsed {
             ExcludeRule::Pattern(pat) => {
-                let expanded = expand_home_var(&pat, self.home_dir);
-                let comps = self.select_comps(&expanded);
-                let whole_dir = is_whole_dir_pattern(&expanded);
-                let hits_strict_ancestor = self.abs_comps.len() > 1
-                    && whole_dir
-                    && comps.len() > 1
-                    && restic_pattern_matches(
-                        &expanded,
-                        &comps[..comps.len() - 1],
-                        true,
-                        self.ignore_case,
-                    );
-
-                if restic_pattern_matches(&expanded, comps, whole_dir, self.ignore_case) {
-                    self.excluded = true;
-                    self.matched_rule = Some(pat.clone());
-                    self.matched_line = Some(line_no);
-                    self.matched_source = ExcludeMatchSource::Expert;
-                    if hits_strict_ancestor {
-                        self.ancestor_blocked_by_whole_dir =
-                            Some((pat, Some(line_no), ExcludeMatchSource::Expert));
-                    }
-                }
+                let expanded = expand_home_var(&pat, home_dir);
+                compiled.push(CompiledExcludeRule::ExpertPattern {
+                    line_no,
+                    display: pat,
+                    expanded,
+                });
             }
             ExcludeRule::Negated(neg) => {
-                let expanded = expand_home_var(&neg, self.home_dir);
-                let comps = self.select_comps(&expanded);
-                if restic_pattern_matches(&expanded, comps, false, self.ignore_case) {
-                    if let Some((ref blocker_rule, blocker_line, blocker_src)) =
-                        self.ancestor_blocked_by_whole_dir
-                    {
-                        self.excluded = true;
-                        self.matched_rule = Some(blocker_rule.clone());
-                        self.matched_line = blocker_line;
-                        self.matched_source = blocker_src;
-                    } else {
-                        self.excluded = false;
-                        self.matched_rule = Some(format!("!{neg}"));
-                        self.matched_line = Some(line_no);
-                        self.matched_source = ExcludeMatchSource::Expert;
-                    }
+                let expanded = expand_home_var(&neg, home_dir);
+                compiled.push(CompiledExcludeRule::ExpertNegated {
+                    line_no,
+                    display: format!("!{neg}"),
+                    expanded,
+                });
+            }
+        }
+    }
+    compiled
+}
+
+fn eval_compiled_rules_on_prefix(
+    compiled: &[CompiledExcludeRule],
+    prefix: &[&str],
+    ignore_case: bool,
+) -> ExcludePathTestResult {
+    let mut excluded = false;
+    let mut matched_rule: Option<String> = None;
+    let mut matched_line: Option<usize> = None;
+    let mut matched_source = ExcludeMatchSource::None;
+
+    for rule in compiled {
+        match rule {
+            CompiledExcludeRule::Folder { display, expanded } => {
+                if restic_pattern_matches(expanded, prefix, true, ignore_case) {
+                    excluded = true;
+                    matched_rule = Some(display.clone());
+                    matched_line = None;
+                    matched_source = ExcludeMatchSource::Folder;
+                }
+            }
+            CompiledExcludeRule::Trash { display, expanded } => {
+                if restic_pattern_matches(expanded, prefix, true, ignore_case) {
+                    excluded = true;
+                    matched_rule = Some((*display).to_string());
+                    matched_line = None;
+                    matched_source = ExcludeMatchSource::Trash;
+                }
+            }
+            CompiledExcludeRule::ExpertPattern {
+                line_no,
+                display,
+                expanded,
+            } => {
+                if restic_pattern_matches(expanded, prefix, true, ignore_case) {
+                    excluded = true;
+                    matched_rule = Some(display.clone());
+                    matched_line = Some(*line_no);
+                    matched_source = ExcludeMatchSource::Expert;
+                }
+            }
+            CompiledExcludeRule::ExpertNegated {
+                line_no,
+                display,
+                expanded,
+            } => {
+                if restic_pattern_matches(expanded, prefix, true, ignore_case) {
+                    excluded = false;
+                    matched_rule = Some(display.clone());
+                    matched_line = Some(*line_no);
+                    matched_source = ExcludeMatchSource::Expert;
                 }
             }
         }
     }
+
+    ExcludePathTestResult {
+        included: !excluded,
+        matched_rule,
+        matched_line,
+        matched_source,
+    }
 }
 
-/// Evaluates whether `test_path` would be backed up or excluded under `rules`.
+/// Evaluates whether `test_path` would be backed up or excluded under `rules` using restic's
+/// top-down directory traversal (stopping at the first effectively excluded ancestor directory).
 pub fn evaluate_exclude_path(
     rules: &ExcludeRules,
     source_root: &Path,
@@ -842,40 +1276,44 @@ pub fn evaluate_exclude_path(
         .split('/')
         .filter(|c| !c.is_empty())
         .collect();
+    if abs_comps.is_empty() {
+        return ExcludePathTestResult {
+            included: true,
+            matched_rule: None,
+            matched_line: None,
+            matched_source: ExcludeMatchSource::None,
+        };
+    }
 
     let norm_src = normalize_lexical_path(source_root);
-    let rel_str_owned = candidate_path.strip_prefix(&norm_src).ok().map_or_else(
-        || candidate_str.clone(),
-        |p| p.to_string_lossy().into_owned(),
-    );
-    let rel_comps: Vec<&str> = rel_str_owned.split('/').filter(|c| !c.is_empty()).collect();
+    let src_str = norm_src.to_string_lossy();
+    let src_comps_len = src_str
+        .trim_start_matches('/')
+        .split('/')
+        .filter(|c| !c.is_empty())
+        .count();
+    let start_len = if candidate_path.starts_with(&norm_src) && src_comps_len > 0 {
+        src_comps_len.min(abs_comps.len())
+    } else {
+        1
+    };
 
-    let mut state = ExcludeEvalState {
-        abs_comps,
-        rel_comps,
-        home_dir,
-        ignore_case: rules.ignore_case,
-        excluded: false,
+    let compiled = compile_exclude_rules(rules, home_dir);
+    let mut last_verdict = ExcludePathTestResult {
+        included: true,
         matched_rule: None,
         matched_line: None,
         matched_source: ExcludeMatchSource::None,
-        ancestor_blocked_by_whole_dir: None,
     };
-
-    state.apply_folder_rules(&rules.folders);
-    if rules.exclude_trash {
-        state.apply_trash_rules();
+    for prefix_len in start_len..=abs_comps.len() {
+        let verdict =
+            eval_compiled_rules_on_prefix(&compiled, &abs_comps[..prefix_len], rules.ignore_case);
+        if !verdict.included {
+            return verdict;
+        }
+        last_verdict = verdict;
     }
-    for (idx, raw_line) in rules.lines.iter().enumerate() {
-        state.apply_expert_line(idx + 1, raw_line);
-    }
-
-    ExcludePathTestResult {
-        included: !state.excluded,
-        matched_rule: state.matched_rule,
-        matched_line: state.matched_line,
-        matched_source: state.matched_source,
-    }
+    last_verdict
 }
 
 /// A local Kestic destination whose repository lies inside a backup source.
@@ -1037,6 +1475,18 @@ pub fn onboarding_default_excludes(
         ..ExcludeRules::default()
     }
 }
+
+pub use crate::exclude_cleanup::{
+    MissingExcludeFoldersPlan, MissingExcludedFolder, MissingExpertExcludeLine,
+    apply_missing_exclude_cleanup, apply_missing_exclude_cleanup_for_backup,
+    is_backup_source_reachable, scan_missing_exclude_folders,
+    scan_missing_exclude_folders_for_backup,
+};
+pub use crate::exclude_form::{ExcludeLintKind, ExcludeLintWarning, lint_exclude_rules};
+pub use crate::exclude_import::{
+    ExcludeFolderImportPlan, ImportSkipReason, ImportableExcludeFolder, KeptExpertRule,
+    apply_exclude_folder_import, has_importable_exclude_folders, plan_exclude_folder_import,
+};
 
 #[cfg(test)]
 mod tests;

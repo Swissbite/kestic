@@ -293,7 +293,7 @@ EditorPage {
             id: previewRetentionAction
             objectName: "previewRetentionAction"
             icon.name: "document-preview-symbolic"
-            text: Texts.label("preview_ellipsis")
+            text: Texts.label("preview")
             enabled: page.hasAnyRule && appBackend.daemon_usable
             onTriggered: page.openPreviewPage()
         },
@@ -355,10 +355,8 @@ EditorPage {
         maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
         // The prompt removes or discards something: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
+        // qml-token-allow: V-06 title formats only an integer snapshot count
         title: i18np("%1 snapshot will be permanently removed on the next run", "%1 snapshots will be permanently removed on the next run", page.pendingRemoveCount)
-        subtitle: page.pendingRemoveSnapshots.length > 0
-            ? i18n("Snapshots that will be removed:\n%1", page.pendingRemoveSnapshots.slice(0, 8).join("\n"))
-            : i18np("If you save these rules, the next run removes %1 existing snapshot.", "If you save these rules, the next run removes %1 existing snapshots.", page.pendingRemoveCount)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {
@@ -373,6 +371,17 @@ EditorPage {
             }
         ]
         footer: DialogFooter { dialog: confirmRemoveDialog }
+
+        Kirigami.SelectableLabel {
+            objectName: "confirmRetentionRemoveText"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            text: page.pendingRemoveSnapshots.length > 0
+                ? i18n("Snapshots that will be removed:\n%1", page.pendingRemoveSnapshots.slice(0, 8).join("\n"))
+                : i18np("If you save these rules, the next run removes %1 existing snapshot.", "If you save these rules, the next run removes %1 existing snapshots.", page.pendingRemoveCount)
+        }
     }
 
     // The rows of the rule table: the unit and the page properties of its count rule and its
@@ -584,13 +593,20 @@ EditorPage {
                 Controls.ToolButton {
                     id: countRulesHelpButton
                     objectName: "countRulesHelpButton"
+                    readonly property bool hasOwnFocusToolTip: true
                     icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain count rules")
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.delay: 150
-                    Controls.ToolTip.text: i18n("Only days with a backup count. Click for an example.")
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = countRulesHelpButton.hovered;
+                            var focused = countRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: 150
+                        text: i18n("Only days with a backup count. Click for an example.")
+                    }
                     onClicked: retentionExamplesDialog.open()
                 }
             }
@@ -615,13 +631,20 @@ EditorPage {
                 Controls.ToolButton {
                     id: withinRulesHelpButton
                     objectName: "withinRulesHelpButton"
+                    readonly property bool hasOwnFocusToolTip: true
                     icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain time rules")
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.delay: 150
-                    Controls.ToolTip.text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = withinRulesHelpButton.hovered;
+                            var focused = withinRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: 150
+                        text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
+                    }
                     onClicked: retentionExamplesDialog.open()
                 }
             }
@@ -669,6 +692,7 @@ EditorPage {
                     required property var modelData
                     required property int index
                     objectName: modelData.count + "Label"
+                    textFormat: Text.PlainText
                     text: modelData.label
                     Layout.row: rulesGrid.cellRow(0, index)
                     Layout.column: 0
@@ -754,6 +778,7 @@ EditorPage {
                     required property var modelData
                     required property int index
                     objectName: modelData.within + "Label"
+                    textFormat: Text.PlainText
                     text: modelData.label
                     // Side by side the row's unit stands once, left of the count rules.
                     visible: rulesGrid.stacked

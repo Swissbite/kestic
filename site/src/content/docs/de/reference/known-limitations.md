@@ -25,6 +25,6 @@ HTTPS-`rest-server`-Ziele nutzen den Zertifikatsspeicher Ihres Betriebssystems. 
 
 Kestic zeigt Ihr Wiederherstellungs-Kit am Bildschirm an und speichert es direkt als Datei (**Als Datei speichern…**) oder auf einem entfernbaren USB-Laufwerk mit Leseprüfung (**Auf Wechselmedium speichern…**). Direktes Drucken aus Kestic heraus ist für eine spätere Ausgabe geplant – öffnen Sie in der Zwischenzeit die gespeicherte Datei und drucken Sie sie aus Ihrem Texteditor oder Dateimanager heraus.
 
-## Absturz des Hintergrunddienstes
+## Unerwartetes Beenden des Hintergrunddienstes
 
-Bei einem regulären Beenden, Ruhezustand oder Plasma-Abmelden (`SIGTERM`) beendet Kestic laufende `restic`-Prozesse sauber, damit Sperren im Repository freigegeben werden. Stürzt der Hintergrunddienst selbst unerwartet ab, läuft ein bereits gestarteter `restic`-Kindprozess bis zu seinem Abschluss weiter, statt von außen abgebrochen zu werden.
+Beim regulären wie auch beim unerwarteten Beenden des Hintergrunddienstes erhalten laufende `restic`-Prozesse ein Beendigungssignal (`SIGTERM`), damit die Kindprozesse anhalten, Repository-Sperren möglichst freigeben und unbenutzte Einhängepunkte schließen. Ein `restic`-Prozess, der an einer Systemressource hängt, das Beendigungssignal ignoriert oder einen noch von einer anderen Anwendung genutzten Einhängepunkt offen hält, lässt sich auf diesem Weg nicht beenden; schließen Sie in diesem Fall die zugreifende Anwendung und beenden Sie den noch laufenden `restic`-Prozess (oder warten Sie sein Ende ab), bevor Sie eine verbleibende verwaiste lokale Sperre in Kestic aufheben (solange ein lokaler Prozess die Sperre noch hält, verweigert Kestic das Entsperren).

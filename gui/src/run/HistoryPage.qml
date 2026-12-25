@@ -136,13 +136,21 @@ Kirigami.ScrollablePage {
                 id: historySearchField
                 objectName: "historySearchField"
                 Layout.fillWidth: true
-                placeholderText: i18n("Search history…")
+                placeholderText: i18n("Search history")
                 Accessible.name: i18n("Filter runs")
                 // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                 focusSequences: []
-                Controls.ToolTip.text: rootWindow.findShortcutText
-                Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                 onTextChanged: page.applyFilter()
+                WrappedToolTip {
+                    focusRevision: historySearchField.text.length === 0 ? 1 : 0
+                    text: rootWindow.findShortcutText
+                    visible: {
+                        var hovered = historySearchField.hovered;
+                        var focused = historySearchField.activeFocus;
+                        return historySearchField.text.length === 0 && (hovered || focused)
+                            && rootWindow.findShortcutText !== "";
+                    }
+                }
             }
         }
     }
@@ -186,9 +194,30 @@ Kirigami.ScrollablePage {
 
         section.property: "dayGroup"
         section.delegate: Kirigami.ListSectionHeader {
+            id: historySectionHeader
             required property string section
             width: ListView.view.width
             text: section
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+                Kirigami.Heading {
+                    Layout.maximumWidth: parent.width
+                    Layout.alignment: Qt.AlignVCenter
+                    opacity: 0.75
+                    level: 5
+                    type: Kirigami.Heading.Primary
+                    text: historySectionHeader.text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.weight: Font.Bold
+                    Accessible.ignored: true
+                }
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.ignored: true
+                }
+            }
         }
 
         delegate: Controls.ItemDelegate {

@@ -294,3 +294,102 @@ fn maintenance_run_blocks_schedule_only_on_host_key_or_cert_errors() {
         );
     }
 }
+
+#[test]
+fn issue_735_maintenance_warning_and_legacy_restore_exit_codes() {
+    use crate::model::RestoreStats;
+    use time::macros::datetime;
+
+    let clock = FakeClock::new(datetime!(2026-12-21 10:00:00 UTC));
+    let dest_id = DestinationId::generate().expect("dest id");
+
+    // 1. Maintenance Warning (forget-only failure) with Locked / WrongPassword exposes recovery action.
+    let mut maint_locked = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_locked
+        .finish_warning(&clock, Some(11), Some(ErrorKind::Locked))
+        .expect("finish_warning");
+    let detail_locked = run_detail_error_info(&maint_locked, Transport::Other, &[]);
+    assert_eq!(detail_locked.error_kind, Some(ErrorKind::Locked));
+    assert_eq!(
+        detail_locked.error_action,
+        Some(RecoveryAction::UnlockRepository)
+    );
+
+    let mut maint_pw = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_pw
+        .finish_warning(&clock, Some(12), Some(ErrorKind::WrongPassword))
+        .expect("finish_warning");
+    let detail_pw = run_detail_error_info(&maint_pw, Transport::Other, &[]);
+    assert_eq!(detail_pw.error_kind, Some(ErrorKind::WrongPassword));
+    assert_eq!(
+        detail_pw.error_action,
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    let mut maint_pw_legacy = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_pw_legacy
+        .finish_warning(&clock, Some(12), None)
+        .expect("finish_warning");
+    let detail_pw_legacy = run_detail_error_info(&maint_pw_legacy, Transport::Other, &[]);
+    assert_eq!(detail_pw_legacy.error_kind, Some(ErrorKind::WrongPassword));
+    assert_eq!(
+        detail_pw_legacy.error_action,
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    let mut maint_locked_legacy = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_locked_legacy
+        .finish_warning(&clock, Some(11), None)
+        .expect("finish_warning");
+    let detail_locked_legacy = run_detail_error_info(&maint_locked_legacy, Transport::Other, &[]);
+    assert_eq!(detail_locked_legacy.error_kind, Some(ErrorKind::Locked));
+    assert_eq!(
+        detail_locked_legacy.error_action,
+        Some(RecoveryAction::UnlockRepository)
+    );
+
+    // 2. Legacy restore runs without error_kind fall back to exit_code classification.
+    let mut legacy_locked = Run::new_restore(&clock, dest_id.clone(), None).expect("restore");
+    legacy_locked
+        .set_restore_stats(RestoreStats::default())
+        .expect("stats");
+    legacy_locked
+        .finish_error(&clock, Some(11), None)
+        .expect("finish_error");
+    assert_eq!(
+        restore_error_kind(&legacy_locked, &[]),
+        Some(ErrorKind::Locked)
+    );
+    assert_eq!(
+        restore_error_action(ErrorKind::Locked, legacy_locked.exit_code()),
+        Some(RecoveryAction::UnlockRepository)
+    );
+
+    let mut legacy_pw = Run::new_restore(&clock, dest_id.clone(), None).expect("restore");
+    legacy_pw
+        .set_restore_stats(RestoreStats::default())
+        .expect("stats");
+    legacy_pw
+        .finish_error(&clock, Some(12), None)
+        .expect("finish_error");
+    assert_eq!(
+        restore_error_kind(&legacy_pw, &[]),
+        Some(ErrorKind::WrongPassword)
+    );
+    assert_eq!(
+        restore_error_action(ErrorKind::WrongPassword, legacy_pw.exit_code()),
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    let mut legacy_exit3 = Run::new_restore(&clock, dest_id, None).expect("restore");
+    legacy_exit3
+        .set_restore_stats(RestoreStats::default())
+        .expect("stats");
+    legacy_exit3
+        .finish_error(&clock, Some(3), None)
+        .expect("finish_error");
+    assert_eq!(
+        restore_error_kind(&legacy_exit3, &[]),
+        Some(ErrorKind::Unknown)
+    );
+}

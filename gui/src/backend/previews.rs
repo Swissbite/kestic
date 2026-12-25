@@ -611,10 +611,12 @@ impl qobject::KesticApp {
         let dest = dest_id.to_string();
         self.as_mut().set_maintenance_preview_loading(true);
         self.as_mut().set_last_action_error(QString::from(""));
-        {
+        let seq = {
             let mut guard = shared_state().lock_unpoisoned();
+            guard.maintenance_preview_seq = guard.maintenance_preview_seq.wrapping_add(1);
             guard.maintenance_preview = None;
-        }
+            guard.maintenance_preview_seq
+        };
         let asked = dest.clone();
         self.call_daemon(
             Lane::Alone,
@@ -626,8 +628,11 @@ impl qobject::KesticApp {
             },
             move |_, result| {
                 let outcome = result.unwrap_or_else(|_| Err(daemon_unavailable_text()));
-                shared_state().lock_unpoisoned().maintenance_preview = Some((dest, outcome));
-                wake_gui();
+                let mut guard = shared_state().lock_unpoisoned();
+                if guard.maintenance_preview_seq == seq {
+                    guard.maintenance_preview = Some((seq, dest, outcome));
+                    wake_gui();
+                }
             },
         );
     }

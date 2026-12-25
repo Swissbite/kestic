@@ -539,16 +539,91 @@ impl FakeUDisks2Filesystem {
 }
 
 #[derive(Default)]
+struct FakeUDisks2State {
+    filesystems: Vec<FakeUDisks2Filesystem>,
+    /// `(can_power_off, ejectable)` per `drive_name`; defaults to `(true, false)`.
+    drive_caps: HashMap<String, (bool, bool)>,
+    /// `cleartext_device_name -> backing_device_name` for unlocked LUKS devices.
+    crypto_backing: HashMap<String, String>,
+    /// `device_name -> UDisks2 error name` (e.g. `"org.freedesktop.UDisks2.Error.DeviceBusy"`).
+    unmount_errors: HashMap<String, String>,
+    /// Recorded method calls in order (`Unmount:<dev>`, `Lock:<dev>`, `PowerOff:<drive>`, `Eject:<drive>`).
+    calls: Vec<String>,
+    /// Whether any UDisks2 method call passed `force = true`.
+    force_seen: bool,
+}
+
+fn check_no_force(state: &mut FakeUDisks2State, options: &HashMap<String, OwnedVariant>) {
+    if options
+        .get("force")
+        .and_then(|v| bool::try_from(v).ok())
+        .unwrap_or(false)
+    {
+        state.force_seen = true;
+    }
+}
+
+#[derive(Default)]
 struct FakeUDisks2Manager {
-    filesystems: Arc<Mutex<Vec<FakeUDisks2Filesystem>>>,
+    state: Arc<Mutex<FakeUDisks2State>>,
 }
 
 #[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl FakeUDisks2Manager {
     fn get_managed_objects(&self) -> FakeObjects {
         let mut objects = HashMap::new();
-        for fs in self.filesystems.lock().expect("udisks2 state").iter() {
+        let state = self.state.lock().expect("udisks2 state");
+        for fs in &state.filesystems {
             fs.insert_into(&mut objects);
+            if let Some(backing) = state.crypto_backing.get(&fs.device_name)
+                && let Some(block_ifaces) = objects.get_mut(&fs.block_path())
+                && let Some(block) = block_ifaces.get_mut("org.freedesktop.UDisks2.Block")
+            {
+                let backing_path = OwnedObjectPath::try_from(format!(
+                    "/org/freedesktop/UDisks2/block_devices/{backing}"
+                ))
+                .expect("backing path");
+                let root_path = OwnedObjectPath::try_from("/").expect("root path");
+                block.insert(
+                    "CryptoBackingDevice".to_string(),
+                    owned(&Variant::from(backing_path.into_inner())),
+                );
+                block.insert(
+                    "Drive".to_string(),
+                    owned(&Variant::from(root_path.into_inner())),
+                );
+            }
+            if let Some((cleartext, _)) = state
+                .crypto_backing
+                .iter()
+                .find(|(_, b)| *b == &fs.device_name)
+                && let Some(block_ifaces) = objects.get_mut(&fs.block_path())
+            {
+                let mut enc = HashMap::new();
+                let cleartext_path = OwnedObjectPath::try_from(format!(
+                    "/org/freedesktop/UDisks2/block_devices/{cleartext}"
+                ))
+                .expect("cleartext path");
+                enc.insert(
+                    "CleartextDevice".to_string(),
+                    owned(&Variant::from(cleartext_path.into_inner())),
+                );
+                block_ifaces.insert("org.freedesktop.UDisks2.Encrypted".to_string(), enc);
+            }
+            let (can_power_off, ejectable) = state
+                .drive_caps
+                .get(&fs.drive_name)
+                .copied()
+                .unwrap_or((true, false));
+            if let Some(drive_ifaces) = objects.get_mut(&fs.drive_path())
+                && let Some(drive) = drive_ifaces.get_mut("org.freedesktop.UDisks2.Drive")
+            {
+                drive.insert(
+                    "CanPowerOff".to_string(),
+                    owned(&Variant::from(can_power_off)),
+                );
+                drive.insert("Ejectable".to_string(), owned(&Variant::from(ejectable)));
+            }
         }
         objects
     }
@@ -559,18 +634,109 @@ impl FakeUDisks2Manager {
         object_path: OwnedObjectPath,
         interfaces_and_properties: HashMap<String, HashMap<String, OwnedVariant>>,
     ) -> zbus::Result<()>;
+
+    #[zbus(signal, name = "InterfacesRemoved")]
+    async fn interfaces_removed(
+        emitter: &SignalEmitter<'_>,
+        object_path: OwnedObjectPath,
+        interfaces: Vec<String>,
+    ) -> zbus::Result<()>;
+}
+
+struct FakeUDisks2FilesystemIface {
+    device_name: String,
+    state: Arc<Mutex<FakeUDisks2State>>,
+}
+
+#[interface(name = "org.freedesktop.UDisks2.Filesystem")]
+impl FakeUDisks2FilesystemIface {
+    fn unmount(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let mut state = self.state.lock().expect("udisks2 state");
+        check_no_force(&mut state, &options);
+        drop(options);
+        state.calls.push(format!("Unmount:{}", self.device_name));
+        if let Some(err_name) = state.unmount_errors.get(&self.device_name).cloned() {
+            return Err(zbus::fdo::Error::Failed(err_name));
+        }
+        if let Some(fs) = state
+            .filesystems
+            .iter_mut()
+            .find(|fs| fs.device_name == self.device_name)
+        {
+            if fs.mount_points.is_empty() {
+                return Err(zbus::fdo::Error::Failed(
+                    "org.freedesktop.UDisks2.Error.NotMounted".to_string(),
+                ));
+            }
+            fs.mount_points.clear();
+            Ok(())
+        } else {
+            Err(zbus::fdo::Error::Failed(
+                "org.freedesktop.UDisks2.Error.NotMounted".to_string(),
+            ))
+        }
+    }
+}
+
+struct FakeUDisks2EncryptedIface {
+    device_name: String,
+    state: Arc<Mutex<FakeUDisks2State>>,
+}
+
+#[interface(name = "org.freedesktop.UDisks2.Encrypted")]
+impl FakeUDisks2EncryptedIface {
+    fn lock(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let mut state = self.state.lock().expect("udisks2 state");
+        check_no_force(&mut state, &options);
+        drop(options);
+        state.calls.push(format!("Lock:{}", self.device_name));
+        state
+            .crypto_backing
+            .retain(|_, backing| backing != &self.device_name);
+        Ok(())
+    }
+}
+
+struct FakeUDisks2DriveIface {
+    drive_name: String,
+    state: Arc<Mutex<FakeUDisks2State>>,
+}
+
+#[interface(name = "org.freedesktop.UDisks2.Drive")]
+impl FakeUDisks2DriveIface {
+    fn power_off(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let mut state = self.state.lock().expect("udisks2 state");
+        check_no_force(&mut state, &options);
+        drop(options);
+        state.calls.push(format!("PowerOff:{}", self.drive_name));
+        state
+            .filesystems
+            .retain(|fs| fs.drive_name != self.drive_name);
+        Ok(())
+    }
+
+    fn eject(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let mut state = self.state.lock().expect("udisks2 state");
+        check_no_force(&mut state, &options);
+        drop(options);
+        state.calls.push(format!("Eject:{}", self.drive_name));
+        state
+            .filesystems
+            .retain(|fs| fs.drive_name != self.drive_name);
+        Ok(())
+    }
 }
 
 pub struct FakeUDisks2Handle {
     conn: Connection,
-    filesystems: Arc<Mutex<Vec<FakeUDisks2Filesystem>>>,
+    state: Arc<Mutex<FakeUDisks2State>>,
 }
 
 impl FakeUDisks2Handle {
     pub fn start() -> Self {
-        let filesystems = Arc::new(Mutex::new(Vec::new()));
+        let state = Arc::new(Mutex::new(FakeUDisks2State::default()));
         let manager = FakeUDisks2Manager {
-            filesystems: Arc::clone(&filesystems),
+            state: Arc::clone(&state),
         };
         let conn = block_on(async move {
             zbus::connection::Builder::session()
@@ -580,15 +746,155 @@ impl FakeUDisks2Handle {
                 .await
                 .expect("build fake UDisks2")
         });
-        Self { conn, filesystems }
+        Self { conn, state }
+    }
+
+    fn serve_filesystem_objects(&self, device_name: &str, drive_name: &str) {
+        let conn = self.conn.clone();
+        let state = Arc::clone(&self.state);
+        let block_path = format!("/org/freedesktop/UDisks2/block_devices/{device_name}");
+        let drive_path = format!("/org/freedesktop/UDisks2/drives/{drive_name}");
+        let dev = device_name.to_string();
+        let drv = drive_name.to_string();
+        block_on(async move {
+            let server = conn.object_server();
+            let _ = server
+                .at(
+                    block_path.as_str(),
+                    FakeUDisks2FilesystemIface {
+                        device_name: dev.clone(),
+                        state: Arc::clone(&state),
+                    },
+                )
+                .await;
+            let _ = server
+                .at(
+                    block_path.as_str(),
+                    FakeUDisks2EncryptedIface {
+                        device_name: dev,
+                        state: Arc::clone(&state),
+                    },
+                )
+                .await;
+            let _ = server
+                .at(
+                    drive_path.as_str(),
+                    FakeUDisks2DriveIface {
+                        drive_name: drv,
+                        state,
+                    },
+                )
+                .await;
+        });
     }
 
     /// Lists `filesystem` in `GetManagedObjects` from now on (no signal).
     pub fn add_filesystem(&self, filesystem: FakeUDisks2Filesystem) {
-        self.filesystems
+        let dev = filesystem.device_name.clone();
+        let drv = filesystem.drive_name.clone();
+        self.state
             .lock()
             .expect("udisks2 state")
+            .filesystems
             .push(filesystem);
+        self.serve_filesystem_objects(&dev, &drv);
+    }
+
+    /// Removes the block device named `device_name` from `GetManagedObjects` (no signal).
+    pub fn remove_filesystem(&self, device_name: &str) {
+        self.state
+            .lock()
+            .expect("udisks2 state")
+            .filesystems
+            .retain(|fs| fs.device_name != device_name);
+    }
+
+    /// Configures `(can_power_off, ejectable)` for `drive_name`.
+    pub fn set_drive_capabilities(&self, drive_name: &str, can_power_off: bool, ejectable: bool) {
+        self.state
+            .lock()
+            .expect("udisks2 state")
+            .drive_caps
+            .insert(drive_name.to_string(), (can_power_off, ejectable));
+    }
+
+    /// Marks `cleartext_device` as backed by LUKS container `backing_device`.
+    pub fn set_crypto_backing(&self, cleartext_device: &str, backing_device: &str) {
+        self.state
+            .lock()
+            .expect("udisks2 state")
+            .crypto_backing
+            .insert(cleartext_device.to_string(), backing_device.to_string());
+    }
+
+    /// Configures `Unmount` on `device_name` to fail with `error_name`.
+    pub fn set_unmount_error(&self, device_name: &str, error_name: Option<&str>) {
+        let mut state = self.state.lock().expect("udisks2 state");
+        match error_name {
+            Some(err) => {
+                state
+                    .unmount_errors
+                    .insert(device_name.to_string(), err.to_string());
+            }
+            None => {
+                state.unmount_errors.remove(device_name);
+            }
+        }
+    }
+
+    /// Returns the recorded UDisks2 method calls (`Unmount:...`, `Lock:...`, `PowerOff:...`, `Eject:...`).
+    pub fn recorded_calls(&self) -> Vec<String> {
+        self.state.lock().expect("udisks2 state").calls.clone()
+    }
+
+    /// Returns whether any UDisks2 method call passed `force: true`.
+    pub fn force_seen(&self) -> bool {
+        self.state.lock().expect("udisks2 state").force_seen
+    }
+
+    /// Adds/replaces `filesystem` in `GetManagedObjects` and emits `InterfacesAdded`.
+    pub fn mount_filesystem(&self, filesystem: FakeUDisks2Filesystem) {
+        let device_name = filesystem.device_name.clone();
+        let uuid = filesystem.uuid.clone();
+        let mount_point = filesystem.mount_points.first().cloned().unwrap_or_default();
+        self.remove_filesystem(&device_name);
+        self.add_filesystem(filesystem);
+        self.emit_mount_added(&device_name, &uuid, &mount_point);
+    }
+
+    /// Removes `device_name` from `GetManagedObjects` and emits `InterfacesRemoved`.
+    pub fn unmount_filesystem(&self, device_name: &str) {
+        self.remove_filesystem(device_name);
+        self.emit_mount_removed(device_name);
+    }
+
+    /// Emits `count` back-to-back `InterfacesAdded` signals for the same mount event.
+    pub fn emit_mount_burst(&self, device_name: &str, uuid: &str, mount_point: &str, count: usize) {
+        for _ in 0..count {
+            self.emit_mount_added(device_name, uuid, mount_point);
+        }
+    }
+
+    pub fn emit_mount_removed(&self, device_name: &str) {
+        let conn = self.conn.clone();
+        let path = OwnedObjectPath::try_from(format!(
+            "/org/freedesktop/UDisks2/block_devices/{device_name}"
+        ))
+        .expect("block device path");
+        block_on(async move {
+            let iface_ref = conn
+                .object_server()
+                .interface::<_, FakeUDisks2Manager>("/org/freedesktop/UDisks2")
+                .await
+                .expect("udisks2 iface");
+            let ifaces = vec![
+                "org.freedesktop.UDisks2.Block".to_string(),
+                "org.freedesktop.UDisks2.Filesystem".to_string(),
+            ];
+            let _ =
+                FakeUDisks2Manager::interfaces_removed(iface_ref.signal_emitter(), path, ifaces)
+                    .await;
+        });
     }
 
     pub fn emit_mount_added(&self, device_name: &str, uuid: &str, mount_point: &str) {

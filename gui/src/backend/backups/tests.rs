@@ -92,6 +92,7 @@ fn ac_m6_49_1_retention_command_shows_only_dry_run_forget_plan() {
         Some(&backup_id),
         None,
         Some(draft_retention),
+        &std::collections::HashSet::new(),
     );
     assert!(
         cmd.contains(" forget "),
@@ -150,6 +151,7 @@ fn ac_m6_49_1_backup_transparent_command_includes_backup_plan_and_forget_snapsho
         Some(&backup_id),
         None,
         None,
+        &std::collections::HashSet::new(),
     );
     let lines: Vec<&str> = cmd.lines().collect();
     assert_eq!(
@@ -173,5 +175,127 @@ fn ac_m6_49_1_backup_transparent_command_includes_backup_plan_and_forget_snapsho
             && !lines[2].contains("--dry-run"),
         "(d) third line must be forget <snapshot-id> without --dry-run: {}",
         lines[2]
+    );
+}
+
+/// Issue #772 (#747): When `backup_id` is empty for maintenance Show Command, prefer backups with
+/// `pending_forget == true` from `DaemonStateDto.backups`, and emit only prune+check when no
+/// forget kinds are requested (`pendingForgetCount == 0`).
+#[test]
+fn issue_772_maintenance_command_prefers_pending_forget_and_omits_when_zero() {
+    use kestic_core::model::{Destination, DestinationKind, KeepCount};
+    use std::collections::HashSet;
+
+    let mut config = AppConfig::default();
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: PathBuf::from("/tmp/maint-repo"),
+        },
+    )
+    .expect("local destination");
+    let dest_id = dest.id.clone();
+    let dest_id_str = dest_id.as_str().to_string();
+    config.destinations.push(dest);
+
+    let mut clean_backup = Backup::new(
+        "Clean",
+        Source::folder(PathBuf::from("/tmp/a")),
+        dest_id.clone(),
+    )
+    .expect("clean backup");
+    clean_backup.retention = RetentionPolicy {
+        keep_daily: Some(KeepCount::Count(14)),
+        keep_weekly: None,
+        keep_monthly: None,
+        ..RetentionPolicy::default()
+    };
+    let clean_id = clean_backup.id.clone();
+    let clean_tag = clean_backup.tag();
+    config.backups.push(clean_backup);
+
+    let mut pending_backup =
+        Backup::new("Pending", Source::folder(PathBuf::from("/tmp/b")), dest_id)
+            .expect("pending backup");
+    pending_backup.retention = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(3)),
+        keep_daily: None,
+        keep_weekly: None,
+        keep_monthly: None,
+        ..RetentionPolicy::default()
+    };
+    let pending_id = pending_backup.id.clone();
+    let pending_tag = pending_backup.tag();
+    config.backups.push(pending_backup);
+
+    let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
+    let pending_ids: HashSet<BackupId> = [pending_id.clone()].into_iter().collect();
+
+    // (a) pendingForgetCount > 0: prefers pending_forget backup's tag and retention policy.
+    let cmd_pending = render_command_texts(
+        &config,
+        &resolved,
+        &[
+            CommandKind::ForgetPlan,
+            CommandKind::ForgetSnapshots,
+            CommandKind::Prune,
+            CommandKind::Check,
+        ],
+        None,
+        Some(&dest_id_str),
+        None,
+        &pending_ids,
+    );
+    assert!(
+        cmd_pending.contains(&pending_tag) && cmd_pending.contains("--keep-last 3"),
+        "(a) maintenance Show Command must prefer pending_forget backup: {cmd_pending}"
+    );
+    assert!(
+        !cmd_pending.contains(&clean_tag) && !cmd_pending.contains("--keep-daily 14"),
+        "(a) maintenance Show Command must not pick non-pending backup when pending exists: {cmd_pending}"
+    );
+    assert!(
+        cmd_pending.contains(" prune") && cmd_pending.contains(" check"),
+        "(a) maintenance Show Command must include prune and check: {cmd_pending}"
+    );
+
+    // (b) pendingForgetCount == 0: prune + check only, no forget commands.
+    let cmd_zero = render_command_texts(
+        &config,
+        &resolved,
+        &[CommandKind::Prune, CommandKind::Check],
+        None,
+        Some(&dest_id_str),
+        None,
+        &HashSet::new(),
+    );
+    assert!(
+        !cmd_zero.contains(" forget "),
+        "(b) pendingForgetCount == 0 must omit forget commands: {cmd_zero}"
+    );
+    assert!(
+        cmd_zero.contains(" prune") && cmd_zero.contains(" check"),
+        "(b) pendingForgetCount == 0 must still include prune and check: {cmd_zero}"
+    );
+
+    // (c) Multiple pending_forget backups on the same destination emit ForgetPlan for each.
+    let both_pending: HashSet<BackupId> = [clean_id, pending_id].into_iter().collect();
+    let cmd_both = render_command_texts(
+        &config,
+        &resolved,
+        &[
+            CommandKind::ForgetPlan,
+            CommandKind::ForgetSnapshots,
+            CommandKind::Prune,
+            CommandKind::Check,
+        ],
+        None,
+        Some(&dest_id_str),
+        None,
+        &both_pending,
+    );
+    assert!(
+        cmd_both.contains(&clean_tag) && cmd_both.contains(&pending_tag),
+        "(c) multiple pending_forget backups must each appear in ForgetPlan: {cmd_both}"
     );
 }

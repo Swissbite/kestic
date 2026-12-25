@@ -647,10 +647,12 @@ async fn run_monitor_loop(
     let mut stream = MessageStream::from(&conn);
     while let Some(Some(first)) = stop.until_stopped(next_message(&mut stream)).await {
         let mut env_changed = false;
+        let mut mount_changed = false;
         let mut item = Some(first);
         while let Some(msg_res) = item {
             if let Ok(msg) = msg_res {
                 match classify_signal(&msg) {
+                    SignalKind::Event(SystemMonitorEvent::MountChanged) => mount_changed = true,
                     SignalKind::Event(ev) => send(ev),
                     SignalKind::EnvironmentChanged => env_changed = true,
                     SignalKind::Other => {}
@@ -660,6 +662,9 @@ async fn run_monitor_loop(
                 Some(next) => next,
                 None => return,
             };
+        }
+        if mount_changed {
+            send(SystemMonitorEvent::MountChanged);
         }
         if env_changed {
             let Some(env) = stop

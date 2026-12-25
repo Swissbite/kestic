@@ -238,6 +238,7 @@ ColumnLayout {
     Kirigami.Heading {
         visible: !form.editing
         level: 2
+        textFormat: Text.PlainText
         text: form.draft.kindIsS3
             ? i18n("Which S3-compatible storage should be used?")
             : form.draft.kindIsSftp ? i18n("Which SSH server should be used?")
@@ -753,9 +754,11 @@ ColumnLayout {
                         text: i18n("Remove Variable")
                         display: Controls.AbstractButton.IconOnly
                         Accessible.name: text
-                        Controls.ToolTip.text: text
-                        Controls.ToolTip.visible: hovered
                         onClicked: form.draft.removeEnvVar(envRow.index)
+                        WrappedToolTip {
+                            visible: parent.hovered
+                            text: parent.text
+                        }
                     }
                 }
             }

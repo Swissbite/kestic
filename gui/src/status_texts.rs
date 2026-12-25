@@ -20,7 +20,8 @@ use kestic_i18n::codes::{
     BlockedReason, ErrorKind, InterruptionReason, PendingReasonCode, RunProgressPhase,
 };
 use kestic_i18n::messages::{
-    completed_message, not_backed_up_message, restored_message, unmet_conditions_message,
+    completed_message, error_count_message, not_backed_up_message, restored_message,
+    unmet_conditions_message,
 };
 use time::OffsetDateTime;
 
@@ -76,6 +77,13 @@ fn unavailable_status(
         ]);
         return (text, "state-information".to_string(), "text".to_string());
     }
+    if matches!(schedule, Schedule::OnConnect { .. }) {
+        let text = GuiText::TwoParts.with_args(&[
+            &GuiText::WhenDriveConnected.text(),
+            &localized_availability_reason(availability),
+        ]);
+        return (text, "state-information".to_string(), "text".to_string());
+    }
     let reason_line = tr(&BlockedReason::waiting_message(
         availability.blocked_reason,
         availability.source_status,
@@ -100,23 +108,174 @@ pub(crate) fn listing_error_text(
     }
 }
 
+/// Whether a disconnected removable destination's `has_problem` flag is caused by a connection
+/// / UUID-mismatch problem rather than an unrelated maintenance/lock/password state.
+fn is_removable_connection_problem(dest: &DestinationSummaryDto) -> bool {
+    if !dest.has_problem {
+        return false;
+    }
+    let maint_failed = dest
+        .last_maintenance_run
+        .as_ref()
+        .is_some_and(|r| r.status() == RunStatus::Error);
+    !dest.password_rejected && !dest.has_stale_lock && !maint_failed
+}
+
+/// Calm unplugged status for a backup targeting a disconnected removable drive (without
+/// a connection/UUID-mismatch problem), returning the N-day reminder only once
+/// `unplugged_reminder_days` is reached.
+fn calm_unplugged_backup_status(
+    summary: &BackupSummaryDto,
+    dest: &DestinationSummaryDto,
+    now: OffsetDateTime,
+) -> Option<(String, String, String)> {
+    if !dest.destination.is_removable_or_legacy_media()
+        || dest.availability.reachable
+        || is_removable_connection_problem(dest)
+    {
+        return None;
+    }
+    let threshold = kestic_core::removable::effective_unplugged_reminder_days(
+        summary.backup.unplugged_reminder_days,
+    );
+    let last_connected = dest
+        .last_connected_at_unix
+        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok());
+    if let Some(days) = kestic_core::removable::unplugged_reminder_due(
+        &summary.backup.schedule,
+        summary.is_paused,
+        true,
+        dest.availability.reachable,
+        last_connected,
+        threshold,
+        now,
+    ) {
+        let text = i18np(
+            "Drive not plugged in for %1 day",
+            "Drive not plugged in for %1 days",
+            days,
+            &[],
+        );
+        return Some((
+            text,
+            "drive-removable-media".to_string(),
+            "text".to_string(),
+        ));
+    }
+    let text = if matches!(summary.backup.schedule, Schedule::ManualOnly) {
+        GuiText::TwoParts.with_args(&[
+            &GuiText::ManualOnly.text(),
+            &GuiText::DriveNotPluggedIn.text(),
+        ])
+    } else {
+        GuiText::DriveNotPluggedIn.text()
+    };
+    Some((
+        text,
+        "drive-removable-media".to_string(),
+        "text".to_string(),
+    ))
+}
+
+fn format_last_run_status(
+    summary: &BackupSummaryDto,
+    run: &Run,
+    now: OffsetDateTime,
+) -> (String, String, String) {
+    match run.status() {
+        RunStatus::Error => {
+            let cause = localized_last_error(summary);
+            let text = i18n("Failed: %1").subs(&[&cause]);
+            (text, "state-error".to_string(), "negative".to_string())
+        }
+        RunStatus::Warning => {
+            let count = summary.unreadable_files.len();
+            let text = if count > 0 {
+                unreadable_files_text(count)
+            } else if summary.error_kind == Some(ErrorKind::AppendOnly) {
+                tr(&ErrorKind::AppendOnly.message(None, false))
+            } else if summary.pending_forget {
+                tr(&ErrorKind::RetentionPending.message(None, false))
+            } else {
+                tr(&ErrorKind::Unknown.message(None, true))
+            };
+            (text, "state-warning".to_string(), "neutral".to_string())
+        }
+        RunStatus::Ok => {
+            let rel =
+                format_relative_time(run.finished_at().unwrap_or_else(|| run.started_at()), now);
+            let text = i18n("Backed up · %1").subs(&[&rel]);
+            (text, "state-ok".to_string(), "positive".to_string())
+        }
+        RunStatus::Cancelled => (
+            i18n("Cancelled").to_string(),
+            "process-stop".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Interrupted => (
+            interrupted_status_text(run.interruption_reason()),
+            "state-offline".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Pending => (
+            i18n("Waiting").to_string(),
+            "chronometer".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Running => (
+            i18n("Backing up · %1").subs(&[&format_percent(0)]),
+            "state-sync".to_string(),
+            "highlight".to_string(),
+        ),
+    }
+}
+
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
 /// «Manual only: hint after».
+#[cfg(test)]
 pub(crate) fn format_backup_status(
     summary: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
     now: OffsetDateTime,
     manual_only_hint_days: u32,
 ) -> (String, String, String) {
+    format_backup_status_with_destination(
+        summary,
+        active_progress,
+        None,
+        now,
+        manual_only_hint_days,
+    )
+}
+
+fn active_backup_status(
+    active_progress: Option<&ActiveRunProgressDto>,
+) -> (String, String, String) {
+    let base = match active_progress {
+        Some(p) if p.phase == RunProgressPhase::ScanFinished => {
+            let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
+            i18n("Backing up · %1").subs(&[&format_percent(pct)])
+        }
+        _ => i18n("Backing up · looking through files").to_string(),
+    };
+    let text = match active_progress.map_or(0, |p| p.errors) {
+        0 => base,
+        errors => GuiText::TwoParts.with_args(&[&base, &tr(&error_count_message(errors))]),
+    };
+    (text, "state-sync".to_string(), "highlight".to_string())
+}
+
+/// Status line, icon and colour of a backup card, taking optional destination metadata into
+/// account for calm unplugged status and N-day unplugged reminders.
+pub(crate) fn format_backup_status_with_destination(
+    summary: &BackupSummaryDto,
+    active_progress: Option<&ActiveRunProgressDto>,
+    destination: Option<&DestinationSummaryDto>,
+    now: OffsetDateTime,
+    manual_only_hint_days: u32,
+) -> (String, String, String) {
     if summary.active_run.is_some() {
-        let text = match active_progress {
-            Some(p) if p.phase == RunProgressPhase::ScanFinished => {
-                let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
-                i18n("Backing up · %1").subs(&[&format_percent(pct)])
-            }
-            _ => i18n("Backing up · looking through files").to_string(),
-        };
-        return (text, "state-sync".to_string(), "highlight".to_string());
+        return active_backup_status(active_progress);
     }
 
     if summary.has_error
@@ -149,6 +308,22 @@ pub(crate) fn format_backup_status(
     }
 
     if let Some(code) = summary.pending_primary_code {
+        if code == PendingReasonCode::DestinationUnreachable
+            && let Some(dest) = destination
+        {
+            if let Some(calm) = calm_unplugged_backup_status(summary, dest, now) {
+                return calm;
+            }
+            if dest.destination.is_removable_or_legacy_media()
+                && is_removable_connection_problem(dest)
+            {
+                return (
+                    localized_availability_reason(&summary.availability),
+                    "state-error".to_string(),
+                    "negative".to_string(),
+                );
+            }
+        }
         return (
             pending_reason_line(code, summary.pending_retry_at_unix, now),
             "chronometer".to_string(),
@@ -157,6 +332,23 @@ pub(crate) fn format_backup_status(
     }
 
     if !summary.availability.available {
+        if summary.availability.blocked_reason
+            == Some(kestic_i18n::codes::BlockedReason::DestinationUnreachable)
+            && let Some(dest) = destination
+        {
+            if let Some(calm) = calm_unplugged_backup_status(summary, dest, now) {
+                return calm;
+            }
+            if dest.destination.is_removable_or_legacy_media()
+                && is_removable_connection_problem(dest)
+            {
+                return (
+                    localized_availability_reason(&summary.availability),
+                    "state-error".to_string(),
+                    "negative".to_string(),
+                );
+            }
+        }
         return unavailable_status(&summary.backup.schedule, &summary.availability);
     }
 
@@ -200,62 +392,7 @@ pub(crate) fn format_backup_status(
     }
 
     if let Some(run) = &summary.last_run {
-        match run.status() {
-            RunStatus::Error => {
-                let cause = localized_last_error(summary);
-                let text = i18n("Failed: %1").subs(&[&cause]);
-                return (text, "state-error".to_string(), "negative".to_string());
-            }
-            RunStatus::Warning => {
-                let count = summary.unreadable_files.len();
-                let text = if count > 0 {
-                    unreadable_files_text(count)
-                } else if summary.error_kind == Some(ErrorKind::AppendOnly) {
-                    tr(&ErrorKind::AppendOnly.message(None, false))
-                } else if summary.pending_forget {
-                    tr(&ErrorKind::RetentionPending.message(None, false))
-                } else {
-                    tr(&ErrorKind::Unknown.message(None, true))
-                };
-                return (text, "state-warning".to_string(), "neutral".to_string());
-            }
-            RunStatus::Ok => {
-                let rel = format_relative_time(
-                    run.finished_at().unwrap_or_else(|| run.started_at()),
-                    now,
-                );
-                let text = i18n("Backed up · %1").subs(&[&rel]);
-                return (text, "state-ok".to_string(), "positive".to_string());
-            }
-            RunStatus::Cancelled => {
-                return (
-                    i18n("Cancelled").to_string(),
-                    "process-stop".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Interrupted => {
-                return (
-                    interrupted_status_text(run.interruption_reason()),
-                    "state-offline".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Pending => {
-                return (
-                    i18n("Waiting").to_string(),
-                    "chronometer".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Running => {
-                return (
-                    i18n("Backing up · %1").subs(&[&format_percent(0)]),
-                    "state-sync".to_string(),
-                    "highlight".to_string(),
-                );
-            }
-        }
+        return format_last_run_status(summary, run, now);
     }
 
     (
@@ -300,6 +437,17 @@ pub(crate) fn format_destination_status(
         );
     }
     if !summary.availability.reachable {
+        if summary.destination.is_removable_or_legacy_media()
+            && !is_removable_connection_problem(summary)
+        {
+            let unplugged = GuiText::DriveNotPluggedIn.text();
+            let text = if summary.destination.read_only {
+                i18n("Read-only · %1").subs(&[&unplugged])
+            } else {
+                unplugged
+            };
+            return (text, "drive-removable-media".to_string(), "text");
+        }
         let unreachable = tr(&ErrorKind::DestinationUnreachable.message(None, false));
         let text = if summary.destination.read_only {
             i18n("Read-only · %1").subs(&[&unreachable])

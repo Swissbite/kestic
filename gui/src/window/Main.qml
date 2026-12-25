@@ -321,7 +321,8 @@ Kirigami.ApplicationWindow {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.changeRepoPasswordDialog,
                            dialogs.showCommandDialog, dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog,
-                           dialogs.unsavedTabSwitchDialog, dialogs.diagnosticExportDialog, restoreDialog]) {
+                           dialogs.unsavedTabSwitchDialog, dialogs.diagnosticExportDialog,
+                           dialogs.runMaintenanceDialog, restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;
@@ -391,6 +392,10 @@ Kirigami.ApplicationWindow {
         removeDestId = destId;
         removeDestName = destName;
         dialogs.removeDestinationDialog.open();
+    }
+
+    function openRunMaintenanceDialog(destId) {
+        dialogs.runMaintenanceDialog.openForDestination(destId);
     }
 
     function openSettingsWindow() {
@@ -617,7 +622,7 @@ Kirigami.ApplicationWindow {
     // Disable Kirigami's ColumnView slide/cross-fade animation globally so narrow-mode
     // pushes and cross-tab jumps never bleed the outgoing page through the incoming one.
     pageStack.columnView.scrollDuration: 0
-    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.Breadcrumb
+    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
     pageStack.globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
     pageStack.globalToolBar.minimumHeight: 0
     pageStack.globalToolBar.preferredHeight: 0

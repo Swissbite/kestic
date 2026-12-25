@@ -185,15 +185,17 @@ Item {
     WrappedToolTip {
         id: focusToolTip
         objectName: "keyboardFocusToolTip"
-        readonly property Item target: keys.iconOnlyButton(keys.rootWindow.activeFocusItem)
-        parent: target ? target : keys
+        readonly property Item focusedButton: keys.iconOnlyButton(keys.rootWindow.activeFocusItem)
+        readonly property Item target: (focusedButton && focusedButton.hovered !== true) ? focusedButton : null
+        parent: focusedButton ? focusedButton : keys
         visible: target !== null
-        text: target ? target.Accessible.name : ""
+        text: focusedButton ? focusedButton.Accessible.name : ""
         delay: Kirigami.Units.toolTipDelay
     }
 
     function iconOnlyButton(item) {
-        if (!item || item.visualFocus !== true || item.hovered === true || !item.icon || item.icon.name === "") {
+        if (!item || item.visualFocus !== true || item.hasOwnFocusToolTip === true
+            || !item.icon || item.icon.name === "") {
             return null;
         }
         var iconOnly = item.display === Controls.AbstractButton.IconOnly || item.text === "";

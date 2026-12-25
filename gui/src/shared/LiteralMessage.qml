@@ -8,6 +8,7 @@ import net.daester.kestic 1.0
 // An inline message whose text is always shown literally. The label of Kirigami.InlineMessage
 // shows rich text, so `plainText` is escaped and marked as rich text: a name from a snapshot or
 // the disk in the message never turns into markup.
+// qml-token-allow: V-06 LiteralMessage escapes plainText into safe HTML markup
 Kirigami.InlineMessage {
     property string plainText: ""
     // Keep multi-sentence error banners with actions multi-line so Kirigami.InlineMessage does

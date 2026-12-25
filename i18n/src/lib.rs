@@ -5,7 +5,7 @@
 #![warn(unreachable_pub)]
 
 //! Texts and codes shared by the Kestic daemon and GUI (`docs/spec/dbus-api.md`
-//! §Sprachunabhängige Codes): the language-independent codes that travel over D-Bus
+//! §Language-independent codes): the language-independent codes that travel over D-Bus
 //! ([`codes`]) and the single mapping from codes to English msgids ([`messages`]).
 //!
 //! This crate never translates. The daemon translates with its own i18n (tray,

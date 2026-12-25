@@ -34,8 +34,8 @@ By default, Kestic only deletes data snapshots created or taken over by Kestic f
 
 When you want Kestic to clean up those other snapshots on a destination:
 
-- **Automatic unassigned retention:** Under **Destination → Maintenance → Unassigned Snapshots**, turn on **Also clean up unassigned snapshots**, pick a retention rule, and optionally filter by tag.
-- **Guided foreign-snapshot cleanup:** Use the destination's **Clean up foreign snapshots** dialog to select foreign Kestic backups or orphaned metadata snapshots and preview the space freed (`restic forget --dry-run`) before confirming **Delete Foreign Snapshots**.
+- **Automatic unassigned retention:** Open **Destinations → `<Destination>` → Edit maintenance schedule**, turn on **Automatic retention:** (*Also clean up unassigned snapshots*) under **Unassigned Snapshots**, pick a retention rule, and optionally filter by tag.
+- **Guided foreign-snapshot cleanup:** Open the destination's **Clean up foreign snapshots** dialog, select foreign Kestic backups or orphaned metadata snapshots, click **Preview** to review the space freed (`restic forget --dry-run`), and confirm with **Delete Foreign Snapshots**.
 
 To delete a single unassigned or external snapshot manually from a terminal, use [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic) and run:
 

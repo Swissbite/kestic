@@ -20,14 +20,17 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::mount::SourceCheckResult;
+use kestic_core::removable::{
+    effective_unplugged_reminder_days, should_send_unplugged_reminder, unplugged_reminder_due,
+};
 use kestic_core::restic::Transport;
 use kestic_core::run::errors::{
     destination_transport, maintenance_run_blocks_schedule, run_blocks_schedule,
 };
-use kestic_core::run::history::PauseState;
+use kestic_core::run::history::{DestinationMaintenanceState, PauseState};
 use kestic_core::schedule::scheduler::{
     self, BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
-    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration,
+    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration, TimezoneSpec,
     collect_pending_preconditions, compute_pause_until, evaluate_backup_schedule,
     evaluate_destination_maintenance, evaluate_run_conditions, is_pause_active,
     maintenance_slots_between, plan_destination_actions, validate_pause_duration,
@@ -61,6 +64,7 @@ impl DaemonCore {
             let _ = self.delete_pending_runs_cached(bid);
         }
         self.ephemeral.queued_backups.clear();
+        self.ephemeral.armed_on_connect.clear();
         Ok(())
     }
 
@@ -107,6 +111,7 @@ impl DaemonCore {
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         let _ = self.delete_pending_runs_cached(&b_id);
         self.ephemeral.remove_queued_backup(&b_id);
+        self.ephemeral.armed_on_connect.remove(&b_id);
         Ok(())
     }
 
@@ -183,10 +188,18 @@ impl OverdueNotice {
     }
 }
 
+/// Calm reminder notification for a removable destination that has been disconnected too long.
+struct UnpluggedReminderNotice {
+    backup_id: String,
+    dest_name: String,
+    days: u32,
+}
+
 /// Planned outcome of one scheduler evaluation (computed under the `DaemonCore` lock).
 struct TickPlan {
     actions: Vec<DestinationTickAction>,
     overdue_notices: Vec<OverdueNotice>,
+    unplugged_notices: Vec<UnpluggedReminderNotice>,
     conn_opt: Option<zbus::Connection>,
     state_dto_opt: Option<crate::dbus_api::DaemonStateDto>,
     notif_settings: NotificationSettings,
@@ -211,9 +224,10 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
         plan_scheduler_tick(&mut guard)
     };
 
-    if !plan.overdue_notices.is_empty() {
+    if !plan.overdue_notices.is_empty() || !plan.unplugged_notices.is_empty() {
         let notif_settings = plan.notif_settings.clone();
         let notices = plan.overdue_notices;
+        let unplugged = plan.unplugged_notices;
         thread::spawn(move || {
             for notice in notices {
                 let summary = i18n("%1: Backup overdue").subs(&[&notice.name]);
@@ -224,6 +238,24 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
                     &summary,
                     &body,
                     &overdue_actions(&notice.backup_id),
+                );
+            }
+            for notice in unplugged {
+                let summary = i18n("%1: Drive not connected").subs(&[&notice.dest_name]);
+                let body = i18np(
+                    "Connect this drive to back up. Last connected %1 day ago.",
+                    "Connect this drive to back up. Last connected %1 days ago.",
+                    notice.days,
+                    &[],
+                );
+                let _ = send_configured_notification(
+                    &notif_settings,
+                    KesticEvent::UnpluggedReminder,
+                    &summary,
+                    &body,
+                    &[crate::notifications::NotificationAction::ShowBackup(
+                        notice.backup_id,
+                    )],
                 );
             }
         });
@@ -279,6 +311,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     let mut backup_dest_map = HashMap::new();
     let mut evaluations = Vec::with_capacity(backups_snapshot.len());
     let mut overdue_notices: Vec<OverdueNotice> = Vec::new();
+    let mut unplugged_notices: Vec<UnpluggedReminderNotice> = Vec::new();
 
     for backup in &backups_snapshot {
         if guard
@@ -323,6 +356,15 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         })
         .collect();
 
+    collect_unplugged_reminders(
+        guard,
+        &destinations_snapshot,
+        &backups_snapshot,
+        global_pause.as_ref(),
+        now,
+        &mut unplugged_notices,
+    );
+
     // Locked password store / unusable restic: wait for the re-probe cooldown.
     let actions = if guard.scheduled_probe_blocked(now) {
         Vec::new()
@@ -365,6 +407,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     TickPlan {
         actions,
         overdue_notices,
+        unplugged_notices,
         conn_opt: guard.conn.clone(),
         state_dto_opt,
         notif_settings: guard.config.notifications.clone(),
@@ -470,13 +513,22 @@ fn evaluate_single_backup_tick(
         .get(&backup.destination_id)
         .is_none_or(|d| d.reachable);
     let dest_busy = busy_dests.contains(&backup.destination_id);
+    let destination_is_removable = guard
+        .config
+        .destination(&backup.destination_id)
+        .is_some_and(Destination::is_removable_or_legacy_media);
+    let is_paused = is_pause_active(rs.pause.as_ref(), now) || is_pause_active(global_pause, now);
+    if is_paused || has_error {
+        guard.ephemeral.armed_on_connect.remove(&backup.id);
+    }
+    let on_connect_armed_at = guard.ephemeral.armed_on_connect.get(&backup.id).copied();
     let can_probe_unreachable_dest = !cached_dest_ok
+        && !destination_is_removable
         && !dest_busy
         && !has_error
         && source_ok
         && due_now_slot.is_some()
-        && !is_pause_active(rs.pause.as_ref(), now)
-        && !is_pause_active(global_pause, now)
+        && !is_paused
         && evaluate_run_conditions(&backup.run_conditions, &guard.system_env).is_empty()
         && (backoff_elapsed || (rs.backoff_attempt == 0 && rs.backoff_until.is_none()));
     let dest_ok = cached_dest_ok || can_probe_unreachable_dest;
@@ -494,17 +546,21 @@ fn evaluate_single_backup_tick(
             destination_busy: dest_busy,
             has_permanent_error: has_error,
             missing_last_snapshot,
+            destination_is_removable,
+            on_connect_armed_at,
         },
         &guard.system_env,
         now,
         &guard.timezone,
     );
 
-    // Allow sleep-interrupted backups (even ManualOnly) to resume after wake.
+    // Allow sleep-interrupted backups (even ManualOnly) to resume after wake, except while a
+    // removable destination is unplugged (which stays calm instead of Pending).
     if eval.due_slot.is_none()
         && !eval.is_paused
         && !has_error
         && guard.sleep_interrupted_backups.contains(&backup.id)
+        && (!destination_is_removable || dest_ok)
     {
         let unmet = collect_pending_preconditions(
             source_ok,
@@ -551,6 +607,250 @@ fn evaluate_single_backup_tick(
     eval
 }
 
+/// Read-only check whether any backup on `dest_id` is currently due and runnable
+/// (`should_start_now == true`), without mutating SQLite or in-memory state.
+pub(in crate::service) fn has_due_backup_for_destination(
+    guard: &DaemonCore,
+    dest_id: &DestinationId,
+    global_pause: Option<&PauseState>,
+    now: OffsetDateTime,
+) -> bool {
+    let destination_is_removable = guard
+        .config
+        .destination(dest_id)
+        .is_some_and(Destination::is_removable_or_legacy_media);
+    let cached_dest_ok = guard
+        .probes
+        .dest_availability
+        .get(dest_id)
+        .is_none_or(|d| d.reachable);
+    let dest_busy = false;
+    guard
+        .config
+        .backups
+        .iter()
+        .filter(|b| &b.destination_id == dest_id)
+        .any(|backup| {
+            let mut rs = guard.backup_runtime_state(&backup.id);
+            if let Some(ref p) = rs.pause
+                && let Some(until) = p.paused_until
+                && now >= until
+            {
+                rs.pause = None;
+            }
+            let last_success_at = guard.last_successful_backup_at_cached(&backup.id);
+            let missing_last_snapshot = guard.caches.missing_snapshots.missing(
+                &guard.caches.runs,
+                &backup.id,
+                &backup.destination_id,
+            );
+            let due_now_slot = scheduler::catchup_due_slot(
+                &backup.schedule,
+                last_success_at,
+                missing_last_snapshot,
+                rs.baseline_at,
+                now,
+                &guard.timezone,
+            );
+            if let (Some(latest_slot), Some(failed_at)) = (due_now_slot, rs.last_failure_at)
+                && latest_slot > failed_at
+                && (rs.backoff_attempt > 0 || rs.backoff_until.is_some())
+            {
+                scheduler::clear_backup_backoff(&mut rs);
+            }
+            let backoff_elapsed = rs.backoff_until.is_some_and(|until| now >= until);
+            let has_error = guard
+                .caches
+                .last_finished_backup_run(&backup.id)
+                .is_some_and(|r| {
+                    run_blocks_schedule(
+                        r,
+                        destination_transport(&guard.config, &backup.destination_id),
+                    )
+                });
+            let source_ok = guard
+                .probes
+                .source_availability
+                .get(&backup.id)
+                .is_none_or(SourceCheckResult::is_ok);
+            let is_paused =
+                is_pause_active(rs.pause.as_ref(), now) || is_pause_active(global_pause, now);
+            let on_connect_armed_at = (!is_paused && !has_error)
+                .then(|| guard.ephemeral.armed_on_connect.get(&backup.id).copied())
+                .flatten();
+            let can_probe_unreachable_dest = !cached_dest_ok
+                && !destination_is_removable
+                && !dest_busy
+                && !has_error
+                && source_ok
+                && due_now_slot.is_some()
+                && !is_paused
+                && evaluate_run_conditions(&backup.run_conditions, &guard.system_env).is_empty()
+                && (backoff_elapsed || (rs.backoff_attempt == 0 && rs.backoff_until.is_none()));
+            let dest_ok = cached_dest_ok || can_probe_unreachable_dest;
+
+            let mut eval = evaluate_backup_schedule(
+                &BackupScheduleEvalInput {
+                    backup,
+                    runtime_state: &rs,
+                    last_success_at,
+                    overdue_anchor_at: None,
+                    global_pause,
+                    global_overdue_threshold: guard.config.default_overdue_threshold,
+                    source_available: source_ok,
+                    destination_reachable: dest_ok,
+                    destination_busy: dest_busy,
+                    has_permanent_error: has_error,
+                    missing_last_snapshot,
+                    destination_is_removable,
+                    on_connect_armed_at,
+                },
+                &guard.system_env,
+                now,
+                &guard.timezone,
+            );
+            if eval.due_slot.is_none()
+                && !eval.is_paused
+                && !has_error
+                && guard.sleep_interrupted_backups.contains(&backup.id)
+                && (!destination_is_removable || dest_ok)
+            {
+                let unmet = collect_pending_preconditions(
+                    source_ok,
+                    dest_ok,
+                    &backup.run_conditions,
+                    &guard.system_env,
+                    dest_busy,
+                    eval.in_backoff,
+                );
+                eval.should_start_now = unmet.is_empty();
+            }
+            eval.should_start_now
+        })
+}
+
+/// Read-only check whether maintenance is currently due and runnable on `dest` (used by the
+/// removable-drive completion notice guard so it waits for due maintenance without mutating
+/// SQLite backoff state).
+pub(in crate::service) fn is_destination_maintenance_due(
+    guard: &DaemonCore,
+    dest: &Destination,
+    now: OffsetDateTime,
+) -> bool {
+    let global_pause = guard.global_pause_cached();
+    let busy = HashSet::new();
+    evaluate_destination_maintenance_readonly(
+        guard,
+        dest,
+        &guard.config.backups,
+        global_pause.as_ref(),
+        &busy,
+        now,
+    )
+    .due_now
+}
+
+fn evaluate_destination_maintenance_readonly(
+    guard: &DaemonCore,
+    dest: &Destination,
+    backups_snapshot: &[Backup],
+    global_pause: Option<&PauseState>,
+    busy_dests: &HashSet<DestinationId>,
+    now: OffsetDateTime,
+) -> DestinationMaintenanceNeed {
+    if dest.read_only {
+        return DestinationMaintenanceNeed {
+            destination_id: dest.id.clone(),
+            has_pending_forget: false,
+            prune_due: false,
+            check_due: false,
+            next_prune_at: None,
+            next_check_at: None,
+            in_backoff: false,
+            due_now: false,
+        };
+    }
+    let mut ds = guard.destination_maintenance_state(&dest.id);
+    if should_clear_maintenance_backoff(dest, &ds, now, &guard.timezone) {
+        scheduler::clear_maintenance_backoff(&mut ds);
+    }
+    evaluate_destination_maintenance_with_state(
+        guard,
+        dest,
+        &ds,
+        backups_snapshot,
+        global_pause,
+        busy_dests,
+        now,
+    )
+}
+
+fn should_clear_maintenance_backoff(
+    dest: &Destination,
+    ds: &DestinationMaintenanceState,
+    now: OffsetDateTime,
+    timezone: &TimezoneSpec,
+) -> bool {
+    let Some(failed_at) = ds.last_maintenance_failure_at else {
+        return false;
+    };
+    if ds.maintenance_backoff_attempt == 0 && ds.maintenance_backoff_until.is_none() {
+        return false;
+    }
+    let (prune_anchor, check_anchor) = scheduler::maintenance_anchors(ds, now);
+    let latest_slot =
+        maintenance_slots_between(&dest.maintenance.prune, prune_anchor, now, timezone)
+            .into_iter()
+            .chain(maintenance_slots_between(
+                &dest.maintenance.check,
+                check_anchor,
+                now,
+                timezone,
+            ))
+            .max();
+    latest_slot.is_some_and(|s| s > failed_at)
+}
+
+fn evaluate_destination_maintenance_with_state(
+    guard: &DaemonCore,
+    dest: &Destination,
+    ds: &DestinationMaintenanceState,
+    backups_snapshot: &[Backup],
+    global_pause: Option<&PauseState>,
+    busy_dests: &HashSet<DestinationId>,
+    now: OffsetDateTime,
+) -> DestinationMaintenanceNeed {
+    let has_pending_forget = backups_snapshot
+        .iter()
+        .any(|b| b.destination_id == dest.id && guard.is_pending_forget_cached(&b.id));
+    let dest_busy = busy_dests.contains(&dest.id);
+    let dest_ok = guard
+        .probes
+        .dest_availability
+        .get(&dest.id)
+        .is_none_or(|d| d.reachable);
+    let stopped_at_host_key = guard
+        .caches
+        .runs
+        .iter()
+        .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
+        .is_some_and(|r| maintenance_run_blocks_schedule(r, Transport::of(&dest.kind)));
+    evaluate_destination_maintenance(
+        &DestinationMaintenanceEvalInput {
+            destination: dest,
+            state: ds,
+            has_pending_forget,
+            global_pause,
+            destination_busy: dest_busy,
+            destination_reachable: dest_ok,
+            has_permanent_error: stopped_at_host_key,
+        },
+        &guard.system_env,
+        now,
+        &guard.timezone,
+    )
+}
+
 fn evaluate_scheduled_maintenance_tick(
     guard: &mut DaemonCore,
     dest: &Destination,
@@ -572,54 +872,79 @@ fn evaluate_scheduled_maintenance_tick(
         };
     }
     let mut ds = guard.load_destination_maintenance_state(&dest.id);
-    if let Some(failed_at) = ds.last_maintenance_failure_at
-        && (ds.maintenance_backoff_attempt > 0 || ds.maintenance_backoff_until.is_some())
-    {
-        let (prune_anchor, check_anchor) = scheduler::maintenance_anchors(&ds, now);
-        let latest_slot =
-            maintenance_slots_between(&dest.maintenance.prune, prune_anchor, now, &guard.timezone)
-                .into_iter()
-                .chain(maintenance_slots_between(
-                    &dest.maintenance.check,
-                    check_anchor,
+    if should_clear_maintenance_backoff(dest, &ds, now, &guard.timezone) {
+        scheduler::clear_maintenance_backoff(&mut ds);
+        let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+    }
+    evaluate_destination_maintenance_with_state(
+        guard,
+        dest,
+        &ds,
+        backups_snapshot,
+        global_pause,
+        busy_dests,
+        now,
+    )
+}
+
+fn collect_unplugged_reminders(
+    guard: &mut DaemonCore,
+    destinations: &[Destination],
+    backups: &[Backup],
+    global_pause: Option<&PauseState>,
+    now: OffsetDateTime,
+    out: &mut Vec<UnpluggedReminderNotice>,
+) {
+    if is_pause_active(global_pause, now) {
+        return;
+    }
+    for dest in destinations {
+        if !dest.is_removable_or_legacy_media()
+            || guard.probes.dest_uuid_mismatch.contains(&dest.id)
+        {
+            continue;
+        }
+        let reachable = guard
+            .probes
+            .dest_availability
+            .get(&dest.id)
+            .is_none_or(|d| d.reachable);
+        if reachable {
+            continue;
+        }
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        if !should_send_unplugged_reminder(ds.last_unplugged_reminded_at, now) {
+            continue;
+        }
+        let best_backup = backups
+            .iter()
+            .filter(|b| b.destination_id == dest.id)
+            .filter_map(|b| {
+                let rs = guard.backup_runtime_state(&b.id);
+                let paused = is_pause_active(rs.pause.as_ref(), now);
+                let threshold = effective_unplugged_reminder_days(b.unplugged_reminder_days);
+                let days = unplugged_reminder_due(
+                    &b.schedule,
+                    paused,
+                    true,
+                    false,
+                    ds.last_connected_at,
+                    threshold,
                     now,
-                    &guard.timezone,
-                ))
-                .max();
-        if latest_slot.is_some_and(|s| s > failed_at) {
-            scheduler::clear_maintenance_backoff(&mut ds);
+                )?;
+                Some((days, b.id.clone()))
+            })
+            .max_by_key(|(days, _)| *days);
+        if let Some((days, backup_id)) = best_backup {
+            ds.last_unplugged_reminded_at = Some(now);
             let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+            out.push(UnpluggedReminderNotice {
+                backup_id: backup_id.as_str().to_string(),
+                dest_name: dest.name.clone(),
+                days,
+            });
         }
     }
-    let has_pending_forget = backups_snapshot
-        .iter()
-        .any(|b| b.destination_id == dest.id && guard.is_pending_forget_cached(&b.id));
-    let dest_busy = busy_dests.contains(&dest.id);
-    let dest_ok = guard
-        .probes
-        .dest_availability
-        .get(&dest.id)
-        .is_none_or(|d| d.reachable);
-    let stopped_at_host_key = guard
-        .caches
-        .runs
-        .iter()
-        .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
-        .is_some_and(|r| maintenance_run_blocks_schedule(r, Transport::of(&dest.kind)));
-    evaluate_destination_maintenance(
-        &DestinationMaintenanceEvalInput {
-            destination: dest,
-            state: &ds,
-            has_pending_forget,
-            global_pause,
-            destination_busy: dest_busy,
-            destination_reachable: dest_ok,
-            has_permanent_error: stopped_at_host_key,
-        },
-        &guard.system_env,
-        now,
-        &guard.timezone,
-    )
 }
 
 /// Removes a destination from [`DaemonCore::scheduled_dispatch`] when its worker finishes.
@@ -630,8 +955,11 @@ struct ScheduledDispatchGuard {
 
 impl Drop for ScheduledDispatchGuard {
     fn drop(&mut self) {
-        let mut guard = self.shared.lock_unpoisoned();
-        guard.claims.scheduled_dispatch.remove(&self.dest_id);
+        {
+            let mut guard = self.shared.lock_unpoisoned();
+            guard.claims.scheduled_dispatch.remove(&self.dest_id);
+        }
+        super::removable::maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
     }
 }
 

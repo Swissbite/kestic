@@ -11,6 +11,7 @@ use crate::dbus_api::{
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, map_provider_err, parse_backup_id,
 };
+use crate::service::removable::probe_removable_if_tracked;
 use crate::service::state::DaemonCore;
 use kestic_core::backup::{
     SnapshotListAccess, list_destination_snapshots, list_snapshots_for_backup,
@@ -24,6 +25,7 @@ use kestic_core::snapshot::list::sort_destination_snapshots;
 use kestic_core::snapshot::presence::{ExpectedSnapshot, expected_snapshots};
 use kestic_core::snapshot::{ResticSnapshot, sort_newest_first};
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::codes::ErrorKind;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -74,25 +76,34 @@ fn to_dtos(snaps: Vec<ResticSnapshot>) -> Vec<SnapshotSummaryDto> {
 /// The snapshot lists of one backup, and its snapshots on the current destination as read
 /// (`None` when that list failed).
 fn collect_backup_snapshots(
+    shared: &Arc<Mutex<DaemonCore>>,
     b_id: &BackupId,
-    current_dest: &Destination,
-    other_dests: &[Destination],
+    current_dest: &mut Destination,
+    other_dests: &mut [Destination],
     deps: &ListDeps<'_>,
 ) -> (BackupSnapshotsDto, Option<Vec<ResticSnapshot>>) {
+    let now_unix = deps.clock.now_unix_secs();
     let (current_listed, current_error, current_error_kind) =
-        match deps.backup_snapshots(b_id, current_dest) {
-            Ok(snaps) => (Some(snaps), None, None),
-            Err(err) => (
-                None,
-                Some(err.to_string()),
-                Some(backup_run_error_kind(&err)),
-            ),
+        match probe_removable_if_tracked(shared, current_dest, now_unix) {
+            Ok(()) => match deps.backup_snapshots(b_id, current_dest) {
+                Ok(snaps) => (Some(snaps), None, None),
+                Err(err) => (
+                    None,
+                    Some(err.to_string()),
+                    Some(backup_run_error_kind(&err)),
+                ),
+            },
+            Err(KesticServiceErr::DestinationUnreachable(detail)) => {
+                (None, Some(detail), Some(ErrorKind::DestinationUnreachable))
+            }
+            Err(err) => (None, Some(err.to_string()), Some(ErrorKind::Unknown)),
         };
 
     // Earlier `kestic:<backup-id>` snapshots on the other configured destinations.
     let previous_destinations = other_dests
-        .iter()
+        .iter_mut()
         .filter_map(|other| {
+            probe_removable_if_tracked(shared, other, now_unix).ok()?;
             let snaps = deps.backup_snapshots(b_id, other).ok()?;
             (!snaps.is_empty()).then(|| PreviousDestinationSnapshotsDto {
                 destination_id: other.id.as_str().to_string(),
@@ -142,7 +153,7 @@ pub(crate) fn list_backup_snapshots_unlocked(
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
     let b_id = parse_backup_id(backup_id)?;
-    let (current_dest, other_dests, configured, expected, deps) = {
+    let (mut current_dest, mut other_dests, configured, expected, deps) = {
         let guard = shared.lock_unpoisoned();
         let current_dest = guard.backup_destination(&b_id)?;
         let expected = expected_snapshots(&guard.caches.runs, [&b_id], &current_dest.id);
@@ -181,8 +192,13 @@ pub(crate) fn list_backup_snapshots_unlocked(
         ssh_config: deps.ssh_config.as_deref(),
         configured: &configured,
     };
-    let (dto, current_listed) =
-        collect_backup_snapshots(&b_id, &current_dest, &other_dests, &list_deps);
+    let (dto, current_listed) = collect_backup_snapshots(
+        shared,
+        &b_id,
+        &mut current_dest,
+        &mut other_dests,
+        &list_deps,
+    );
     if let Some(listed) = current_listed {
         record_listed_snapshots(shared, &expected, &listed, &configured);
     }
@@ -198,7 +214,7 @@ pub(crate) fn list_destination_snapshots_unlocked(
     let mut run_lease = ResticBinaryGate::global().read();
     let d_id = DestinationId::parse(destination_id)
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    let (dest, backups, expected, deps) = {
+    let (mut dest, backups, expected, deps) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -242,6 +258,15 @@ pub(crate) fn list_destination_snapshots_unlocked(
         orphaned: Vec::new(),
         described: Vec::new(),
     };
+    match probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
+        Ok(()) => {}
+        Err(KesticServiceErr::DestinationUnreachable(detail)) => {
+            dto.error_kind = Some(ErrorKind::DestinationUnreachable);
+            dto.error_detail = Some(detail);
+            return Ok(dto);
+        }
+        Err(err) => return Err(err),
+    }
     match list_destination_snapshots(&list_deps.access(&dest)) {
         Ok(snaps) => {
             let ids: Vec<&str> = backups.iter().map(|(id, _)| id.as_str()).collect();

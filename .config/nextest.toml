@@ -92,7 +92,8 @@ package(kestic-core) & binary(it) & (
     test(/^m6_s47_one_file_system::/) |
     test(/^m6_s49_show_command_kinds::/) |
     test(/^m6_s51_repo_version::/) |
-    test(/^m7_s386_change_password::/)
+    test(/^m7_s386_change_password::/) |
+    test(/^m9_478_recovery_kit_test::/)
 )
 '''
 test-group = "heavy-integration"

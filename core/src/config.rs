@@ -38,6 +38,14 @@ fn default_manual_only_hint_days() -> u32 {
     DEFAULT_MANUAL_ONLY_HINT_DAYS
 }
 
+/// Allowed values for `AppConfig::recovery_kit_reminder_months`: Off (`0`), 6, or 12 months.
+pub const ALLOWED_KIT_REMINDER_MONTHS: [u32; 3] = [0, 6, 12];
+
+/// Whether `months` is a valid recovery kit test reminder interval (`0`, `6`, or `12`).
+pub fn is_valid_recovery_kit_reminder_months(months: u32) -> bool {
+    ALLOWED_KIT_REMINDER_MONTHS.contains(&months)
+}
+
 /// Errors occurring while locating, loading, validating, or saving `config.toml`.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -99,6 +107,10 @@ pub struct AppConfig {
     /// been backed up for that long.
     #[serde(default = "default_manual_only_hint_days")]
     pub manual_only_hint_days: u32,
+    /// Interval in months between gentle reminders to test the recovery kit (`0` = Off default,
+    /// `6`, or `12`).
+    #[serde(default)]
+    pub recovery_kit_reminder_months: u32,
     #[serde(default)]
     pub notifications: NotificationSettings,
     #[serde(default)]
@@ -116,6 +128,7 @@ impl Default for AppConfig {
             expert_mode: false,
             default_overdue_threshold: DEFAULT_OVERDUE_THRESHOLD,
             manual_only_hint_days: DEFAULT_MANUAL_ONLY_HINT_DAYS,
+            recovery_kit_reminder_months: 0,
             notifications: NotificationSettings::default(),
             destinations: Vec::new(),
             backups: Vec::new(),
@@ -147,6 +160,11 @@ impl AppConfig {
                 "manual_only_hint_days must be >= 1".to_string(),
             ));
         }
+        if !is_valid_recovery_kit_reminder_months(self.recovery_kit_reminder_months) {
+            return Err(ConfigError::Validation(
+                "recovery_kit_reminder_months must be 0, 6, or 12".to_string(),
+            ));
+        }
 
         let mut dest_ids = BTreeSet::new();
         for dest in &self.destinations {
@@ -172,6 +190,15 @@ impl AppConfig {
                 return Err(ConfigError::Validation(format!(
                     "backup '{}' references unknown destination '{}'",
                     backup.id, backup.destination_id
+                )));
+            }
+            if matches!(backup.schedule, crate::model::Schedule::OnConnect { .. })
+                && let Some(dest) = self.destination(&backup.destination_id)
+                && !dest.is_removable_or_legacy_media()
+            {
+                return Err(ConfigError::Validation(format!(
+                    "backup '{}' uses on_connect schedule on non-removable destination '{}'",
+                    backup.id, dest.name
                 )));
             }
         }
@@ -311,16 +338,23 @@ impl AppConfig {
         backup_id: &BackupId,
         new_dest_id: &DestinationId,
     ) -> Result<(), ConfigError> {
-        if self.destination(new_dest_id).is_none() {
+        let Some(dest) = self.destination(new_dest_id) else {
             return Err(ConfigError::Validation(format!(
                 "destination '{new_dest_id}' not found"
             )));
-        }
+        };
+        let dest_removable = dest.is_removable_or_legacy_media();
+        let dest_name = dest.name.clone();
         let Some(backup) = self.backups.iter_mut().find(|b| &b.id == backup_id) else {
             return Err(ConfigError::Validation(format!(
                 "backup '{backup_id}' not found"
             )));
         };
+        if matches!(backup.schedule, crate::model::Schedule::OnConnect { .. }) && !dest_removable {
+            return Err(ConfigError::Validation(format!(
+                "backup '{backup_id}' uses on_connect schedule on non-removable destination '{dest_name}'"
+            )));
+        }
         backup.reassign_destination(new_dest_id.clone());
         Ok(())
     }
@@ -559,5 +593,36 @@ mod tests {
             ResticProvider::AppManaged,
             "own place unknown without a home folder"
         );
+    }
+
+    /// AC-M9-478-4 (a): default is 0 (Off), missing field in v4 TOML defaults to 0, only 0/6/12
+    /// pass validation, and config_version remains 4.
+    #[test]
+    fn ac_m9_478_4_recovery_kit_reminder_months_config_validation() {
+        let cfg = AppConfig::default();
+        assert_eq!(cfg.config_version, 4);
+        assert_eq!(cfg.recovery_kit_reminder_months, 0);
+        assert!(cfg.validate().is_ok());
+
+        let parsed: AppConfig = toml::from_str("config_version = 4\n").expect("parse v4 config");
+        assert_eq!(parsed.recovery_kit_reminder_months, 0);
+        assert!(parsed.validate().is_ok());
+
+        for ok_val in [0u32, 6, 12] {
+            let c = AppConfig {
+                recovery_kit_reminder_months: ok_val,
+                ..AppConfig::default()
+            };
+            assert!(is_valid_recovery_kit_reminder_months(ok_val));
+            assert!(c.validate().is_ok(), "interval {ok_val} must be accepted");
+        }
+        for bad_val in [1u32, 3, 9, 24, u32::MAX] {
+            let c = AppConfig {
+                recovery_kit_reminder_months: bad_val,
+                ..AppConfig::default()
+            };
+            assert!(!is_valid_recovery_kit_reminder_months(bad_val));
+            assert!(c.validate().is_err(), "interval {bad_val} must be rejected");
+        }
     }
 }

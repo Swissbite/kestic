@@ -11,19 +11,22 @@ Part of [index.md](index.md) (§8). Normative status, reference dataset (§0.2),
 Layout, breadcrumb "Destinations › NAS › Maintenance", action `[Save]`:
 - Section **Clean up** (removes data no longer needed): Frequency `[Weekly ▾]` · Day `[Sunday ▾]` · at `[12:00]`.
 - Section **Verify** (checks integrity): Frequency `[Monthly ▾]` · on `[first Sunday ▾]` · at `[12:00]`.
+- Section **Unassigned Snapshots** (`AC-M8-547-6`): opt-in switch **Automatic retention:** (*Also clean up unassigned snapshots*, off by default) with warning notice, preset selector (`Standard` / `Economical` / `Keep last 5 snapshots`), and optional tag filter.
 - Note "Maintenance runs only on AC power, on an unmetered connection, and when no backup is running on this destination."
 
 Rules:
-- Defaults P15. **Confirmation** (P10): when enabling or changing the clean-up schedule, one-time `PromptDialog` "Cleaning up permanently removes snapshots no longer kept by any retention rule." with preview summary per backup ("Home folder: 3 snapshots").
-- Same dialog for "Run Maintenance Now…".
+- Defaults P15. **Confirmation** (P10, NFR-08): when enabling or changing the clean-up schedule, one-time `Kirigami.Dialog` (`pruneConfirmDialog`, title "Confirm Clean Up Schedule") explains *"Cleaning up deletes data on the destination that no snapshot uses anymore. Deleted data cannot be restored."* and runs `PreviewDestinationMaintenance` (`prune --dry-run --no-lock`, showing data blocks to remove/keep and space to free), with `[Show Command]`, `[Save Maintenance Schedule]`, and `[Cancel]` (default focus).
+- Manual `"Run Maintenance Now…"` (and `"Apply Retention Now…"`) uses its own dedicated `RunMaintenanceDialog` (§7.7, `AC-M15-747-1`), also running `PreviewDestinationMaintenance` with `[Show Command]`, `[Run Maintenance]`, and `[Cancel]` (default focus).
 
 ### 8.2 Recovery Kit (FR-35, F8, P25–P26)
 
 ![kit light](assets/kestic-kit-light.png)
 
-Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID 4f2a9c…"; explanation "With the kit, data can be read even without this device and without the everyday password. Kestic does not store the kit passphrase."; `[Regenerate Kit…]` with "Creates a new kit; the previous one becomes invalid afterwards."
+Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID 4f2a9c…"; last-tested line "Last tested on ‹date›" or "Not tested yet"; explanation "With the kit, data can be read even without this device and without the everyday password. Kestic does not store the kit passphrase."; `[Test Recovery Kit…]`; `[Regenerate Kit…]` with "Creates a new kit; the previous one becomes invalid afterwards."
 
 - Without kit: `PlaceholderMessage` "No recovery kit" + `[Create Kit…]`.
+- When a periodic reminder is due (`#478`), an `InlineMessage` (`Information`) "Still have your recovery kit handy? Test it now." offers `[Test Recovery Kit…]` and `[Later]` (30-day client-side snooze per key ID).
+- "Test Recovery Kit…" requires only an active kit and a usable daemon (enabled even when the password store is locked or the saved password is rejected on a local destination). The verification dialog uses `Kirigami.PasswordField` (cleared on open, cancel, `Esc`, close, and completion; no QML passphrase property), locks inputs/close while running, and shows outcomes (`matched`, `other_key`, `wrong_password`, `error`) as plain text (`Text.PlainText`).
 - "Create/Regenerate Kit" requires repo access (`key add`): disabled with visible reason if the destination is unreachable ("Make destination reachable first"), the password store is locked (§6.1, "Unlock password store first"), or the saved password does not match ("Update saved password first", §8.4); applies identically in Overview and tray.
 - "Create Kit…" / "Regenerate Kit…" → linear flow: (1) explanation, (2) show kit (address, passphrase in monospace, note F8), `[Save as File…]` (printing post-MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)) (saving inside a backup source shows a clear warning) and required checkbox "Recovery kit stored safely"; `[Activate Kit]` (active only after checkbox) runs `key add` (when regenerating, followed by `key remove` of the old one), (3) result. If it fails, the old kit stays valid (P26) and the message says so.
 
@@ -116,7 +119,7 @@ Subpage "Backups › ‹Backup› › Source", saved via `UpdateBackup`.
 
 ### 8.11 Show Full Configuration (FR-04)
 
-Read-only. `FormLayout` with sections Source, Destination, Exclude Rules (all, including expert rules), Schedule, Run Conditions, Retention, Destination Maintenance; each row with `›` to the matching edit page. Actions: `[Show Command]` (FR-34), `[Copy as Text]` (this backup's configuration as a TOML snippet without secrets).
+Read-only. `FormLayout` with sections Source, Destination, Exclude Rules (all, including expert rules), Schedule, Run Conditions, Retention (each row with `›` to the matching edit page), and a read-only **Destination maintenance** status row (`"Retention pending: the destination was locked"` or `"Up to date"`, without `›` chevron) followed by `[Run Maintenance Now…]` (`fullConfigRunMaintenanceButton`, opening `RunMaintenanceDialog`, `AC-M15-747-1`) when `pendingForget` is true. Actions: `[Show Command]` (FR-34), `[Copy as Text]` (this backup's configuration as a TOML snippet without secrets).
 
 ### 8.12 Snapshot List and Snapshot Detail (FR-06, FR-07, FR-10)
 
@@ -142,7 +145,7 @@ Groups in the "Other Snapshots" section of the "From Which Backup?" list (§7.6)
 
 M1 already builds the wizards in reduced form so structure and texts are not created twice. All wizards run full-window single-column without tab bar (`pageStack.layers`), never as an extra side column:
 
-- **Add Destination (M1):** Destination Type (Local and REST only) → Destination Details with check (fields §8.9) → Backup Password (for new repo; skipped for "Connect Existing"). Kit (4b) comes with M6.
+- **Add Destination (M1):** Destination Type (Local and REST only) → Destination Details with check (fields §8.9) → Backup Password (for new repo; skipped for "Connect Existing"). Kit (4b) comes with M6 (AC-M6-02-1).
 - **Set Up First Backup / New Backup without existing destination (M1):** one continuous linear wizard without a nested sub-wizard: Source (§8.10) → Destination Type → Destination Details with check → Backup Password (for new repo) → Summary with exclude text field in restic syntax; destination and backup are created only on completion.
-- **New Backup with existing destination (M1):** Source (§8.10) → Choose destination (or "Add New Destination…" on the same `layers` stack) → Summary with exclude text field in restic syntax (like expert section §7.3, without linter); simple editor, schedule, and retention arrive with M2/M3, defaults until then.
+- **New Backup with existing destination (M1):** Source (§8.10) → Choose destination (or "Add New Destination…" on the same `layers` stack) → Summary with exclude text field in restic syntax (like expert section §7.3, without linter); simple editor, schedule, and retention arrive with M2/M3 (AC-M2-01-1, AC-M2-05-1, AC-M3-01-1), defaults until then.
 - Editing in M1: Name (rename dialog), Source (§8.10), exclude text field, Connection (§8.9 for Local and REST; repo-ID check from M5, AC-M5-09-1).

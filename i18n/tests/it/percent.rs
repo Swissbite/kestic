@@ -17,6 +17,7 @@ fn backing_up(percent_done: f64) -> ActiveRunInfo<'static> {
         kind: RunKindCode::Backup,
         phase: RunProgressPhase::ScanFinished,
         percent_done,
+        errors: 0,
     }
 }
 

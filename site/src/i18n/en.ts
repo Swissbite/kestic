@@ -79,7 +79,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Flexible excludes",
-              text: "Skip extra folders, cache directories (--exclude-caches), trash, or files above a size limit — and adjust any rule later.",
+              text: "Skip extra folders, cache directories (--exclude-caches), trash, or files above a size limit — with live rule checks, quick fixes, plain-folder import from Expert Rules, and cleanup of missing excluded folders.",
             },
             {
               term: "Source safety checks",
@@ -101,15 +101,15 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         essentials: [
           {
             term: "Schedules and conditions",
-            text: "Run hourly, daily, on chosen weekdays, or every few days — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
+            text: "Run hourly, daily, on chosen weekdays, every few days, or when a USB drive is connected — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
           },
           {
             term: "Retention timeline",
             text: "Keep snapshots by count or time period, see which rule keeps each one, and preview removals first.",
           },
           {
-            term: "Logs and maintenance",
-            text: "Filter run logs by warnings or errors, get Plasma notifications, and schedule Clean up (prune) and Verify (check).",
+            term: "Logs, live errors & maintenance",
+            text: "Watch live error counts during active runs, filter run logs by warnings or errors, get Plasma notifications, and run Clean up (prune) and Verify (check) on schedule or on demand.",
           },
         ],
         details: {
@@ -120,8 +120,8 @@ export const EN_SHOWCASE: ShowcaseTexts = {
               text: "Pause schedules temporarily (for an hour, until tomorrow, or until resumed) while manual runs remain available, and reach Kestic from the System Tray.",
             },
             {
-              term: "Retries & overdue alerts",
-              text: "Unreachable destinations are retried automatically, and missed schedules raise a persistent Plasma notification once a backup becomes overdue.",
+              term: "Retries, overdue alerts & USB drives",
+              text: "Unreachable destinations are retried automatically. Missed network or local schedules raise a persistent Plasma notification once a backup becomes overdue, while unplugged external USB drives stay calm (“Drive not plugged in”) and send a gentle reminder instead (default: 14 days).",
             },
             {
               term: "Laptop sleep & power",
@@ -148,7 +148,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Recovery kit and new computer",
-            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (that can be saved as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or take over your backup setup.",
+            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (saveable as a file or to removable media with read-back verification, and verifiable anytime via Test Recovery Kit… with optional periodic reminders). On a new computer, connect the destination to restore files or take over your backup setup.",
           },
         ],
         details: {
@@ -223,7 +223,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     powerPoints: [
       {
         term: "Expert mode",
-        text: "Raw restic excludes with negation warnings, case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
+        text: "Raw restic excludes with rule warnings and one-click fixes for ineffective negations, missing $ before HOME/…, and duplicate or redundant rules (plus importing anchored folders into Excluded Folders and cleaning up missing folders), case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
       },
       {
         term: "Existing repositories",
@@ -279,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.2.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.10.0.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -311,99 +311,44 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     title: "Release {tag}",
     releaseHighlights: "{tag} release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after {tag}",
-    milestoneHistorySummary: "Milestone history ({ids})",
+    openMilestones: "Open milestones",
+    releaseHistorySummary: "Release history",
     fallback: {
       title: "Releases",
       summary: "See all published Kestic releases on GitHub.",
       releaseHighlights: "All releases on GitHub",
-      plannedAfter: "Planned features",
     },
     releases: {
       "v0.9.0": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
+          "Languages & German handbook: full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
       },
       "v0.9.1": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+          "UI polish & small fixes: flicker-free page transitions, immediate run headers and loading states, narrow-window command cards, and a cleaner website translation structure.",
       },
       "v0.9.2": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, v0.9.1, and v0.9.2 (UI polish, accessibility & tray improvements) are complete — adding a History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray window toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
+          "UI polish, accessibility & tray improvements: History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray left-click toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
+      },
+      "v0.10.0": {
+        summary:
+          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and automatic child shutdown with lock-release attempt on unexpected exit.",
       },
     },
     milestones: [
       {
-        id: "M0",
-        name: "Spike",
-        scope: "CXX-Qt, packaging, Secret Service, translations, System Tray.",
-        state: "done",
-      },
-      {
-        id: "M1",
-        name: "Walking skeleton",
-        scope: "First backup end-to-end as an installable .deb package.",
-        state: "done",
-      },
-      {
-        id: "M2",
-        name: "Backup configuration",
-        scope: "Exclude rules, retention with preview, dry run, source checks.",
-        state: "done",
-      },
-      {
-        id: "M3",
-        name: "Automation",
+        id: "v0.10.0",
+        name: "USB automation, excludes & reliability",
         scope:
-          "Schedules, run conditions, retries, overdue checks, maintenance, sleep handling.",
+          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and automatic child shutdown with lock-release attempt on unexpected background service exit.",
         state: "done",
       },
       {
-        id: "M4",
-        name: "Restore",
-        scope: "Browse, search, and compare snapshots; safe overwrite preview.",
-        state: "done",
-      },
-      {
-        id: "M5",
-        name: "Destinations and restic",
-        scope: "SFTP, S3, REST, rclone, and verified Kestic-managed restic.",
-        state: "done",
-      },
-      {
-        id: "M6",
-        name: "Onboarding and security",
+        id: "v0.9.2",
+        name: "UI polish, accessibility & tray improvements",
         scope:
-          "Five-step onboarding, recovery kit, new-computer restore, retention timeline, accessibility.",
-        state: "done",
-      },
-      {
-        id: "M7",
-        name: "Updates, help and care",
-        scope:
-          "Signed APT repository and KDE Discover updates, built-in F1 offline/online handbook, hourly schedules, snapshot deletion, password rotation, recovery kit on removable media, redacted diagnostic export.",
-        state: "done",
-      },
-      {
-        id: "v0.7.1",
-        name: "Snapshots & UX polish",
-        scope:
-          "Snapshots tab, recent snapshot preview and direct last-run link on backup details, multi-select exclude folders, schedule-aware retention timeline, folder-preserving restore, and three-column handbook layout.",
-        state: "done",
-      },
-      {
-        id: "v0.8.0",
-        name: "Mount, excludes & NAS",
-        scope:
-          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
-        state: "done",
-      },
-      {
-        id: "v0.9.0",
-        name: "Languages & German handbook",
-        scope:
-          "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
+          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
         state: "done",
       },
       {
@@ -414,10 +359,75 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         state: "done",
       },
       {
-        id: "v0.9.2",
-        name: "UI polish, accessibility & tray improvements",
+        id: "v0.9.0",
+        name: "Languages & German handbook",
         scope:
-          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
+          "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
+        state: "done",
+      },
+      {
+        id: "v0.8.0",
+        name: "Mount, excludes & NAS",
+        scope:
+          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
+        state: "done",
+      },
+      {
+        id: "v0.7.1",
+        name: "Snapshots & UX polish",
+        scope:
+          "Snapshots tab, recent snapshot preview and direct last-run link on backup details, multi-select exclude folders, schedule-aware retention timeline, folder-preserving restore, and three-column handbook layout.",
+        state: "done",
+      },
+      {
+        id: "M7",
+        name: "Updates, help and care",
+        scope:
+          "Signed APT repository and KDE Discover updates, built-in F1 offline/online handbook, hourly schedules, snapshot deletion, password rotation, recovery kit on removable media, redacted diagnostic export.",
+        state: "done",
+      },
+      {
+        id: "M6",
+        name: "Onboarding and security",
+        scope:
+          "Five-step onboarding, recovery kit, new-computer restore, retention timeline, accessibility.",
+        state: "done",
+      },
+      {
+        id: "M5",
+        name: "Destinations and restic",
+        scope: "SFTP, S3, REST, rclone, and verified Kestic-managed restic.",
+        state: "done",
+      },
+      {
+        id: "M4",
+        name: "Restore",
+        scope: "Browse, search, and compare snapshots; safe overwrite preview.",
+        state: "done",
+      },
+      {
+        id: "M3",
+        name: "Automation",
+        scope:
+          "Schedules, run conditions, retries, overdue checks, maintenance, sleep handling.",
+        state: "done",
+      },
+      {
+        id: "M2",
+        name: "Backup configuration",
+        scope: "Exclude rules, retention with preview, dry run, source checks.",
+        state: "done",
+      },
+      {
+        id: "M1",
+        name: "Walking skeleton",
+        scope: "First backup end-to-end as an installable .deb package.",
+        state: "done",
+      },
+      {
+        id: "M0",
+        name: "Spike",
+        scope: "CXX-Qt, packaging, Secret Service, translations, System Tray.",
         state: "done",
       },
     ],

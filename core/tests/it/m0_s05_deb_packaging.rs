@@ -267,7 +267,7 @@ fn undefined_dynamic_symbols(path: &std::path::Path) -> String {
 }
 
 /// AC-M7-509-1 (b): The `kestic` binary in the `.deb` is the product without the test harness
-/// (architecture.md §Code-Struktur: test harness only with the `test-harness` feature, never in the
+/// (architecture.md §Code Structure: test harness only with the `test-harness` feature, never in the
 /// `.deb`), and it runs. The same probes find the harness in the test build, so they are proven to
 /// work.
 #[test]
@@ -725,6 +725,7 @@ fn ac_m5_06_10_trust_anchor_only_with_test_feature() {
         "build-stamp",
         "core",
         "i18n",
+        "pdeathsig",
         "daemon",
         "gui",
         "test-support",

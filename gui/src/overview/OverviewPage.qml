@@ -19,6 +19,9 @@ Kirigami.ScrollablePage {
     // Destinations without a recovery kit whose hint is not put off: id, name, reason.
     property var missingKits: []
     property string missingKitsJson: "[]"
+    // Destinations with a due recovery kit test reminder not currently snoozed: id, name.
+    property var kitTestReminders: []
+    property string kitTestRemindersJson: "[]"
 
     // Takes a new list only when it changed, so progress ticks never rebuild the messages and a
     // focused button keeps its focus.
@@ -29,6 +32,15 @@ Kirigami.ScrollablePage {
         }
         missingKitsJson = json;
         missingKits = JSON.parse(json);
+    }
+
+    function refreshKitTestReminders() {
+        var json = appBackend.kitTestReminders();
+        if (json === kitTestRemindersJson) {
+            return;
+        }
+        kitTestRemindersJson = json;
+        kitTestReminders = JSON.parse(json);
     }
 
     function escapedMarkup(text) {
@@ -51,11 +63,24 @@ Kirigami.ScrollablePage {
         refreshMissingKits();
     }
 
+    function putOffKitTestReminder(destId) {
+        appBackend.putOffKitTestReminder(destId);
+        refreshKitTestReminders();
+    }
+
     function openKitPage(destId) {
         rootWindow.openDestinationDetailById(destId);
         var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
         if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
             detail.openRecoveryKit();
+        }
+    }
+
+    function openKitTest(destId) {
+        rootWindow.openDestinationDetailById(destId);
+        var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
+        if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
+            detail.openRecoveryKitAndTest();
         }
     }
 
@@ -123,6 +148,7 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: {
         refreshMissingKits();
+        refreshKitTestReminders();
         refreshFound();
     }
 
@@ -132,6 +158,7 @@ Kirigami.ScrollablePage {
         target: page.appBackend
         function onModelsUpdated() {
             page.refreshMissingKits();
+            page.refreshKitTestReminders();
             page.refreshFound();
         }
     }
@@ -148,6 +175,7 @@ Kirigami.ScrollablePage {
 
         Controls.Label {
             objectName: "backUpAllHintLabel"
+            textFormat: Text.PlainText
             text: appBackend.back_up_all_hint
             horizontalAlignment: Text.AlignRight
             opacity: 0.8
@@ -164,6 +192,7 @@ Kirigami.ScrollablePage {
 
         Controls.Label {
             objectName: "backUpAllHintLabelNarrow"
+            textFormat: Text.PlainText
             text: appBackend.back_up_all_hint
             opacity: 0.8
             wrapMode: Text.WordWrap
@@ -409,6 +438,14 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.largeSpacing
 
             LiteralMessage {
+                objectName: "overviewLastActionErrorBanner"
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Error
+                visible: appBackend.last_action_error !== ""
+                plainText: appBackend.last_action_error
+            }
+
+            LiteralMessage {
                 id: startAllSkippedBanner
                 objectName: "startAllSkippedBanner"
                 Layout.fillWidth: true
@@ -439,6 +476,7 @@ Kirigami.ScrollablePage {
                         // Rich text, so an escaped name shows as typed. The line break keeps the actions
                         // below the text at every width: with them beside a single line, a narrowing
                         // window flips the message between both layouts in a binding loop.
+                        // qml-token-allow: V-06 uses page.escapedMarkup() for all interpolated values with intentional <br> breaks
                         text: page.escapedMarkup(i18n("For the destination ‘%1’ there is no recovery kit.", modelData.name))
                             + "<br>" + page.escapedMarkup(i18n("Without the kit, the data cannot be read if the password is lost."))
                             + (modelData.reason !== "" ? "<br>" + page.escapedMarkup(modelData.reason) : "")
@@ -453,7 +491,7 @@ Kirigami.ScrollablePage {
                             },
                             Kirigami.Action {
                                 objectName: "kitHintLaterAction"
-                                text: i18n("Later")
+                                text: Texts.label("later")
                                 onTriggered: page.putOffKitHint(kitHint.modelData.id)
                             }
                         ]
@@ -463,6 +501,50 @@ Kirigami.ScrollablePage {
                             var close = page.closeButtonOf(kitHint);
                             if (close) {
                                 close.clicked.connect(function() { page.putOffKitHint(kitHint.modelData.id); });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gentle optional reminder per destination whose recovery kit test is due.
+            Repeater {
+                objectName: "kitTestReminderRepeater"
+                model: page.kitTestReminders
+
+                delegate: Loader {
+                    id: kitTestReminderLoader
+                    required property var modelData
+                    Layout.fillWidth: true
+                    sourceComponent: LiteralMessage {
+                        id: kitTestReminderBanner
+                        readonly property var modelData: kitTestReminderLoader.modelData
+                        objectName: "kitTestReminder"
+                        type: Kirigami.MessageType.Information
+                        visible: true
+                        showCloseButton: true
+                        plainText: i18n("Still have your recovery kit for ‘%1’ handy? Test it now.", modelData.name)
+                        actions: [
+                            Kirigami.Action {
+                                objectName: "kitTestReminderOpenAction"
+                                icon.name: "checkmark-symbolic"
+                                text: Texts.label("test_recovery_kit_ellipsis")
+                                enabled: appBackend.daemon_usable
+                                onTriggered: page.openKitTest(kitTestReminderBanner.modelData.id)
+                            },
+                            Kirigami.Action {
+                                objectName: "kitTestReminderLaterAction"
+                                text: Texts.label("later")
+                                onTriggered: page.putOffKitTestReminder(kitTestReminderBanner.modelData.id)
+                            }
+                        ]
+                        // Only clicking × starts the 30-day snooze, never a view rebuild.
+                        Component.onCompleted: {
+                            var close = page.closeButtonOf(kitTestReminderBanner);
+                            if (close) {
+                                close.clicked.connect(function() {
+                                    page.putOffKitTestReminder(kitTestReminderBanner.modelData.id);
+                                });
                             }
                         }
                     }
@@ -532,6 +614,9 @@ Kirigami.ScrollablePage {
                         required property string availabilityReason
                         required property bool available
                         required property bool destinationAvailable
+                        required property bool destinationIsRemovable
+                        required property bool destinationBusy
+                        required property bool lastRunOk
                         required property bool hasError
                         required property bool isRunning
                         required property string activeRunId
@@ -633,10 +718,15 @@ Kirigami.ScrollablePage {
                                         id: cardStatusHover
                                     }
                                     // The exact time behind «2 hours ago».
-                                    Controls.ToolTip.text: card.statusTooltip
-                                    Controls.ToolTip.visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
-                                        && card.statusTooltip !== ""
-                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    WrappedToolTip {
+                                        text: card.statusTooltip
+                                        visible: {
+                                            var hovered = cardStatusHover.hovered;
+                                            var focused = card.visualFocus && !card.focusShowsNext;
+                                            return (hovered || focused) && card.statusTooltip !== "";
+                                        }
+                                        delay: Kirigami.Units.toolTipDelay
+                                    }
                                 }
                             }
 
@@ -660,6 +750,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "cardBackUpNowReasonLabel"
                                 visible: !card.isRunning && !card.available && card.availabilityReason !== ""
+                                    && card.statusIcon !== "drive-removable-media"
                                     && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
                                         .indexOf(card.availabilityReason.toLowerCase()) < 0
                                 text: card.availabilityReason
@@ -672,6 +763,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "cardNextScheduledLabel"
                                 visible: !card.isRunning && card.nextScheduledAtText !== ""
+                                textFormat: Text.PlainText
                                 text: card.nextScheduledAtText
                                 opacity: 0.7
                                 wrapMode: Text.WordWrap
@@ -680,9 +772,16 @@ Kirigami.ScrollablePage {
                                     id: cardNextHover
                                 }
                                 // The exact date behind «tomorrow 12:00».
-                                Controls.ToolTip.text: card.nextScheduledAtTooltip
-                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
-                                Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                WrappedToolTip {
+                                    text: card.nextScheduledAtTooltip
+                                    visible: {
+                                        var hovered = cardNextHover.hovered;
+                                        var focused = card.visualFocus;
+                                        return (hovered || focused) && card.focusShowsNext
+                                            && card.nextScheduledAtTooltip !== "";
+                                    }
+                                    delay: Kirigami.Units.toolTipDelay
+                                }
                             }
 
                             Controls.ProgressBar {
@@ -767,6 +866,17 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Button {
+                                        objectName: "overviewSafelyRemoveButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && card.destinationIsRemovable && card.destinationAvailable && card.lastRunOk
+                                        icon.name: "media-eject-symbolic"
+                                        text: Texts.label("safely_remove")
+                                        enabled: !card.destinationBusy && appBackend.daemon_usable
+                                        Accessible.name: i18n("Safely Remove: %1", card.name)
+                                        onClicked: appBackend.ejectDestination(card.destinationId)
+                                    }
+
+                                    Controls.Button {
                                         width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: card.isRunning
                                         enabled: appBackend.daemon_usable
@@ -805,6 +915,14 @@ Kirigami.ScrollablePage {
                                                 : Texts.label("back_up_now")
                                             enabled: card.available && !card.isRunning && appBackend.blocking_kind === ""
                                             onTriggered: appBackend.startBackup(card.backupId)
+                                        }
+                                        Controls.MenuItem {
+                                            objectName: "overviewCardSafelyRemoveMenuItem"
+                                            visible: card.destinationIsRemovable && card.destinationAvailable
+                                            height: visible ? implicitHeight : 0
+                                            enabled: !card.isRunning && !card.destinationBusy && appBackend.daemon_usable
+                                            text: Texts.label("safely_remove")
+                                            onTriggered: appBackend.ejectDestination(card.destinationId)
                                         }
                                         Controls.MenuItem {
                                             text: Texts.label("show_command")
