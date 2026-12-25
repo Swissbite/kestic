@@ -61,3 +61,6 @@ pub fn settings_launch(
         args: vec![module.module_name().to_string()],
     })
 }
+
+#[cfg(test)]
+mod tests;

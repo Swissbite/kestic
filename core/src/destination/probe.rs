@@ -652,3 +652,6 @@ fn read_probe_stderr(
         gave_up_reading,
     }
 }
+
+#[cfg(test)]
+mod tests;

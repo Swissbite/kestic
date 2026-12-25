@@ -211,3 +211,6 @@ pub fn tr_text(text: &UiText) -> String {
         UiText::Raw(raw) => raw.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests;

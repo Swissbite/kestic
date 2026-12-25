@@ -4,10 +4,7 @@
 //! M6-S28 the window size between starts (`AC-M6-28-4`; the GUI smoke in
 //! `daemon/tests/m6_s28_gui_smoke.rs` checks that the window uses it).
 
-use kestic_core::window_state::{
-    WindowGeometry, WindowSize, load_window_geometry, save_window_geometry, startup_geometry,
-    window_state_path,
-};
+use super::*;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 

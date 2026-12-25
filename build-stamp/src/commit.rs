@@ -40,6 +40,8 @@ pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_COMMON_DIR")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .ok()?;
     if !out.status.success() {
@@ -90,3 +92,6 @@ pub fn build_label(workspace_root: &Path) -> String {
     };
     label.unwrap_or_else(|| "unknown".to_owned())
 }
+
+#[cfg(test)]
+mod tests;

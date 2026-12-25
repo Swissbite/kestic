@@ -1,16 +1,29 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
+//! Unit tests for `daemon::dbus_api`: typed D-Bus error round-trips and secret-free parsing.
 
-//! D-Bus errors are typed codes (`docs/spec/dbus-api.md` §Error Names): every
-//! `net.daester.Kestic.Error.*` variant survives the trip over D-Bus as the same variant, its
-//! error name is its code, and together the variants cover every `ServiceErrorCode`.
-
-use kestic_daemon::dbus_api::KesticDbusError;
+use super::*;
 use kestic_i18n::codes::{BlockedReason, ServiceErrorCode};
 use std::collections::HashSet;
 use zbus::DBusError;
+
+/// A malformed `backend_secrets_json` (an old GUI sent the REST password as a bare string)
+/// is refused without quoting the value in the error.
+#[test]
+fn invalid_backend_secrets_error_does_not_quote_the_input() {
+    for (input, value) in [
+        ("\"hunter2-secret\"", "hunter2-secret"),
+        ("{\"rest_password\": 4711}", "4711"),
+    ] {
+        let err = BackendSecrets::parse(input).expect_err("malformed input is refused");
+        assert!(
+            err.starts_with("invalid backend secrets JSON"),
+            "the error says what failed"
+        );
+        assert!(!err.contains(value), "the error repeats the input");
+    }
+}
 
 /// What a client receives for `err`: a `MethodError` with the error name and the message.
 fn over_the_wire(err: &KesticDbusError) -> zbus::Error {

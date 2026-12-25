@@ -2,10 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use crate::destination::DestinationSetupMode;
+use crate::destination::setup::{DestinationError, verify_and_update_stored_password};
 use crate::keys::list::KeyId;
 use crate::model::{ActiveRecoveryKit, DestinationKind, MaintenanceEntrySchedule};
-use crate::secrets::{InMemorySecretStore, SecretKind, SecretValue};
+use crate::provider::ResolvedRestic;
+use crate::restic::ResticRuntime;
+use crate::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
+use kestic_test_support::password::strong_password;
+use kestic_test_support::runtime_dir::private_runtime_dir;
+use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 fn rest_dest(name: &str, url: &str, username: Option<&str>) -> Destination {
     Destination::new(
@@ -240,5 +248,72 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     assert_eq!(
         target_new.maintenance.prune,
         MaintenanceEntrySchedule::ManualOnly
+    );
+}
+
+/// Updating the stored repository password reads the repository like connecting does: a
+/// conclusive retry error stops restic at once, and the stored password stays.
+#[test]
+fn password_update_stops_early_and_keeps_the_stored_password() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let script = dir.path().join("restic");
+    kestic_test_support::tools::write_executable(
+        &script,
+        "#!/bin/sh\n\
+         echo 'Stat(<config/>) returned error, retrying after 1.2s: Stat: The request signature we calculated does not match the signature you provided.' >&2\n\
+         sleep 30\n\
+         exit 1\n",
+    );
+    let resolved = ResolvedRestic {
+        binary: script,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo).expect("repo dir");
+    let dest =
+        Destination::new("Revoked", DestinationKind::Local { path: repo }).expect("destination");
+    let store = InMemorySecretStore::new();
+    let old_password = strong_password();
+    store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Repo,
+            &SecretValue::from_str_secret(&old_password),
+        )
+        .expect("store password");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let started = Instant::now();
+
+    let kestic_binary = dir.path().join("kestic");
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: &kestic_binary,
+        secret_store: &store,
+        clock: &clock,
+        cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
+    };
+    let res = verify_and_update_stored_password(
+        &dest,
+        &SecretValue::from_str_secret(strong_password()),
+        &runtime,
+    );
+
+    assert!(
+        matches!(res, Err(DestinationError::AuthFailed(_))),
+        "a rejected login ends the check with AuthFailed"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "stopped early, took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        store
+            .get_secret(&dest.id, &SecretKind::Repo)
+            .expect("read store")
+            .is_some_and(|v| v.as_str().expect("utf-8") == old_password),
+        "stored password unchanged"
     );
 }

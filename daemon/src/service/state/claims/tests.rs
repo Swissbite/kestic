@@ -59,7 +59,14 @@ fn ac_m8_552_3_claims_shared_lock_and_busy() {
     assert!(!claims.has_exclusive_run(&dest.id));
 
     // Exclusive operations are blocked while mounted.
-    assert!(claims.refuse_while_mounted(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_mounted(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("currently mounted")
+        ),
+        "mounted destination must refuse with AlreadyRunning"
+    );
     let backup_run = Run::new_backup(&clock, &backup).expect("run");
     let _cancel = claims.insert_active_run(
         &backup_run,
@@ -101,7 +108,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     assert!(claims.is_destination_busy(&dest.id));
     assert!(claims.meta_destination_busy(&dest.id));
     assert!(!claims.has_exclusive_run(&dest.id));
-    assert!(claims.refuse_while_destination_active(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_destination_active(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("already active")
+        ),
+        "active destination must refuse with AlreadyRunning"
+    );
 
     // Restore starts beside non-exclusive backup, then blocks claim_exclusive_phase.
     let restore_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
@@ -120,7 +134,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     );
     assert!(claims.has_active_restore(&dest.id));
     assert!(claims.has_restore_on(&dest.id));
-    assert!(claims.refuse_while_restoring(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_restoring(&dest.id),
+            Err(KesticServiceErr::RestoreRunning(ref msg))
+                if msg.contains("runs or waits")
+        ),
+        "active restore must refuse with RestoreRunning"
+    );
     assert!(claims.has_overlapping_restore_target(Path::new("/tmp/restore-a/sub")));
     assert!(!claims.has_overlapping_restore_target(Path::new("/tmp/restore-ab")));
     assert!(!claims.claim_exclusive_phase(backup_run.id(), &dest.id));
@@ -142,7 +163,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
         progress_for(&meta_run, RunKindCode::Meta),
     );
     assert!(claims.has_active_meta(&dest.id));
-    assert!(claims.refuse_while_meta(&dest).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_meta(&dest),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("metadata snapshot")
+        ),
+        "active meta run must refuse with AlreadyRunning"
+    );
     assert!(!claims.is_destination_busy(&dest.id));
     assert!(claims.claim_meta_forget(meta_run.id(), &dest.id, false));
     assert!(claims.is_destination_busy(&dest.id));
@@ -153,7 +181,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     claims.key_flow_destinations.insert(dest.id.clone());
     assert!(claims.has_exclusive_run(&dest.id));
     assert!(claims.meta_destination_busy(&dest.id));
-    assert!(claims.refuse_while_key_flow(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_key_flow(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("keys of destination")
+        ),
+        "active key flow must refuse with AlreadyRunning"
+    );
 }
 
 /// AC-M7-511-7 (b): `interrupt_and_cancel_all` marks active runs with `Interruption::Stop` and
@@ -330,7 +365,14 @@ fn ac_m9_478_3_kit_testing_claims_matrix() {
     assert!(claims.has_any_activity(&dest.id));
     assert!(claims.has_any_active_work());
     assert!(!claims.has_any_activity(&other.id));
-    assert!(claims.refuse_while_kit_testing(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_kit_testing(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("recovery kit")
+        ),
+        "active kit test must refuse with AlreadyRunning"
+    );
     assert!(claims.refuse_while_kit_testing(&other.id).is_ok());
 
     // Normal backups, restores, mounts, and non-exclusive meta are NOT blocked.

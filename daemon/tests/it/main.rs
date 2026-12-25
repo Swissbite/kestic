@@ -4,8 +4,6 @@
 #![forbid(unsafe_code)]
 
 mod common;
-mod dbus_error_codes;
-mod i18n_plural;
 mod m15_747_gui_smoke;
 mod m15_787_gui_smoke;
 mod m15_usb_edge_fixes;
@@ -31,7 +29,6 @@ mod m3_s08_monitoring;
 mod m3_s09_sleep;
 mod m3_s10_catchup;
 mod m3_s11_binary_watch;
-mod m3_s11_build_label;
 mod m3_s12_jobview;
 mod m3_s13_source_check;
 mod m3_s14_editors;
@@ -46,7 +43,6 @@ mod m4_s05_tray;
 mod m4_s06_mapping;
 mod m4_s07_foreign;
 mod m5_gui_smoke;
-mod m5_percent_locale;
 mod m5_s01_sftp;
 mod m5_s02_s3;
 mod m5_s03_generic;
