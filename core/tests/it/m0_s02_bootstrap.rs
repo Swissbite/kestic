@@ -521,7 +521,8 @@ fn ac_807_bootstrap_upgrades_cargo_nextest_with_force() {
     fs::create_dir_all(&cargo_bin).expect("create fake cargo bin");
 
     let ws = workspace_root();
-    let bootstrap_src = fs::read_to_string(ws.join("scripts/bootstrap.sh")).expect("read bootstrap");
+    let bootstrap_src =
+        fs::read_to_string(ws.join("scripts/bootstrap.sh")).expect("read bootstrap");
     let toolchain_src =
         fs::read_to_string(ws.join("rust-toolchain.toml")).expect("read rust-toolchain.toml");
     let channel = toolchain_src
