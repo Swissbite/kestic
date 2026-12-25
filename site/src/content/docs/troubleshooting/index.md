@@ -328,7 +328,7 @@ If Kestic reports **`<Destination>`: Different drive connected** (*The connected
 
 - Kestic checks the filesystem UUID of your **External Drive / USB** destination before running any backup so it never writes to a different drive mounted at the same folder.
 - Unmount the other drive and plug in the original backup drive — backups resume automatically once the expected UUID is mounted.
-- If you intentionally reformatted or replaced the USB drive with a new repository, open **Destinations → `⋮` → Edit Connection…** (or add it as a new destination) to save the new drive's identity.
+- If you intentionally reformatted the drive (an empty folder at the same mount path), open **Destinations → `⋮` → Edit Connection…** to initialize a new repository; if you switched to a different drive or an existing different repository, add it via **Destinations → Add Destination…** instead.
 
 ## Diagnosing unexpected behavior
 

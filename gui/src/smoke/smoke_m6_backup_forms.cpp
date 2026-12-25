@@ -1072,6 +1072,30 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
     auto lint_msg = [&]() -> QQuickItem* {
         return find_visual_item(w, QStringLiteral("excludeLintWarningMessage"));
     };
+    auto scroll_to = [&](QQuickItem* target) {
+        auto* flick = qobject_cast<QQuickItem*>(excl_page->property("flickable").value<QObject*>());
+        auto* content = flick
+            ? qobject_cast<QQuickItem*>(flick->property("contentItem").value<QObject*>())
+            : nullptr;
+        if (!flick || !content || !target) {
+            return;
+        }
+        wait_until([&] {
+            const double top = target->mapToItem(content, QPointF(0, 0)).y();
+            const double origin_y = flick->property("originY").toDouble();
+            const double content_h = flick->property("contentHeight").toDouble();
+            const double top_m = flick->property("topMargin").toDouble();
+            const double bot_m = flick->property("bottomMargin").toDouble();
+            const double min_y = origin_y - top_m;
+            const double max_y = std::max(min_y, origin_y + content_h + bot_m - flick->height());
+            const double desired = std::clamp(top - flick->height() * 0.4, min_y, max_y);
+            flick->setProperty("contentY", desired);
+            QCoreApplication::processEvents();
+            const double center_y = target->mapToScene(QPointF(0, target->height() * 0.5)).y();
+            return center_y >= 40.0 && center_y <= static_cast<double>(w->height()) - 40.0;
+        }, 2000);
+        settle(w);
+    };
 
     // (2a) Active blocking parent line quick-fix: line 3 rewritten, line 1 untouched.
     excl_area->setProperty("text", QStringLiteral("dir\n!dir\ndir\n!dir/inner"));
@@ -1092,6 +1116,7 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
     // when parent_rule appears later in excludesText, and keeps ". " inside filename intact.
     const bool trash_initially_on = trash_chk->property("checked").toBool();
     if (trash_initially_on) {
+        scroll_to(trash_chk);
         CHECK(28405, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off)"), "uncheck trash failed");
     }
     excl_area->setProperty(
@@ -1101,6 +1126,7 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (1c): no trash warning while excludeTrash is off");
+    scroll_to(trash_chk);
     CHECK(28407, click_ui_item(w, trash_chk, "excludeTrashCheckbox (on)"), "check trash failed");
     CHECK(28408, wait_until([&] {
         QQuickItem* m = lint_msg();
@@ -1118,18 +1144,21 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
                 ? QStringLiteral("Verwenden Sie")
                 : QStringLiteral("Use \u2018")),
         "Issue #784 (1c): Trash warning text must not contain empty-quote fix suffix");
+    scroll_to(trash_chk);
     CHECK(28411, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off again)"), "uncheck trash again failed");
     CHECK(28412, wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): toggling excludeTrash off must clear Trash warning");
     if (trash_initially_on) {
+        scroll_to(trash_chk);
         CHECK(28413, click_ui_item(w, trash_chk, "excludeTrashCheckbox (restore)"), "restore trash failed");
     }
 
     // (2b) ignoreCaseCheckbox toggle refreshes lint for case-insensitive negation and duplicates.
     const bool icase_initially_on = icase_chk->property("checked").toBool();
     if (icase_initially_on) {
+        scroll_to(icase_chk);
         CHECK(28414, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
     }
     excl_area->setProperty("text", QStringLiteral("dir\n!DIR/inner"));
@@ -1137,11 +1166,13 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): dir/!DIR/inner must not warn when ignoreCase is off");
+    scroll_to(icase_chk);
     CHECK(28416, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on)"), "check ignoreCase failed");
     CHECK(28417, wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("!DIR/inner"));
     }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface !DIR/inner warning");
+    scroll_to(icase_chk);
     CHECK(28418, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
     CHECK(28419, wait_until([&] {
         QQuickItem* m = lint_msg();
@@ -1153,17 +1184,20 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): *.tmp/*.TMP must not warn when ignoreCase is off");
+    scroll_to(icase_chk);
     CHECK(28421, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on for dup)"), "check ignoreCase dup failed");
     CHECK(28422, wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("*.TMP"));
     }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface *.TMP duplicate warning");
+    scroll_to(icase_chk);
     CHECK(28423, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off for dup)"), "uncheck ignoreCase dup failed");
     CHECK(28424, wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): toggling ignoreCase off must clear *.TMP duplicate warning");
     if (icase_initially_on) {
+        scroll_to(icase_chk);
         CHECK(28425, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (restore)"), "restore ignoreCase failed");
     }
 

@@ -397,4 +397,18 @@ fn issue_784_expand_home_var_token_aware_and_double_dollar() {
         "/home/alice/Kosten [$]X",
         "[$] literal dollar class stays intact"
     );
+    if let Ok(path_val) = std::env::var("PATH")
+        && !path_val.is_empty()
+    {
+        assert_eq!(
+            expand_home_var("$PATH/**", Some(home)),
+            format!("{path_val}/**"),
+            "set non-HOME env var expands via environment, never collapsing to /**"
+        );
+        assert_eq!(
+            expand_home_var("${PATH}/**", Some(home)),
+            format!("{path_val}/**"),
+            "set braced non-HOME env var expands via environment"
+        );
+    }
 }

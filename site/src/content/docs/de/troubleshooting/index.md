@@ -328,7 +328,7 @@ Wenn Kestic **`<Ziel>`: Anderes Laufwerk angeschlossen** meldet (*Das angeschlos
 
 - Kestic prüft vor jedem Lauf die Dateisystem-Kennung (UUID) Ihres **Externes Laufwerk / USB**-Ziels, damit niemals versehentlich auf ein anderes am selben Ordner eingehängtes Laufwerk gesichert wird.
 - Hängen Sie das andere Laufwerk aus und schließen Sie das ursprüngliche Backup-Laufwerk an – sobald die erwartete UUID eingehängt ist, laufen Backups automatisch weiter.
-- Haben Sie das USB-Laufwerk absichtlich neu formatiert oder durch ein neues Repository ersetzt, öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…** (oder legen Sie es als neues Ziel an), um die neue Laufwerkskennung zu speichern.
+- Haben Sie das Laufwerk absichtlich neu formatiert (ein leerer Ordner am selben Einhängepunkt), öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…**, um ein neues Repository anzulegen; wechseln Sie auf ein anderes Laufwerk oder ein anderes bestehendes Repository, legen Sie es stattdessen über **Ziele → Ziel hinzufügen…** neu an.
 
 <h2 id="diagnosing-unexpected-behavior">Unerwartetes Verhalten selbst eingrenzen</h2>
 

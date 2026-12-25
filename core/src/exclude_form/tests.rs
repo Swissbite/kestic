@@ -262,6 +262,16 @@ fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
         apply_lint_fix_warning("HOME/.cache", &env_warn),
         "HOME/.cache"
     );
+    assert_eq!(
+        apply_lint_fix_warning("dir", &neg_warn),
+        "dir",
+        "stale IneffectiveNegation line number must leave parent untouched"
+    );
+    assert_eq!(
+        apply_lint_fix_warning("dir\n!other/inner", &neg_warn),
+        "dir\n!other/inner",
+        "changed negation line must leave parent untouched"
+    );
 }
 
 /// Issue #784 (1c): `lint_exclude_rules` emits `IneffectiveNegation` with empty `suggested_fix`
@@ -427,4 +437,42 @@ fn issue_784_lint_respects_ignore_case_for_negation_and_duplicates() {
     assert_eq!(w_trash.len(), 1);
     assert_eq!(w_trash[0].kind, ExcludeLintKind::IneffectiveNegation);
     assert!(w_trash[0].suggested_fix.is_empty());
+
+    // `${HOME}` duplicates of `$HOME` Trash/folder rules and disjoint `!${HOME}/...` overrides.
+    let brace_trash_dup = ExcludeRules {
+        exclude_trash: true,
+        lines: vec!["${HOME}/.local/share/Trash".to_string()],
+        ..ExcludeRules::default()
+    };
+    let w_btd = lint_exclude_rules(&brace_trash_dup);
+    assert_eq!(w_btd.len(), 1);
+    assert_eq!(w_btd[0].kind, ExcludeLintKind::DuplicateRule);
+
+    let brace_disjoint =
+        ExcludeRules::from_text("$HOME/alpha/*\n!${HOME}/beta/keep\n$HOME/alpha/*");
+    let w_bd = lint_exclude_rules(&brace_disjoint);
+    assert_eq!(w_bd.len(), 1);
+    assert_eq!(w_bd[0].kind, ExcludeLintKind::DuplicateRule);
+    assert_eq!(w_bd[0].line_number, 3);
+
+    // Single-component wildcard whole-dir ancestor (`d*\n!dir/inner`) and unanchored
+    // multi-component whole-dir ancestor/duplicate (`a/b\nproj/a/b`, `a/b\n!proj/a/b/keep.txt`).
+    let wild_neg = lint_exclude_rules(&ExcludeRules::from_text("d*\n!dir/inner"));
+    assert_eq!(wild_neg.len(), 1);
+    assert_eq!(wild_neg[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(wild_neg[0].parent_rule, "d*");
+    assert_eq!(wild_neg[0].parent_line_number, Some(1));
+    assert_eq!(wild_neg[0].suggested_fix, "d*/*");
+
+    let multi_dup = lint_exclude_rules(&ExcludeRules::from_text("a/b\nproj/a/b"));
+    assert_eq!(multi_dup.len(), 1);
+    assert_eq!(multi_dup[0].kind, ExcludeLintKind::DuplicateRule);
+    assert_eq!(multi_dup[0].line_number, 2);
+
+    let multi_neg = lint_exclude_rules(&ExcludeRules::from_text("a/b\n!proj/a/b/keep.txt"));
+    assert_eq!(multi_neg.len(), 1);
+    assert_eq!(multi_neg[0].kind, ExcludeLintKind::IneffectiveNegation);
+    assert_eq!(multi_neg[0].parent_rule, "a/b");
+    assert_eq!(multi_neg[0].parent_line_number, Some(1));
+    assert_eq!(multi_neg[0].suggested_fix, "a/b/*");
 }

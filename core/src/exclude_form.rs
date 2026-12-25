@@ -264,6 +264,15 @@ pub fn apply_lint_fix_warning(lines_text: &str, warning: &ExcludeLintWarning) ->
             if warning.suggested_fix.is_empty() {
                 return lines_text.to_string();
             }
+            let lines = split_lines(lines_text);
+            let neg_still_matches = warning
+                .line_number
+                .checked_sub(1)
+                .and_then(|idx| lines.get(idx))
+                .is_some_and(|line| line.trim() == warning.rule);
+            if !neg_still_matches {
+                return lines_text.to_string();
+            }
             replace_line_at(
                 lines_text,
                 parent_line,
@@ -648,7 +657,7 @@ fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, 
 }
 
 fn is_anchored_pattern(pat: &str) -> bool {
-    let t = pat.trim();
+    let t = normalize_home_brace_prefix(pat.trim());
     t.starts_with('/') || t == "$HOME" || t.starts_with("$HOME/")
 }
 
@@ -699,13 +708,13 @@ fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> 
 }
 
 fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
-    let a_clean = strip_trailing_slash(a.trim());
-    let b_clean = strip_trailing_slash(b.trim());
+    let a_clean = normalize_home_brace_prefix(strip_trailing_slash(a.trim()));
+    let b_clean = normalize_home_brace_prefix(strip_trailing_slash(b.trim()));
     if a_clean == "**" || b_clean == "**" {
         return true;
     }
-    let a_comps = pattern_components(a_clean);
-    let b_comps = pattern_components(b_clean);
+    let a_comps = pattern_components(&a_clean);
+    let b_comps = pattern_components(&b_clean);
     if a_comps.is_empty() || b_comps.is_empty() {
         return false;
     }
@@ -723,8 +732,8 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
             return true;
         }
     }
-    let a_anch = is_anchored_pattern(a_clean);
-    let b_anch = is_anchored_pattern(b_clean);
+    let a_anch = is_anchored_pattern(&a_clean);
+    let b_anch = is_anchored_pattern(&b_clean);
 
     if a_anch && b_anch {
         let prefix_len = |comps: &[&str]| {
@@ -748,13 +757,25 @@ fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
 }
 
 fn patterns_equal(a: &str, b: &str, ignore_case: bool) -> bool {
-    let a_clean = strip_trailing_slash(a.trim());
-    let b_clean = strip_trailing_slash(b.trim());
+    let a_clean = normalize_home_brace_prefix(strip_trailing_slash(a.trim()));
+    let b_clean = normalize_home_brace_prefix(strip_trailing_slash(b.trim()));
     if ignore_case {
         a_clean.to_lowercase() == b_clean.to_lowercase()
     } else {
         a_clean == b_clean
     }
+}
+
+fn unanchored_pattern_covers(parent: &str, target: &str, ignore_case: bool) -> bool {
+    if !is_whole_dir_pattern(parent) || is_anchored_pattern(parent) {
+        return false;
+    }
+    let target_norm = normalize_home_brace_prefix(strip_trailing_slash(target.trim()));
+    let target_comps = pattern_components(&target_norm);
+    if target_comps.is_empty() {
+        return false;
+    }
+    restic_pattern_matches(parent, &target_comps, false, ignore_case)
 }
 
 fn pattern_matches_dir_target(pat: &str, dir_pat: &str, ignore_case: bool) -> bool {
@@ -861,10 +882,10 @@ fn check_duplicate_or_redundant(
         }
     }
     if is_whole_dir_pattern(pat)
-        && let Some((parent, _, p_idx)) = active_exclusions
-            .iter()
-            .rev()
-            .find(|(p, _, _)| is_ancestor_exclusion(p, pat, ignore_case))
+        && let Some((parent, _, p_idx)) = active_exclusions.iter().rev().find(|(p, _, _)| {
+            is_ancestor_exclusion(p, pat, ignore_case)
+                || unanchored_pattern_covers(p, pat, ignore_case)
+        })
     {
         let covered_by_negation = active_negations
             .iter()

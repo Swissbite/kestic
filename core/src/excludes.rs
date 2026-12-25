@@ -512,6 +512,8 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
     let neg_norm = normalize_home_brace_prefix(strip_trailing_slash(negated_pat.trim()));
     let parent_anchored = parent_norm.starts_with('/');
     let neg_anchored = neg_norm.starts_with('/');
+    let parent_is_home = parent_norm == "$HOME" || parent_norm.starts_with("$HOME/");
+    let neg_is_home = neg_norm == "$HOME" || neg_norm.starts_with("$HOME/");
     let parent_comps = pattern_components(&parent_norm);
     let neg_comps = pattern_components(&neg_norm);
     if parent_comps.is_empty() || neg_comps.len() <= 1 {
@@ -526,6 +528,16 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
             joined
         }
     };
+    let comps_equal = |a: &[&str], b: &[&str]| -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| {
+                if ignore_case {
+                    x.to_lowercase() == y.to_lowercase()
+                } else {
+                    x == y
+                }
+            })
+    };
 
     if parent_comps[0] == "**" {
         for prefix_len in 1..neg_comps.len() {
@@ -536,25 +548,14 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
         return None;
     }
 
-    if neg_comps.len() <= parent_comps.len() {
-        return None;
-    }
-
-    if parent_anchored || parent_norm.contains('/') {
-        if parent_anchored != neg_anchored {
+    if parent_anchored || parent_is_home {
+        if parent_anchored != neg_anchored
+            || parent_is_home != neg_is_home
+            || neg_comps.len() <= parent_comps.len()
+        {
             return None;
         }
-        let exact_prefix = parent_comps
-            .iter()
-            .zip(&neg_comps[..parent_comps.len()])
-            .all(|(p, n)| {
-                if ignore_case {
-                    p.to_lowercase() == n.to_lowercase()
-                } else {
-                    p == n
-                }
-            });
-        if exact_prefix
+        if comps_equal(&parent_comps, &neg_comps[..parent_comps.len()])
             || glob_components_match(&parent_comps, &neg_comps[..parent_comps.len()], ignore_case)
         {
             return Some(build_prefix(parent_comps.len()));
@@ -562,19 +563,37 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
         return None;
     }
 
-    // Single-component unanchored parent pattern (e.g. `dir` excludes any `dir` subtree).
-    let target = parent_comps[0];
-    let has_wildcards = target.contains('*') || target.contains('?') || target.contains('[');
-    if !has_wildcards {
-        for (idx, comp) in neg_comps[..neg_comps.len() - 1].iter().enumerate() {
-            let matches = if ignore_case {
-                comp.to_lowercase() == target.to_lowercase()
-            } else {
-                *comp == target
-            };
-            if matches {
-                return Some(build_prefix(idx + 1));
+    // Unanchored multi-component whole-dir pattern (e.g. `a/b`) matches any strict ancestor suffix.
+    if parent_comps.len() > 1 {
+        if neg_comps.len() <= parent_comps.len() {
+            return None;
+        }
+        for prefix_len in parent_comps.len()..neg_comps.len() {
+            let suffix = &neg_comps[prefix_len - parent_comps.len()..prefix_len];
+            if comps_equal(&parent_comps, suffix)
+                || restic_pattern_matches(
+                    &parent_norm,
+                    &neg_comps[..prefix_len],
+                    false,
+                    ignore_case,
+                )
+            {
+                return Some(build_prefix(prefix_len));
             }
+        }
+        return None;
+    }
+
+    // Single-component unanchored whole-dir pattern (e.g. `dir`, `d*`) matches any strict ancestor component.
+    let target = parent_comps[0];
+    for (idx, comp) in neg_comps[..neg_comps.len() - 1].iter().enumerate() {
+        let exact = if ignore_case {
+            comp.to_lowercase() == target.to_lowercase()
+        } else {
+            *comp == target
+        };
+        if exact || glob_segment_matches(target, comp, ignore_case) {
+            return Some(build_prefix(idx + 1));
         }
     }
     None
@@ -920,10 +939,14 @@ fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
             && let Some(close_rel) = pattern[i + 2..].find('}')
         {
             let var_name = &pattern[i + 2..i + 2 + close_rel];
-            if var_name == "HOME"
-                && let Some(ref home) = home_str
+            if var_name == "HOME" {
+                if let Some(ref home) = home_str {
+                    out.push_str(home);
+                }
+            } else if !var_name.is_empty()
+                && let Ok(val) = std::env::var(var_name)
             {
-                out.push_str(home);
+                out.push_str(&val);
             }
             i += 2 + close_rel + 1;
             continue;
@@ -936,10 +959,12 @@ fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
         }
         if end > start {
             let var_name = &pattern[start..end];
-            if var_name == "HOME"
-                && let Some(ref home) = home_str
-            {
-                out.push_str(home);
+            if var_name == "HOME" {
+                if let Some(ref home) = home_str {
+                    out.push_str(home);
+                }
+            } else if let Ok(val) = std::env::var(var_name) {
+                out.push_str(&val);
             }
             i = end;
         } else {

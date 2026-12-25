@@ -102,7 +102,7 @@ $HOME/Downloads/*
 !$HOME/Downloads/wichtig.pdf
 ```
 
-Schreiben Sie eine `!`-Ausnahme, die durch eine frühere Regel blockiert wird (in den **Expertenregeln**, in **Diese Ordner ausschließen** oder durch **Papierkorb ausschließen**), hebt Kestic die Zeile sofort mit einer Warnung hervor. Liegt die blockierende Regel in den **Expertenregeln**, bietet Kestic eine Ein-Klick-Korrektur (zum Beispiel **„`$HOME/Downloads/*`“ verwenden**); steht der Ordner in **Diese Ordner ausschließen**, entfernen Sie ihn dort und fügen Sie `ordner/*` oberhalb Ihrer `!`-Regel in die **Expertenregeln** ein.
+Schreiben Sie eine `!`-Ausnahme, die durch eine frühere Regel blockiert wird (in den **Expertenregeln**, in **Diese Ordner ausschließen** oder durch **Papierkorb-Ordner ausschließen**), hebt Kestic die Zeile sofort mit einer Warnung hervor. Liegt die blockierende Regel in den **Expertenregeln**, bietet Kestic eine Ein-Klick-Korrektur (zum Beispiel **„`$HOME/Downloads/*`“ verwenden**); steht der Ordner in **Diese Ordner ausschließen**, entfernen Sie ihn dort und fügen Sie `ordner/*` oberhalb Ihrer `!`-Regel in die **Expertenregeln** ein.
 
 ### Automatische Regelprüfung und Ein-Klick-Korrekturen
 

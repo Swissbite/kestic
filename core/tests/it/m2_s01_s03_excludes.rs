@@ -1089,6 +1089,8 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                     "${HOME}/brace_home/*".to_string(),
                     "$HOME_BACKUP".to_string(),
                     "env_sub${HOME_BACKUP}/file.txt".to_string(),
+                    "$PATH/**".to_string(),
+                    "${PATH}/**".to_string(),
                     "$$HOME/hit.txt".to_string(),
                     "$${HOME}/hit.txt".to_string(),
                     "!$HOME/.local/share/Trash/files/old.doc".to_string(),

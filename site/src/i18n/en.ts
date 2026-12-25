@@ -341,7 +341,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.0",
         name: "USB automation, excludes & reliability",
         scope:
-          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and automatic child shutdown with lock-release attempt on unexpected daemon exit.",
+          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit… with optional periodic reminders, Exclude Rules checks with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now…, and automatic child shutdown with lock-release attempt on unexpected background service exit.",
         state: "done",
       },
       {

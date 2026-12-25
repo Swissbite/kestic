@@ -214,11 +214,20 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
             ? QStringLiteral("restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen")
             : QStringLiteral("restic syntax, restic terms, IDs and tags, expert options")),
         "enableExpertModeDialog does not name the definition of expert mode");
-    trigger(confirm_exp);
-    // Expert mode is on once the daemon has answered.
-    wait_until([backend, expert_sec] { return backend->property("expert_mode").toBool() && expert_sec->isVisible(); }, 15000);
-    SMOKE_CHECK2("M2", 211, backend->property("expert_mode").toBool(), expert_sec->isVisible(),
-        "confirming Enable Expert Mode did not unlock excludeExpertSection");
+    QQuickItem* confirm_exp_btn = action_button(window, QStringLiteral("confirmEnableExpertModeAction"));
+    SMOKE_CHECK("M2", 28433, confirm_exp_btn != nullptr, "confirmEnableExpertModeAction button missing");
+    SMOKE_CLICK("M2", 28434, window, confirm_exp_btn, "confirmEnableExpertModeAction");
+    // Expert mode is on once the daemon has answered and the dialog has finished closing.
+    wait_until([backend, expert_sec, exp_dlg] {
+        return backend->property("expert_mode").toBool()
+            && expert_sec->isVisible()
+            && is_closed(exp_dlg);
+    }, 15000);
+    SMOKE_CHECK3("M2", 211, backend->property("expert_mode").toBool(), expert_sec->isVisible(), is_closed(exp_dlg),
+        QStringLiteral("confirming Enable Expert Mode did not unlock excludeExpertSection or close dialog (vis=%1 opened=%2 op=%3)")
+            .arg(exp_dlg->property("visible").toBool())
+            .arg(exp_dlg->property("opened").toBool())
+            .arg(exp_dlg->property("opacity").toDouble()));
 
     // AC-M2-03-1: Lint warning on `dir` + `!dir/inner` and quick-fix to `dir/*`.
     QQuickItem* excl_area = child_item(window, "excludesTextArea");

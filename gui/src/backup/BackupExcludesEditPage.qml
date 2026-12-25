@@ -242,13 +242,11 @@ EditorPage {
         refreshMissingScan();
     }
 
-    function hasExpertLine(rule) {
-        if (!rule) return false;
+    function hasExpertLineAt(lineNumber, rule) {
+        if (!rule || !(Number(lineNumber) > 0)) return false;
         var lines = excludesText.split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) {
-            if (lines[i].trim() === rule) return true;
-        }
-        return false;
+        var idx = Number(lineNumber) - 1;
+        return idx >= 0 && idx < lines.length && lines[idx].trim() === rule;
     }
 
     function lintWarningText(w) {
@@ -285,8 +283,8 @@ EditorPage {
         if (!w) return false;
         if (w.kind === "missing_env_prefix" || w.kind === "duplicate_rule") return true;
         return Boolean(w.suggested_fix)
-            && Number(w.parent_line_number) > 0
-            && page.hasExpertLine(w.parent_rule);
+            && page.hasExpertLineAt(w.line_number, w.rule)
+            && page.hasExpertLineAt(w.parent_line_number, w.parent_rule);
     }
 
     function elidedActionParam(raw) {
