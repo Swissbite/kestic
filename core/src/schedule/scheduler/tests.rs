@@ -739,3 +739,54 @@ fn ac_m3_01_8_h_unchanged_schedule_keeps_its_anchor() {
     assert!(need.prune_due, "(h) missed clean-up slot still caught up");
     assert!(!need.check_due, "changed verify schedule not due");
 }
+
+#[test]
+fn issue_804_backup_backoff_stays_active_when_due_slot_is_none() {
+    let now = zdt_at(2026, 11, 23, 10, 0);
+    let backup = anchor_backup_with(Schedule::ManualOnly);
+    let rs = BackupRuntimeState {
+        backoff_attempt: 1,
+        backoff_until: Some(now + time::Duration::minutes(5)),
+        last_failure_at: Some(now - time::Duration::minutes(1)),
+        ..BackupRuntimeState::default()
+    };
+    let eval = anchor_backup_at(&backup, &rs, None, now);
+    assert_eq!(eval.due_slot, None);
+    assert!(
+        eval.in_backoff,
+        "manual-only sleep-interrupted backoff stays active"
+    );
+    assert!(!eval.backoff_exhausted_until_next_slot);
+}
+
+#[test]
+fn issue_804_backup_backoff_not_exhausted_when_due_slot_is_none() {
+    let now = zdt_at(2026, 11, 23, 10, 0);
+    let backup = anchor_backup_with(Schedule::ManualOnly);
+    let rs = BackupRuntimeState {
+        backoff_attempt: BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT,
+        backoff_until: None,
+        last_failure_at: Some(now - time::Duration::minutes(1)),
+        ..BackupRuntimeState::default()
+    };
+    let eval = anchor_backup_at(&backup, &rs, None, now);
+    assert_eq!(eval.due_slot, None);
+    assert!(!eval.in_backoff);
+    assert!(!eval.backoff_exhausted_until_next_slot);
+}
+
+#[test]
+fn issue_804_maintenance_backoff_inactive_without_due_work() {
+    let now = zdt_at(2026, 11, 23, 10, 0);
+    let dest = anchor_destination(MaintenanceSchedule::default());
+    let state = DestinationMaintenanceState {
+        baseline_at: Some(now),
+        maintenance_backoff_attempt: 1,
+        maintenance_backoff_until: Some(now + time::Duration::minutes(5)),
+        last_maintenance_failure_at: Some(now - time::Duration::minutes(1)),
+        ..DestinationMaintenanceState::default()
+    };
+    let need = anchor_maintenance_at(&dest, &state, now);
+    assert!(!need.prune_due && !need.check_due);
+    assert!(!need.in_backoff);
+}

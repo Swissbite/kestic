@@ -10,7 +10,7 @@ use common::ResticRig;
 use kestic_core::backup::{
     BackupExecutionContext, build_backup_command_spec_with_home, execute_backup_dry_run_with,
 };
-use kestic_core::exclude_form::ExcludeForm;
+use kestic_core::excludes::form::ExcludeForm;
 use kestic_core::excludes::onboarding_default_excludes;
 use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
 use kestic_core::mount::{

@@ -262,3 +262,46 @@ fn ac_m6_67_6_d_every_qml_file_lies_in_an_area() {
         "(d) QML files outside the areas of architecture.md: {outside:?}"
     );
 }
+
+/// Returns `true` if `src` contains an inline `mod tests {` or `#[cfg(test)]` immediately
+/// preceding an inline `mod <name> {`.
+fn has_inline_cfg_test_mod(src: &str) -> bool {
+    let mut prev_cfg_test = false;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.starts_with("modtests{")
+            || (prev_cfg_test && compact.starts_with("mod") && compact.ends_with('{'))
+        {
+            return true;
+        }
+        prev_cfg_test = compact == "#[cfg(test)]";
+    }
+    false
+}
+
+/// Issue #804 (4): no inline `mod tests {` (or `#[cfg(test)] mod <name> {`) remains in
+/// `core/src/` or `i18n/src/`.
+#[test]
+fn no_inline_mod_tests_in_core_and_i18n() {
+    for (dir, min_files) in [("core/src", 50), ("i18n/src", 2)] {
+        let mut files = Vec::new();
+        rust_files(&workspace_root().join(dir), &mut files);
+        assert!(files.len() >= min_files, "sources of {dir} not found");
+        let inline: Vec<String> = files
+            .iter()
+            .filter(|f| {
+                let src = fs::read_to_string(f).expect("read source");
+                has_inline_cfg_test_mod(&src)
+            })
+            .map(|f| f.display().to_string())
+            .collect();
+        assert!(
+            inline.is_empty(),
+            "inline #[cfg(test)] module blocks remain in {dir}: {inline:?}"
+        );
+    }
+}

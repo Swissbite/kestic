@@ -890,14 +890,30 @@ fn ac_m7_528_5_c_module_placement() {
             "(c) core/src/backup/source.rs must define `{sym}`"
         );
     }
-    let excludes_src =
-        fs::read_to_string(root.join("core/src/excludes.rs")).expect("read excludes");
+    let mut excludes_files = vec![root.join("core/src/excludes.rs")];
+    for entry in fs::read_dir(root.join("core/src/excludes")).expect("read core/src/excludes") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs")
+            && path.file_name().and_then(|n| n.to_str()) != Some("tests.rs")
+        {
+            excludes_files.push(path);
+        }
+    }
     assert!(
-        !excludes_src.contains("pub struct Source {")
-            && !excludes_src.contains("pub enum SourceKind {")
-            && !excludes_src.contains("pub enum SourceIdentity {"),
-        "(c) Source/SourceKind/SourceIdentity must no longer live in core/src/excludes.rs"
+        excludes_files.len() >= 8,
+        "expected excludes.rs plus >= 7 submodules, got {}",
+        excludes_files.len()
     );
+    for file in excludes_files {
+        let excludes_src = fs::read_to_string(&file).expect("read excludes");
+        assert!(
+            !excludes_src.contains("pub struct Source {")
+                && !excludes_src.contains("pub enum SourceKind {")
+                && !excludes_src.contains("pub enum SourceIdentity {"),
+            "(c) Source/SourceKind/SourceIdentity must no longer live in {}",
+            file.display()
+        );
+    }
 
     let retention_policy =
         fs::read_to_string(root.join("core/src/retention/policy.rs")).expect("read policy");

@@ -10,7 +10,7 @@ use kestic_core::backup::{
     BackupExecutionContext, build_backup_command_spec_with_home, exclude_file_path,
     execute_backup_with_inspector,
 };
-use kestic_core::exclude_form::ExcludeForm;
+use kestic_core::excludes::form::ExcludeForm;
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
 use kestic_core::model::{Backup, Destination, DestinationKind, ExcludeRules, Source};
 use kestic_core::mount::SystemMountInspector;
