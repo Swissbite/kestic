@@ -18,7 +18,9 @@ use crate::service::destination::availability::{
 };
 use crate::service::error::{KesticServiceErr, parse_destination_id};
 use crate::service::restore::runner::start_pending_restores;
-use crate::service::schedule::{has_due_backup_for_destination, is_destination_maintenance_due};
+use crate::service::schedule::{
+    has_due_backup_for_destination, is_destination_maintenance_due, tick_scheduler_async,
+};
 use crate::service::state::DaemonCore;
 use kestic_core::backup::write_exclude_file_for_destination;
 use kestic_core::config::AppConfig;
@@ -121,6 +123,34 @@ pub(in crate::service) fn apply_single_removable_probe(
     (applied.notices, unreachable)
 }
 
+/// Returns whether `current` still matches `snap_dest` taken before a background local probe,
+/// tolerating an identical mountpoint shift or refreshed drive label already persisted by a racing
+/// non-arming probe so an in-flight arming probe is not dropped.
+pub(in crate::service) fn probe_matches_current_dest(
+    current: &Destination,
+    snap_dest: &Destination,
+    probe: &LocalDestinationProbe,
+) -> bool {
+    if current == snap_dest {
+        return true;
+    }
+    if !probe.is_removable || current.id != snap_dest.id {
+        return false;
+    }
+    let mut expected = snap_dest.clone();
+    if let Some(ref shifted) = probe.shifted_path
+        && matches!(&current.kind, DestinationKind::Local { path } if path == shifted)
+    {
+        expected.kind = current.kind.clone();
+    }
+    if let Some(ref label) = probe.refreshed_label
+        && current.drive_label.as_deref() == Some(label.as_str())
+    {
+        expected.drive_label = current.drive_label.clone();
+    }
+    current == &expected
+}
+
 /// Applies local/removable destination probe results under the `DaemonCore` lock, handling
 /// mountpoint shifts, UUID mismatch tracking, `last_connected_at`, and edge-triggered `OnConnect`
 /// arming (`disconnected -> connected` only when `allow_arming` is true).
@@ -156,15 +186,26 @@ pub(in crate::service) fn apply_removable_probe_results(
         }
         let was_connected = guard.probes.removable_connected.get(&dest_id).copied();
         let was_mismatch = guard.probes.dest_uuid_mismatch.contains(&dest_id);
+        let preserve_arming_edge =
+            !allow_arming && probe.is_removable && probe.connected && was_connected == Some(false);
 
-        guard
-            .probes
-            .record_dest_availability(dest_id.clone(), probe.availability.clone());
-        guard
-            .probes
-            .removable_connected
-            .insert(dest_id.clone(), probe.connected);
-        guard.probes.removable_reprobe_pending.remove(&dest_id);
+        if allow_arming {
+            guard
+                .probes
+                .record_dest_availability(dest_id.clone(), probe.availability.clone());
+            guard.probes.removable_reprobe_pending.remove(&dest_id);
+        } else {
+            guard.probes.update_dest_availability_preserving_seq(
+                dest_id.clone(),
+                probe.availability.clone(),
+            );
+        }
+        if !preserve_arming_edge {
+            guard
+                .probes
+                .removable_connected
+                .insert(dest_id.clone(), probe.connected);
+        }
 
         if let Some((_, found_label)) = &probe.uuid_mismatch {
             guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
@@ -262,17 +303,16 @@ pub(in crate::service) fn apply_shift_collision_check(
     probe
 }
 
-/// Probes a UUID-tracked removable destination before a run, following a shifted mountpoint on
-/// `dest.kind` when it does not duplicate another configured destination.
+/// Probes a removable or legacy `/media`/`/run/media` local destination before a run, following a
+/// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
 pub(in crate::service) fn probe_removable_for_run(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &mut Destination,
     now_unix: i64,
 ) -> Option<LocalDestinationProbe> {
-    dest.fs_uuid
-        .as_deref()
-        .map(str::trim)
-        .filter(|u| !u.is_empty())?;
+    if !dest.is_removable_or_legacy_media() || !matches!(dest.kind, DestinationKind::Local { .. }) {
+        return None;
+    }
     let (monitor_bus, mount_inspector) = {
         let guard = shared.lock_unpoisoned();
         (
@@ -339,14 +379,17 @@ pub(in crate::service) fn trigger_pending_removable_reprobe(
     let shared_bg = Arc::clone(shared);
     thread::spawn(move || {
         let _ = refresh_availability_unlocked(&shared_bg, true);
-        let publication = {
+        let (publication, enable_scheduler) = {
             let guard = shared_bg.lock_unpoisoned();
             if guard.stopping() {
                 return;
             }
-            guard.state_publication()
+            (guard.state_publication(), guard.enable_scheduler)
         };
         publication.publish();
+        if enable_scheduler {
+            tick_scheduler_async(&shared_bg);
+        }
     });
 }
 
@@ -450,7 +493,10 @@ fn arm_on_connect_backups(
                 scheduler::clear_backup_backoff(&mut rs);
                 let _ = guard.store_backup_runtime_state(&backup.id, &rs);
             }
-            guard.ephemeral.armed_on_connect.insert(backup.id.clone());
+            guard
+                .ephemeral
+                .armed_on_connect
+                .insert(backup.id.clone(), now);
         }
     }
     guard.clear_network_backoff_for_reachable_destinations();
@@ -758,7 +804,7 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
         let has_queued_or_armed = guard.config.backups.iter().any(|b| {
             &b.destination_id == dest_id
                 && (guard.ephemeral.queued_backups.contains(&b.id)
-                    || guard.ephemeral.armed_on_connect.contains(&b.id))
+                    || guard.ephemeral.armed_on_connect.contains_key(&b.id))
         });
         if has_queued_or_armed {
             return;
@@ -937,6 +983,182 @@ mod tests {
                 Err(KesticServiceErr::AlreadyRunning(_))
             ),
             "changed fs_uuid between Lock #1 and Lock #2 must be rejected"
+        );
+    }
+
+    /// AC-M9-706-4 (a) & AC-M9-706-5 (c): a non-arming probe (`allow_arming == false`) seeing
+    /// `connected == true` when `was_connected == Some(false)` updates cached reachability without
+    /// consuming the `false -> true` edge, advancing `dest_availability_seq`, or clearing
+    /// `removable_reprobe_pending`, while startup (`was_connected == None`) still records
+    /// `Some(true)` so already-mounted drives do not spuriously arm.
+    #[test]
+    fn ac_m9_706_4_non_arming_probe_preserves_edge_and_seq_while_startup_preserves_5c() {
+        use crate::service::DaemonRunConfig;
+        use kestic_core::model::Source;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_dir = dir.path().join("usb/repo");
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+        std::fs::create_dir_all(&src_dir).expect("mkdir src");
+
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            enable_scheduler: false,
+            enable_system_monitors: false,
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("core");
+        let mut usb =
+            Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("dest");
+        usb.is_removable = true;
+        usb.fs_uuid = Some("uuid-edge".to_string());
+        let mut backup = Backup::new("USB Bk", Source::folder(src_dir), usb.id.clone()).expect("b");
+        backup.schedule = Schedule::OnConnect {
+            min_interval_hours: 24,
+        };
+        core.config.destinations.push(usb.clone());
+        core.config.backups.push(backup.clone());
+
+        let now = time::macros::datetime!(2026-12-01 12:00:00 UTC);
+        let mk_probe = |connected: bool| LocalDestinationProbe {
+            availability: DestinationAvailabilityDto {
+                destination_id: usb.id.as_str().to_string(),
+                reachable: connected,
+                detail: (!connected).then(|| "removable drive not connected".to_string()),
+                checked_at_unix: now.unix_timestamp(),
+            },
+            is_removable: true,
+            connected,
+            uuid_mismatch: None,
+            shifted_path: None,
+            refreshed_label: None,
+        };
+
+        // Startup (AC-M9-706-5(c)): was_connected == None -> non-arming probe records Some(true)
+        // without arming, so subsequent arming probe does not spuriously arm.
+        core.probes.removable_connected.remove(&usb.id);
+        let _ = apply_single_removable_probe(&mut core, &usb.id, mk_probe(true), now, false);
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(true),
+            "AC-M9-706-5(c): startup non-arming probe must record Some(true)"
+        );
+        assert!(
+            !core.ephemeral.armed_on_connect.contains_key(&backup.id),
+            "AC-M9-706-5(c): startup probe must not arm"
+        );
+        let _ = apply_removable_probe_results(
+            &mut core,
+            vec![(usb.id.clone(), mk_probe(true))],
+            now,
+            true,
+        );
+        assert!(
+            !core.ephemeral.armed_on_connect.contains_key(&backup.id),
+            "AC-M9-706-5(c): arming probe after already-mounted startup must not arm"
+        );
+
+        // Transition disconnected -> connected with racing non-arming probe before arming probe.
+        let _ = apply_removable_probe_results(
+            &mut core,
+            vec![(usb.id.clone(), mk_probe(false))],
+            now,
+            true,
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(false)
+        );
+        core.probes.removable_reprobe_pending.insert(usb.id.clone());
+        let seq_before = core.probes.dest_availability_seq(&usb.id);
+
+        let _ = apply_single_removable_probe(&mut core, &usb.id, mk_probe(true), now, false);
+        assert!(
+            core.probes
+                .dest_availability
+                .get(&usb.id)
+                .is_some_and(|a| a.reachable),
+            "non-arming probe still updates cached reachability"
+        );
+        assert_eq!(
+            core.probes.dest_availability_seq(&usb.id),
+            seq_before,
+            "non-arming probe must not advance dest_availability_seq and invalidate in-flight arming probe"
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(false),
+            "non-arming probe must preserve false -> true arming edge"
+        );
+        assert!(
+            core.probes.removable_reprobe_pending.contains(&usb.id),
+            "non-arming probe must not clear removable_reprobe_pending"
+        );
+        assert!(!core.ephemeral.armed_on_connect.contains_key(&backup.id));
+
+        // Now the racing arming probe applies and arms OnConnect.
+        let _ = apply_removable_probe_results(
+            &mut core,
+            vec![(usb.id.clone(), mk_probe(true))],
+            now,
+            true,
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(true)
+        );
+        assert!(!core.probes.removable_reprobe_pending.contains(&usb.id));
+        assert_eq!(
+            core.ephemeral.armed_on_connect.get(&backup.id).copied(),
+            Some(now),
+            "arming probe after non-arming probe must arm OnConnect with armed_at"
+        );
+    }
+
+    /// AC-M9-706-1: `probe_removable_for_run` gates on `is_removable_or_legacy_media()` rather than
+    /// `fs_uuid.is_some()`, so unmounted pre-M15 `/media` / `/run/media` configs without `fs_uuid`
+    /// are rejected as disconnected instead of returning `None`.
+    #[test]
+    fn ac_m9_706_1_probe_removable_for_run_rejects_unmounted_legacy_media() {
+        use crate::service::DaemonRunConfig;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mountinfo = "\
+20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+25 20 0:23 / /run rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,mode=755\n";
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            enable_scheduler: false,
+            enable_system_monitors: false,
+            mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState {
+                mountinfo: mountinfo.to_string(),
+                ..Default::default()
+            }))),
+            ..Default::default()
+        };
+        let core = DaemonCore::new(&cfg).expect("core");
+        let shared = Arc::new(Mutex::new(core));
+
+        let mut legacy_media = Destination::new(
+            "LegacyMedia",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/LegacyUsb/repo"),
+            },
+        )
+        .expect("dest");
+        assert!(!legacy_media.is_removable);
+        assert!(legacy_media.fs_uuid.is_none());
+
+        let probe = probe_removable_for_run(&shared, &mut legacy_media, 1_700_000_000).expect(
+            "probe_removable_for_run must probe legacy /media destinations without fs_uuid",
+        );
+        assert!(!probe.availability.reachable);
+        assert_eq!(
+            probe.availability.detail.as_deref(),
+            Some("removable drive not connected")
         );
     }
 }

@@ -422,7 +422,7 @@ impl DaemonCore {
                 has_permanent_error: err_info.blocks_schedule,
                 missing_last_snapshot,
                 destination_is_removable: dest_is_removable,
-                on_connect_armed: self.ephemeral.armed_on_connect.contains(&backup.id),
+                on_connect_armed_at: self.ephemeral.armed_on_connect.get(&backup.id).copied(),
             },
             &self.system_env,
             now,

@@ -440,9 +440,25 @@ impl DaemonCore {
             meta,
         };
         core.load_state_caches();
+        core.clear_stale_on_connect_pending_runs();
         core.ensure_baselines();
         core.refresh_availability_if_needed(true);
         Ok(core)
+    }
+
+    /// Clears stale `Pending` backup rows of `Schedule::OnConnect` backups left over from a prior
+    /// daemon process, since `OnConnect` arming lives only in memory for the current mount session.
+    fn clear_stale_on_connect_pending_runs(&mut self) {
+        let ids: Vec<BackupId> = self
+            .config
+            .backups
+            .iter()
+            .filter(|b| matches!(b.schedule, kestic_core::model::Schedule::OnConnect { .. }))
+            .map(|b| b.id.clone())
+            .collect();
+        for id in ids {
+            let _ = self.delete_pending_runs_cached(&id);
+        }
     }
 
     /// The destination the backup with `id` writes to.

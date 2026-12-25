@@ -8,6 +8,7 @@ use crate::removable_drives::RemovableDirGuard;
 use crate::service::error::{KesticServiceErr, parse_destination_id};
 use crate::service::removable::{
     maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
+    trigger_pending_removable_reprobe,
 };
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, resolve_restic_recording_probe};
@@ -83,6 +84,7 @@ impl Drop for MountingGuard {
             };
             if !stopping {
                 maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
+                trigger_pending_removable_reprobe(&self.shared, &self.dest_id);
             }
         }
     }
@@ -208,6 +210,7 @@ fn try_reuse_or_clear_stale_mount(
         )?;
         publication.publish();
         maybe_emit_removable_safe_notice(shared, dest_id);
+        trigger_pending_removable_reprobe(shared, dest_id);
     }
     Ok(None)
 }
@@ -427,6 +430,7 @@ fn unmount_destination_impl(
 
     publication.publish();
     maybe_emit_removable_safe_notice(shared, &dest_id);
+    trigger_pending_removable_reprobe(shared, &dest_id);
     Ok(())
 }
 
@@ -525,6 +529,7 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
         publication.publish();
         for id in &reaped_ids {
             maybe_emit_removable_safe_notice(shared, id);
+            trigger_pending_removable_reprobe(shared, id);
         }
     }
 }

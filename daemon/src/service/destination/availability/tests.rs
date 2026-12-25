@@ -196,7 +196,7 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
         old_kind
     );
     assert!(
-        !guard.ephemeral.armed_on_connect.contains(&backup.id),
+        !guard.ephemeral.armed_on_connect.contains_key(&backup.id),
         "colliding shift must not arm OnConnect backup"
     );
 }

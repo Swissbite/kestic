@@ -375,6 +375,7 @@ impl Drop for MetaDispatchGuard {
             };
             pub_state.publish();
             maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
+            super::removable::trigger_pending_removable_reprobe(&self.shared, &self.dest_id);
         }
     }
 }
