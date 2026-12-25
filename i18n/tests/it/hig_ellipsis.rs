@@ -31,6 +31,116 @@ fn ends_with_ellipsis(text: &str) -> bool {
     text.ends_with('…') || text.ends_with("...")
 }
 
+/// Byte length of the raw string literal content up to (not including) its closing `"`.
+fn raw_literal_len(s: &str) -> usize {
+    let mut escaped = false;
+    for (i, c) in s.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return i,
+            _ => {}
+        }
+    }
+    s.len()
+}
+
+/// Scans `src` for QML `placeholderText:` bindings (single-line and multi-line) and returns
+/// `(checked_count, violations)`.
+fn scan_qml_placeholders(
+    rel: &str,
+    src: &str,
+    gui_texts: &BTreeMap<String, String>,
+) -> (usize, Vec<String>) {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut checked = 0usize;
+    let mut violations = Vec::new();
+    let mut idx = 0usize;
+    while idx < lines.len() {
+        let Some(first_expr) = lines[idx].trim().strip_prefix("placeholderText:") else {
+            idx += 1;
+            continue;
+        };
+        let start_line = idx + 1;
+        let mut expr = first_expr.trim().to_string();
+        let mut paren_depth: i32 = expr
+            .chars()
+            .map(|c| match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            })
+            .sum();
+
+        // Collect continuation lines when the binding starts on the next line or spans
+        // unclosed parentheses / trailing operators.
+        while (expr.is_empty()
+            || paren_depth > 0
+            || expr.ends_with('?')
+            || expr.ends_with(':')
+            || expr.ends_with('+'))
+            && idx + 1 < lines.len()
+        {
+            idx += 1;
+            let next = lines[idx].trim();
+            if next.is_empty() || next.starts_with("//") {
+                continue;
+            }
+            if !expr.is_empty() {
+                expr.push(' ');
+            }
+            expr.push_str(next);
+            paren_depth += next
+                .chars()
+                .map(|c| match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                })
+                .sum::<i32>();
+        }
+        checked += 1;
+
+        // Check direct string literals (including inside i18n("…"))
+        let mut from = 0;
+        while let Some(pos) = expr[from..].find('"') {
+            let start = from + pos + 1;
+            let raw_len = raw_literal_len(&expr[start..]);
+            if let Some(lit) = literal_at(&expr, start) {
+                if ends_with_ellipsis(&lit) {
+                    violations.push(format!(
+                        "{rel}:{start_line}: placeholder literal ends with ellipsis: {lit:?}"
+                    ));
+                }
+                from = (start + raw_len + 1).min(expr.len());
+            } else {
+                break;
+            }
+        }
+
+        // Check Texts.label("code") bindings against ui_texts.rs msgids
+        let mut pos = 0;
+        while let Some(found) = expr[pos..].find("Texts.label(\"") {
+            let start = pos + found + "Texts.label(\"".len();
+            let raw_len = raw_literal_len(&expr[start..]);
+            if let Some(code) = literal_at(&expr, start) {
+                if let Some(msgid) = gui_texts.get(&code)
+                    && ends_with_ellipsis(msgid)
+                {
+                    violations.push(format!(
+                        "{rel}:{start_line}: placeholder Texts.label({code:?}) resolves to ellipsis msgid {msgid:?}"
+                    ));
+                }
+                pos = (start + raw_len + 1).min(expr.len());
+            } else {
+                break;
+            }
+        }
+        idx += 1;
+    }
+    (checked, violations)
+}
+
 /// Issue #781 (KDE HIG): no `placeholderText` in QML ends with `…` or `...`.
 #[test]
 fn qml_placeholders_have_no_trailing_ellipsis() {
@@ -47,50 +157,9 @@ fn qml_placeholders_have_no_trailing_ellipsis() {
             .display()
             .to_string();
         let src = fs::read_to_string(&file).expect("read qml file");
-        for (idx, raw) in src.lines().enumerate() {
-            let line = raw.trim();
-            let Some(expr) = line.strip_prefix("placeholderText:") else {
-                continue;
-            };
-            let expr = expr.trim();
-            checked += 1;
-
-            // Check direct string literals (including inside i18n("…"))
-            let mut from = 0;
-            while let Some(pos) = expr[from..].find('"') {
-                let start = from + pos + 1;
-                if let Some(lit) = literal_at(expr, start) {
-                    if ends_with_ellipsis(&lit) {
-                        violations.push(format!(
-                            "{rel}:{}: placeholder literal ends with ellipsis: {lit:?}",
-                            idx + 1
-                        ));
-                    }
-                    from = start + lit.len() + 1;
-                } else {
-                    break;
-                }
-            }
-
-            // Check Texts.label("code") bindings against ui_texts.rs msgids
-            let mut pos = 0;
-            while let Some(found) = expr[pos..].find("Texts.label(\"") {
-                let start = pos + found + "Texts.label(\"".len();
-                if let Some(code) = literal_at(expr, start) {
-                    if let Some(msgid) = gui_texts.get(&code)
-                        && ends_with_ellipsis(msgid)
-                    {
-                        violations.push(format!(
-                            "{rel}:{}: placeholder Texts.label({code:?}) resolves to ellipsis msgid {msgid:?}",
-                            idx + 1
-                        ));
-                    }
-                    pos = start + code.len() + 1;
-                } else {
-                    break;
-                }
-            }
-        }
+        let (file_checked, file_violations) = scan_qml_placeholders(&rel, &src, &gui_texts);
+        checked += file_checked;
+        violations.extend(file_violations);
     }
 
     assert!(
@@ -101,6 +170,34 @@ fn qml_placeholders_have_no_trailing_ellipsis() {
         violations.is_empty(),
         "KDE HIG forbids trailing ellipsis on placeholders:\n{}",
         violations.join("\n")
+    );
+}
+
+#[test]
+fn placeholder_scanner_handles_escaped_quotes_utf8_and_multiline_bindings() {
+    let gui_texts = BTreeMap::from([(String::from("bad_label"), String::from("Search…"))]);
+    let sample = r#"
+        TextField {
+            placeholderText: i18n("foo \"bar\"") + "…"
+        }
+        TextField {
+            placeholderText: i18n("a\"b\"é")
+        }
+        TextField {
+            placeholderText:
+                i18n("Search…")
+        }
+        TextField {
+            placeholderText:
+                Texts.label("bad_label")
+        }
+    "#;
+    let (checked, violations) = scan_qml_placeholders("sample.qml", sample, &gui_texts);
+    assert_eq!(checked, 4);
+    assert_eq!(
+        violations.len(),
+        3,
+        "expected 3 violations (escaped-quote trailing ellipsis, multiline i18n, multiline Texts.label), got: {violations:#?}"
     );
 }
 
