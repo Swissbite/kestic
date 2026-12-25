@@ -22,7 +22,7 @@ impl TempDir {
             ));
             match fs::create_dir(&path) {
                 Ok(()) => return Self(path),
-                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(err) => panic!("create tempdir {}: {err}", path.display()),
             }
         }
@@ -39,9 +39,48 @@ impl Drop for TempDir {
     }
 }
 
-fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
-    let xdg_config = home.join(".config");
-    let _ = fs::create_dir_all(&xdg_config);
+fn run_isolated_test(test_name: &str, inner_var: &str, body: impl FnOnce(&Path)) {
+    if std::env::var_os(inner_var).is_some() {
+        let root = PathBuf::from(std::env::var_os("HOME").expect("HOME set in inner"));
+        body(&root);
+        return;
+    }
+    let root = TempDir::new();
+    let xdg_config = root.path().join("xdg-config");
+    let xdg_data = root.path().join("xdg-data");
+    let xdg_cache = root.path().join("xdg-cache");
+    let xdg_state = root.path().join("xdg-state");
+    let xdg_runtime = root.path().join("xdg-runtime");
+    for dir in [&xdg_config, &xdg_data, &xdg_cache, &xdg_state, &xdg_runtime] {
+        fs::create_dir_all(dir).expect("mkdir isolated xdg dir");
+    }
+    let exe = std::env::current_exe().expect("current test exe");
+    let out = Command::new(exe)
+        .args(["--exact", test_name, "--nocapture"])
+        .env(inner_var, "1")
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("XDG_CACHE_HOME", &xdg_cache)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_RUNTIME_DIR", &xdg_runtime)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .output()
+        .expect("spawn isolated test");
+    assert!(
+        out.status.success(),
+        "isolated test {test_name} failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -52,12 +91,6 @@ fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
             "user.email=test@example.invalid",
         ])
         .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
-        .env("HOME", home)
-        .env("XDG_CONFIG_HOME", &xdg_config)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
@@ -77,9 +110,9 @@ fn checkout(root: &Path) -> PathBuf {
     let repo = root.join("checkout");
     fs::create_dir_all(repo.join("core/src")).expect("mkdir");
     fs::write(repo.join("core/src/lib.rs"), "// v1\n").expect("write source");
-    git(root, &repo, &["init", "-q"]);
-    git(root, &repo, &["add", "."]);
-    git(root, &repo, &["commit", "-q", "-m", "init"]);
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
     repo
 }
 
@@ -228,39 +261,44 @@ fn debian_versions_sort_like_releases() {
 /// source tree outside a checkout is `0.0.0~dev`.
 #[test]
 fn build_version_follows_version_tags() {
-    let root = TempDir::new();
-    let repo = checkout(root.path());
-    git(root.path(), &repo, &["tag", "m4-start"]);
-    let first = git(root.path(), &repo, &["rev-parse", "--short=7", "HEAD"]);
-    assert_eq!(
-        build_version(&repo, None),
-        Ok(format!("0.0.0~dev+g{first}")),
-        "(a) no version tag"
-    );
+    run_isolated_test(
+        "version::tests::build_version_follows_version_tags",
+        "KESTIC_BUILD_VERSION_TAGS_INNER",
+        |root| {
+            let repo = checkout(root);
+            git(&repo, &["tag", "m4-start"]);
+            let first = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+            assert_eq!(
+                build_version(&repo, None),
+                Ok(format!("0.0.0~dev+g{first}")),
+                "(a) no version tag"
+            );
 
-    git(root.path(), &repo, &["tag", "v0.4.0-m4.3"]);
-    assert_eq!(
-        build_version(&repo, None),
-        Ok("0.4.0~m4.3".to_owned()),
-        "(b) tagged commit"
-    );
+            git(&repo, &["tag", "v0.4.0-m4.3"]);
+            assert_eq!(
+                build_version(&repo, None),
+                Ok("0.4.0~m4.3".to_owned()),
+                "(b) tagged commit"
+            );
 
-    for n in 1..=2 {
-        fs::write(repo.join("core/src/lib.rs"), format!("// after {n}\n")).expect("write");
-        git(root.path(), &repo, &["commit", "-q", "-am", "next"]);
-    }
-    let head = git(root.path(), &repo, &["rev-parse", "--short=7", "HEAD"]);
-    assert_eq!(
-        build_version(&repo, None),
-        Ok(format!("0.4.0~m4.3+2.g{head}")),
-        "(c) two commits after the tag"
-    );
+            for n in 1..=2 {
+                fs::write(repo.join("core/src/lib.rs"), format!("// after {n}\n")).expect("write");
+                git(&repo, &["commit", "-q", "-am", "next"]);
+            }
+            let head = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+            assert_eq!(
+                build_version(&repo, None),
+                Ok(format!("0.4.0~m4.3+2.g{head}")),
+                "(c) two commits after the tag"
+            );
 
-    let plain = root.path().join("tarball");
-    fs::create_dir_all(&plain).expect("mkdir");
-    assert_eq!(
-        build_version(&plain, None),
-        Ok("0.0.0~dev".to_owned()),
-        "(d) outside a checkout"
+            let plain = root.join("tarball");
+            fs::create_dir_all(&plain).expect("mkdir");
+            assert_eq!(
+                build_version(&plain, None),
+                Ok("0.0.0~dev".to_owned()),
+                "(d) outside a checkout"
+            );
+        },
     );
 }
