@@ -764,46 +764,58 @@ int check_802_card_and_icon_pointer_dismissal(
         return open.size() == 1 && open.constFirst() == focus_tip && focus_tip->property("opened").toBool();
     }, 5000), "Issue #802 (f): re-focusing overviewCardMenuButton did not reopen keyboardFocusToolTip");
 
-    // #802 (b)/(e)/(f) window-leave checks: leaving the window (QEvent::Leave) from empty space
-    // dismisses open and pre-delay focus tooltips on both card labels and keyboardFocusToolTip.
-    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
-    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
-    CHECK(27637, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
-          "Issue #802: tooltips did not clear before window-leave checks");
-    card1->forceActiveFocus(Qt::TabFocusReason);
-    CHECK(27638, wait_until([&] { return tip1_next->property("opened").toBool(); }, 5000),
-          "Issue #802 (b): Card 1 tooltip did not open before window leave");
+    // #802 (b)/(e)/(f) window-leave checks: leaving `w` into a non-focus-stealing sibling window
+    // delivers a genuine QEvent::Leave via QTest without any in-window MouseMove delta and while
+    // `w` remains active, dismissing open and pre-delay focus tooltips.
     {
-        QEvent leave_ev(QEvent::Leave);
-        QCoreApplication::sendEvent(w, &leave_ev);
-        CHECK(27639, wait_until([&] {
-            return !tip1_next->property("visible").toBool() && visible_tooltips(w).isEmpty();
-        }, 1000), "Issue #802 (b): QEvent::Leave from empty space did not close open focus tooltip");
-    }
-    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
-    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
-    {
-        QSignalSpy open_spy(tip1_next, tip1_mo->method(tip1_open_sig));
-        QSignalSpy vis_spy(tip1_next, tip1_mo->method(tip1_vis_sig));
+        QQuickWindow leave_win;
+        leave_win.setFlag(Qt::WindowDoesNotAcceptFocus, true);
+        leave_win.setGeometry(w->x() + w->width() + 20, w->y(), 100, 100);
+        leave_win.show();
+        CHECK(27643, wait_until([&] { return leave_win.isVisible(); }, 2000),
+              "Issue #802: non-activating leave window did not show");
+        w->requestActivate();
+        CHECK(27644, wait_until([&] { return w->isActive(); }, 2000),
+              "Issue #802: main window not active before window-leave checks");
+
+        neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+        CHECK(27637, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
+              "Issue #802: tooltips did not clear before window-leave checks");
         card1->forceActiveFocus(Qt::TabFocusReason);
-        QCoreApplication::processEvents();
-        QEvent leave_ev(QEvent::Leave);
-        QCoreApplication::sendEvent(w, &leave_ev);
-        // quiet window: QEvent::Leave before toolTipDelay must cancel pending focus tooltip
-        wait_ms(quiet_ms);
-        CHECK(27640, visible_tooltips(w).isEmpty() && open_spy.isEmpty() && vis_spy.isEmpty(),
-              "Issue #802 (e): QEvent::Leave before toolTipDelay did not cancel pending focus tooltip");
-    }
-    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
-    card1_menu->forceActiveFocus(Qt::TabFocusReason);
-    CHECK(27641, wait_until([&] { return focus_tip->property("opened").toBool(); }, 5000),
-          "Issue #802 (f): keyboardFocusToolTip did not open before window leave");
-    {
-        QEvent leave_ev(QEvent::Leave);
-        QCoreApplication::sendEvent(w, &leave_ev);
+        CHECK(27638, wait_until([&] { return tip1_next->property("opened").toBool(); }, 5000),
+              "Issue #802 (b): Card 1 tooltip did not open before window leave");
+        QTest::mouseMove(&leave_win, QPoint(10, 10), 20);
+        CHECK(27639, wait_until([&] {
+            return w->isActive() && !tip1_next->property("visible").toBool() && visible_tooltips(w).isEmpty();
+        }, 1000), "Issue #802 (b): leaving active window from empty space did not close open focus tooltip");
+
+        neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+        {
+            QSignalSpy open_spy(tip1_next, tip1_mo->method(tip1_open_sig));
+            QSignalSpy vis_spy(tip1_next, tip1_mo->method(tip1_vis_sig));
+            card1->forceActiveFocus(Qt::TabFocusReason);
+            QCoreApplication::processEvents();
+            QTest::mouseMove(&leave_win, QPoint(10, 10), 20);
+            // quiet window: leaving active window before toolTipDelay must cancel pending focus tooltip
+            wait_ms(quiet_ms);
+            CHECK(27640, w->isActive() && visible_tooltips(w).isEmpty() && open_spy.isEmpty() && vis_spy.isEmpty(),
+                  "Issue #802 (e): leaving active window before toolTipDelay did not cancel pending focus tooltip");
+        }
+
+        QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+        card1_menu->forceActiveFocus(Qt::TabFocusReason);
+        CHECK(27641, wait_until([&] { return focus_tip->property("opened").toBool(); }, 5000),
+              "Issue #802 (f): keyboardFocusToolTip did not open before window leave");
+        QTest::mouseMove(&leave_win, QPoint(10, 10), 20);
         CHECK(27642, wait_until([&] {
-            return !focus_tip->property("visible").toBool() && visible_tooltips(w).isEmpty();
-        }, 1000), "Issue #802 (f): QEvent::Leave from empty space did not close keyboardFocusToolTip");
+            return w->isActive() && !focus_tip->property("visible").toBool() && visible_tooltips(w).isEmpty();
+        }, 1000), "Issue #802 (f): leaving active window from empty space did not close keyboardFocusToolTip");
+
+        leave_win.close();
+        CHECK(27645, wait_until([&] { return !leave_win.isVisible(); }, 2000),
+              "Issue #802: leave window did not close");
     }
 
     // Combined Binding interleaving check: pointerDismissed -> window deactivation -> hover while

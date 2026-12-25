@@ -473,10 +473,6 @@ private:
     }
 
     void forward_pointer_event(QQuickWindow* win, QEvent* event) {
-        QObject* tracker = pointer_tracker_for(win);
-        if (!tracker) {
-            return;
-        }
         const QEvent::Type et = event->type();
         if (et == QEvent::MouseMove) {
             auto* me = static_cast<QMouseEvent*>(event);
@@ -484,23 +480,44 @@ private:
                 || me->source() == Qt::MouseEventSynthesizedByQt) {
                 return;
             }
-            const QPointF pos = me->position();
-            QMetaObject::invokeMethod(
-                tracker, "recordMove", Qt::DirectConnection,
-                Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            notify_window_pointer_switch(win);
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                const QPointF pos = me->position();
+                QMetaObject::invokeMethod(
+                    tracker, "recordMove", Qt::DirectConnection,
+                    Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            }
         } else if (et == QEvent::HoverMove) {
-            auto* he = static_cast<QHoverEvent*>(event);
-            const QPointF pos = he->position();
-            QMetaObject::invokeMethod(
-                tracker, "recordMove", Qt::DirectConnection,
-                Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            notify_window_pointer_switch(win);
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                auto* he = static_cast<QHoverEvent*>(event);
+                const QPointF pos = he->position();
+                QMetaObject::invokeMethod(
+                    tracker, "recordMove", Qt::DirectConnection,
+                    Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            }
         } else if (et == QEvent::Leave) {
-            QMetaObject::invokeMethod(tracker, "recordLeave", Qt::DirectConnection);
+            if (last_pointer_window_ == win) {
+                last_pointer_window_.clear();
+            }
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                QMetaObject::invokeMethod(tracker, "recordLeave", Qt::DirectConnection);
+            }
         }
+    }
+
+    void notify_window_pointer_switch(QQuickWindow* win) {
+        if (last_pointer_window_ && last_pointer_window_ != win) {
+            if (QObject* prev_tracker = pointer_tracker_for(last_pointer_window_)) {
+                QMetaObject::invokeMethod(prev_tracker, "recordLeave", Qt::DirectConnection);
+            }
+        }
+        last_pointer_window_ = win;
     }
 
     DialogFocus* dialog_focus_;
     QHash<QQuickWindow*, QPointer<QObject>> pointer_trackers_;
+    QPointer<QQuickWindow> last_pointer_window_;
 };
 
 void copy_to_clipboard(rust::Str text) {
