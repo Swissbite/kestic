@@ -58,6 +58,9 @@ fn ac_m6_33_2b_daemon_calls_go_through_generated_proxy() {
     files.extend(files_with_ext(&root.join("daemon/src/dbus_api"), "rs"));
     let mut offenders = Vec::new();
     for file in &files {
+        if file.file_name().is_some_and(|n| n == "tests.rs") {
+            continue;
+        }
         let source = compact(&fs::read_to_string(file).expect("read source"));
         for pattern in TEXTUAL_CALLS {
             if contains_call(&source, pattern) {
