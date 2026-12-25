@@ -500,6 +500,132 @@ pub(crate) fn normalize_home_brace_prefix(pat: &str) -> std::borrow::Cow<'_, str
     }
 }
 
+fn unescape_glob_literal(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    let mut chars = seg.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub(crate) fn segment_has_env_var(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'[' => i += seg[i + 1..].find(']').map_or(1, |c| c + 2),
+            b'$' if bytes.get(i + 1) == Some(&b'$') => i += 2,
+            b'$' if bytes
+                .get(i + 1)
+                .is_some_and(|&n| n.is_ascii_alphanumeric() || n == b'_' || n == b'{') =>
+            {
+                return true;
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// Returns `true` when pattern component `parent_comp` provably covers every path segment matched
+/// by `target_comp` (either identical tokens, or `target_comp` is a concrete literal path segment
+/// with no unescaped glob metacharacters or env vars whose unescaped text matches `parent_comp`).
+pub(crate) fn pattern_component_covers(
+    parent_comp: &str,
+    target_comp: &str,
+    ignore_case: bool,
+) -> bool {
+    let exact = if ignore_case {
+        parent_comp.to_lowercase() == target_comp.to_lowercase()
+    } else {
+        parent_comp == target_comp
+    };
+    if exact {
+        return true;
+    }
+    if has_unescaped_glob_meta(target_comp) || segment_has_env_var(target_comp) {
+        return false;
+    }
+    let literal = unescape_glob_literal(target_comp);
+    glob_segment_matches(parent_comp, &literal, ignore_case)
+}
+
+/// Returns `true` when `parent_comps` provably covers every path matched by `target_comps`
+/// (`**` in `parent_comps` matches 0+ arbitrary components; non-`**` segments use
+/// [`pattern_component_covers`]).
+pub(crate) fn pattern_components_cover(
+    parent_comps: &[&str],
+    target_comps: &[&str],
+    ignore_case: bool,
+) -> bool {
+    let stride = target_comps.len() + 1;
+    let mut failed = if parent_comps.contains(&"**") {
+        vec![false; (parent_comps.len() + 1) * stride]
+    } else {
+        Vec::new()
+    };
+    pattern_components_cover_dp(parent_comps, target_comps, ignore_case, stride, &mut failed)
+}
+
+fn pattern_components_cover_dp(
+    mut parent_comps: &[&str],
+    target_comps: &[&str],
+    ignore_case: bool,
+    stride: usize,
+    failed: &mut [bool],
+) -> bool {
+    while parent_comps.len() >= 2 && parent_comps[0] == "**" && parent_comps[1] == "**" {
+        parent_comps = &parent_comps[1..];
+    }
+    if parent_comps.is_empty() {
+        return target_comps.is_empty();
+    }
+    if !failed.is_empty() {
+        let idx = parent_comps.len() * stride + target_comps.len();
+        if failed[idx] {
+            return false;
+        }
+        failed[idx] = true;
+    }
+    if parent_comps[0] == "**" {
+        return pattern_components_cover_dp(
+            &parent_comps[1..],
+            target_comps,
+            ignore_case,
+            stride,
+            failed,
+        ) || (!target_comps.is_empty()
+            && pattern_components_cover_dp(
+                parent_comps,
+                &target_comps[1..],
+                ignore_case,
+                stride,
+                failed,
+            ));
+    }
+    if target_comps.is_empty() {
+        return false;
+    }
+    pattern_component_covers(parent_comps[0], target_comps[0], ignore_case)
+        && pattern_components_cover_dp(
+            &parent_comps[1..],
+            &target_comps[1..],
+            ignore_case,
+            stride,
+            failed,
+        )
+}
+
 pub(crate) fn matched_ancestor_prefix_for_exclusion(
     parent_pat: &str,
     negated_pat: &str,
@@ -528,20 +654,10 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
             joined
         }
     };
-    let comps_equal = |a: &[&str], b: &[&str]| -> bool {
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(x, y)| {
-                if ignore_case {
-                    x.to_lowercase() == y.to_lowercase()
-                } else {
-                    x == y
-                }
-            })
-    };
 
     if parent_comps[0] == "**" {
         for prefix_len in 1..neg_comps.len() {
-            if restic_pattern_matches(&parent_norm, &neg_comps[..prefix_len], false, ignore_case) {
+            if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
                 return Some(build_prefix(prefix_len));
             }
         }
@@ -549,36 +665,28 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
     }
 
     if parent_anchored || parent_is_home {
-        if parent_anchored != neg_anchored
-            || parent_is_home != neg_is_home
-            || neg_comps.len() <= parent_comps.len()
-        {
+        if parent_anchored != neg_anchored || parent_is_home != neg_is_home {
             return None;
         }
-        if comps_equal(&parent_comps, &neg_comps[..parent_comps.len()])
-            || glob_components_match(&parent_comps, &neg_comps[..parent_comps.len()], ignore_case)
-        {
-            return Some(build_prefix(parent_comps.len()));
+        for prefix_len in 1..neg_comps.len() {
+            if pattern_components_cover(&parent_comps, &neg_comps[..prefix_len], ignore_case) {
+                return Some(build_prefix(prefix_len));
+            }
         }
         return None;
     }
 
     // Unanchored multi-component whole-dir pattern (e.g. `a/b`) matches any strict ancestor suffix.
     if parent_comps.len() > 1 {
-        if neg_comps.len() <= parent_comps.len() {
-            return None;
-        }
-        for prefix_len in parent_comps.len()..neg_comps.len() {
-            let suffix = &neg_comps[prefix_len - parent_comps.len()..prefix_len];
-            if comps_equal(&parent_comps, suffix)
-                || restic_pattern_matches(
-                    &parent_norm,
-                    &neg_comps[..prefix_len],
-                    false,
+        for prefix_len in 1..neg_comps.len() {
+            for start in 0..prefix_len {
+                if pattern_components_cover(
+                    &parent_comps,
+                    &neg_comps[start..prefix_len],
                     ignore_case,
-                )
-            {
-                return Some(build_prefix(prefix_len));
+                ) {
+                    return Some(build_prefix(prefix_len));
+                }
             }
         }
         return None;
@@ -587,12 +695,7 @@ pub(crate) fn matched_ancestor_prefix_for_exclusion(
     // Single-component unanchored whole-dir pattern (e.g. `dir`, `d*`) matches any strict ancestor component.
     let target = parent_comps[0];
     for (idx, comp) in neg_comps[..neg_comps.len() - 1].iter().enumerate() {
-        let exact = if ignore_case {
-            comp.to_lowercase() == target.to_lowercase()
-        } else {
-            *comp == target
-        };
-        if exact || glob_segment_matches(target, comp, ignore_case) {
+        if pattern_component_covers(target, comp, ignore_case) {
             return Some(build_prefix(idx + 1));
         }
     }

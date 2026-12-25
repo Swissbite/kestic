@@ -8,8 +8,8 @@ use crate::excludes::{
     ExcludeRule, ExcludeRules, TRASH_EXCLUDE_PATTERNS, expand_folder_rule_path, folder_rule_line,
     glob_components_match, has_importable_exclude_folders, is_ancestor_exclusion,
     is_whole_dir_pattern, matched_ancestor_prefix_for_exclusion, normalize_folder_rule,
-    normalize_home_brace_prefix, pattern_components, restic_pattern_matches, segment_could_overlap,
-    strip_trailing_slash,
+    normalize_home_brace_prefix, pattern_component_covers, pattern_components,
+    pattern_components_cover, restic_pattern_matches, segment_could_overlap, strip_trailing_slash,
 };
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
@@ -770,12 +770,27 @@ fn unanchored_pattern_covers(parent: &str, target: &str, ignore_case: bool) -> b
     if !is_whole_dir_pattern(parent) || is_anchored_pattern(parent) {
         return false;
     }
+    let parent_norm = normalize_home_brace_prefix(strip_trailing_slash(parent.trim()));
     let target_norm = normalize_home_brace_prefix(strip_trailing_slash(target.trim()));
+    let parent_comps = pattern_components(&parent_norm);
     let target_comps = pattern_components(&target_norm);
-    if target_comps.is_empty() {
+    if parent_comps.is_empty() || target_comps.is_empty() {
         return false;
     }
-    restic_pattern_matches(parent, &target_comps, false, ignore_case)
+    if parent_comps[0] == "**" {
+        return pattern_components_cover(&parent_comps, &target_comps, ignore_case);
+    }
+    if parent_comps.len() == 1 {
+        return target_comps
+            .last()
+            .is_some_and(|seg| pattern_component_covers(parent_comps[0], seg, ignore_case));
+    }
+    for start in 0..target_comps.len() {
+        if pattern_components_cover(&parent_comps, &target_comps[start..], ignore_case) {
+            return true;
+        }
+    }
+    false
 }
 
 fn pattern_matches_dir_target(pat: &str, dir_pat: &str, ignore_case: bool) -> bool {

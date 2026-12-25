@@ -475,4 +475,39 @@ fn issue_784_lint_respects_ignore_case_for_negation_and_duplicates() {
     assert_eq!(multi_neg[0].parent_rule, "a/b");
     assert_eq!(multi_neg[0].parent_line_number, Some(1));
     assert_eq!(multi_neg[0].suggested_fix, "a/b/*");
+
+    // Non-redundant broader glob/env pairs must NOT emit false DuplicateRule warnings.
+    for pair in [
+        "?.tmp\n*.tmp",
+        "log_?\nlog_*",
+        "dir\\*\ndir*",
+        "a/*/c\na/**/c",
+        "*HOME*/cache\n$HOME/cache",
+        "[!a-z]*\n$HOME",
+        "???\na\\*",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(pair)).is_empty(),
+            "must not emit false DuplicateRule for {pair:?}: {:?}",
+            lint_exclude_rules(&ExcludeRules::from_text(pair))
+        );
+    }
+
+    // Effective negations / non-covered rules using wildcards or `$HOME` must NOT emit false warnings.
+    for rules in [
+        "*.txt\nd?\n!d*/keep.txt",
+        "*.txt\n??\n!**/keep.txt",
+        "??\n**/cache",
+        "*.txt\ndir\\*\n!dir*/keep.txt",
+        "*.bak\n$HOME/[!.]*\n!$HOME/*/keep.bak",
+        "*.txt\n[!a-z]*\n!$HOME/keep.txt",
+        "a/*/b\n!a/**/b/keep.txt",
+        "/a/*/b\n!/a/**/b/keep.txt",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(rules)).is_empty(),
+            "must not warn on effective negation or non-covered rule {rules:?}: {:?}",
+            lint_exclude_rules(&ExcludeRules::from_text(rules))
+        );
+    }
 }
