@@ -192,6 +192,18 @@ def brace_delta(segment: str, in_str: str | None = None) -> tuple[int, str | Non
     return delta, in_str
 
 
+def newline_str_state(in_str: str | None, line: str) -> str | None:
+    if in_str is None or in_str == "`":
+        return in_str
+    bs = 0
+    for ch in reversed(line):
+        if ch == "\\":
+            bs += 1
+        else:
+            break
+    return in_str if (bs % 2 == 1) else None
+
+
 def find_block_end(lines: list[str], start_idx: int, start_col: int) -> tuple[int, int]:
     """Return (0-based end line index, 0-based column of closing `}`) for a brace block."""
     depth = 0
@@ -220,8 +232,7 @@ def find_block_end(lines: list[str], start_idx: int, start_col: int) -> tuple[in
                 if depth == 0:
                     return idx, col_offset + i
             i += 1
-        if in_str != "`":
-            in_str = None
+        in_str = newline_str_state(in_str, segment)
     return len(lines) - 1, len(lines[-1])
 
 
@@ -268,8 +279,7 @@ def extract_depth1_props(
             elif ch == "}":
                 cur_brace -= 1
             i += 1
-        if cur_in_str != "`":
-            cur_in_str = None
+        cur_in_str = newline_str_state(cur_in_str, text)
 
     def flush() -> None:
         nonlocal cur_name, cur_parts, cur_paren, cur_bracket, cur_brace, cur_in_str
@@ -354,8 +364,7 @@ def extract_depth1_props(
             process_parts(inline, idx + 1, idx == end_idx)
             d_inline, in_str = brace_delta(inline, in_str)
             depth += d_inline
-            if in_str != "`":
-                in_str = None
+            in_str = newline_str_state(in_str, inline)
             continue
 
         raw_seg = lines[idx][:end_col] if idx == end_idx else lines[idx]
@@ -381,21 +390,18 @@ def extract_depth1_props(
                     flush()
                     d_head, in_str = brace_delta(raw_seg[: semi_idx + 1], in_str)
                     depth += d_head
-                    if in_str != "`":
-                        in_str = None
+                    in_str = newline_str_state(in_str, raw_seg[: semi_idx + 1])
                     if in_str is None and depth == 1 and tail_seg.strip():
                         process_parts(tail_seg, idx + 1, idx == end_idx)
                     d_tail, in_str = brace_delta(tail_seg, in_str)
                     depth += d_tail
-                    if in_str != "`":
-                        in_str = None
+                    in_str = newline_str_state(in_str, tail_seg)
                     continue
                 cur_parts.append(raw_seg)
                 update_expr_balance(raw_seg)
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
-                if in_str != "`":
-                    in_str = None
+                in_str = newline_str_state(in_str, raw_seg)
                 continue
 
         if in_str is None and depth > 1:
@@ -418,7 +424,11 @@ def extract_depth1_props(
                 elif ch == "{":
                     scan_d += 1
                 elif ch == "}":
+                    prev_d = scan_d
                     scan_d -= 1
+                    if prev_d == 2 and scan_d == 1 and raw_seg[i + 1 :].strip():
+                        split_at = i
+                        break
                 elif ch == ";" and scan_d == 1:
                     split_at = i
                     break
@@ -426,32 +436,91 @@ def extract_depth1_props(
             if split_at is not None:
                 d_head, in_str = brace_delta(raw_seg[: split_at + 1], in_str)
                 depth += d_head
-                if in_str != "`":
-                    in_str = None
+                in_str = newline_str_state(in_str, raw_seg[: split_at + 1])
                 tail_seg = raw_seg[split_at + 1 :]
                 if in_str is None and depth == 1 and tail_seg.strip():
                     process_parts(tail_seg, idx + 1, idx == end_idx)
                 d_tail, in_str = brace_delta(tail_seg, in_str)
                 depth += d_tail
-                if in_str != "`":
-                    in_str = None
+                in_str = newline_str_state(in_str, tail_seg)
                 continue
 
         if in_str is None and depth == 1:
-            parts = split_top_level(raw_seg, ";")
-            matched_part = any(DEPTH1_PROP_RE.match(p.strip()) for p in parts if p.strip())
-            if matched_part:
-                process_parts(raw_seg, idx + 1, idx == end_idx)
+            parts: list[str] = []
+            seg_start = 0
+            scan_d = 1
+            scan_p = scan_br = 0
+            scan_q: str | None = None
+            i = 0
+            while i < len(raw_seg):
+                ch = raw_seg[i]
+                if scan_q is not None:
+                    if ch == "\\" and i + 1 < len(raw_seg):
+                        i += 2
+                        continue
+                    if ch == scan_q:
+                        scan_q = None
+                    i += 1
+                    continue
+                if ch in STRING_QUOTES:
+                    scan_q = ch
+                elif ch == "(":
+                    scan_p += 1
+                elif ch == ")":
+                    scan_p -= 1
+                elif ch == "[":
+                    scan_br += 1
+                elif ch == "]":
+                    scan_br -= 1
+                elif ch == "{":
+                    scan_d += 1
+                elif ch == "}":
+                    prev_d = scan_d
+                    scan_d -= 1
+                    if prev_d == 2 and scan_d == 1 and scan_p <= 0 and scan_br <= 0:
+                        parts.append(raw_seg[seg_start : i + 1].strip())
+                        seg_start = i + 1
+                        scan_p = scan_br = 0
+                elif ch == ";" and scan_d == 1 and scan_p <= 0 and scan_br <= 0:
+                    parts.append(raw_seg[seg_start:i].strip())
+                    seg_start = i + 1
+                    scan_p = scan_br = 0
+                i += 1
+            parts.append(raw_seg[seg_start:].strip())
+            first_match = next(
+                (k for k, p in enumerate(parts) if p and DEPTH1_PROP_RE.match(p)),
+                None,
+            )
+            if first_match is not None:
+                for p_idx, part in enumerate(parts[first_match:], start=first_match):
+                    if not part:
+                        continue
+                    m = DEPTH1_PROP_RE.match(part)
+                    if m:
+                        cur_name = m.group(1)
+                        cur_line = idx + 1
+                        rhs = m.group(2)
+                        cur_parts = [rhs]
+                        cur_paren = cur_bracket = cur_brace = 0
+                        cur_in_str = None
+                        update_expr_balance(rhs)
+                        is_last = p_idx == len(parts) - 1
+                        expr_open = (
+                            cur_in_str is not None
+                            or cur_paren > 0
+                            or cur_bracket > 0
+                            or cur_brace > 0
+                        )
+                        if not is_last or (idx == end_idx and not expr_open):
+                            flush()
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
-                if in_str != "`":
-                    in_str = None
+                in_str = newline_str_state(in_str, raw_seg)
                 continue
 
         d_line, in_str = brace_delta(raw_seg, in_str)
         depth += d_line
-        if in_str != "`":
-            in_str = None
+        in_str = newline_str_state(in_str, raw_seg)
 
     flush()
     return props
@@ -740,6 +809,7 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
     raw = qml_path.read_text(encoding="utf-8")
     lines, allows = strip_comments_and_collect_allows(raw)
 
+    btn_in_str: str | None = None
     for idx, line_text in enumerate(lines):
         line_no = idx + 1
 
@@ -775,26 +845,26 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             )
 
         masked_chars: list[str] = []
-        in_q: str | None = None
         i = 0
         while i < len(line_text):
             ch = line_text[i]
-            if in_q is not None:
+            if btn_in_str is not None:
                 if ch == "\\" and i + 1 < len(line_text):
                     masked_chars.extend([" ", " "])
                     i += 2
                     continue
-                if ch == in_q:
-                    in_q = None
+                if ch == btn_in_str:
+                    btn_in_str = None
                 masked_chars.append(" ")
                 i += 1
                 continue
             if ch in STRING_QUOTES:
-                in_q = ch
+                btn_in_str = ch
                 masked_chars.append(" ")
             else:
                 masked_chars.append(ch)
             i += 1
+        btn_in_str = newline_str_state(btn_in_str, line_text)
         masked_line = "".join(masked_chars)
 
         for m_btn in BUTTON_RE.finditer(masked_line):

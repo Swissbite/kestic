@@ -152,6 +152,35 @@ QML
     make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
+    enabled: (
+        true
+    ); contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Controls.Button with contentItem after multi-line parenthesized expression" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    onClicked: {
+    } contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Controls.Button with contentItem after block closing brace on same line" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    visible: (
+        true
+    ); text: model.name
+}
+QML
+    expect_fail "#807: Controls.Label with data-driven text after multi-line parenthesized expression" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
     text: "Click"
     icon.name: "document-save"
     display: Controls.AbstractButton.TextBesideIcon
@@ -220,6 +249,35 @@ QtQuick.Controls.Button {
 }
 QML
     expect_fail "#807: multi-segment qualified Button with contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property string s: `hello
+world`; Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after closing multiline template literal" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: `hello
+Button { contentItem: 1 }`
+    textFormat: Text.PlainText
+}
+QML
+    expect_pass "#807: Button inside multiline template literal does not trigger V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    text: "foo \
+bar"; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Button with contentItem after backslash-continued string" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls

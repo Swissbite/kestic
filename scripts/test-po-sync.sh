@@ -33,12 +33,12 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: gui/src/A.qml
-msgid "Alpha message"
+#: gui/src/Z.qml:99
+msgid "Backup completed successfully"
 msgstr ""
 
-#: gui/src/Z.qml
-msgid "Backup completed successfully"
+#: gui/src/A.qml:12
+msgid "Alpha message"
 msgstr ""
 POT
 
