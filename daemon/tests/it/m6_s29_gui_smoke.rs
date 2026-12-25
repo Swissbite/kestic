@@ -155,7 +155,7 @@ fn ac_m6_29_4_b_timeline_units() {
 }
 
 /// AC-M6-29-3: a backup with backdated snapshots on its destination; the retention page switches
-/// weekly and monthly off and opens «Preview…». The C++ scene `m6-timeline-preview` checks (a)
+/// weekly and monthly off and opens «Preview». The C++ scene `m6-timeline-preview` checks (a)
 /// that the preview shows the same timeline from `forget --dry-run --json`: every removed
 /// snapshot dashed, every kept one solid with restic's reasons, the sentence naming the removed
 /// ones, and (b) that nothing was saved. Screenshots light and dark.

@@ -46,34 +46,6 @@ msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 msgid "Kestic keeps backing up in the background."
 msgstr "Kestic sichert weiter im Hintergrund."
 
-#: daemon/src/service/destination/availability.rs
-msgid "%1: Different drive connected"
-msgstr "%1: Anderes Laufwerk angeschlossen"
-
-#: daemon/src/service/destination/availability.rs
-msgid "Backup on “%1” finished"
-msgstr "Backup auf „%1“ abgeschlossen"
-
-#: daemon/src/service/destination/availability.rs
-msgid ""
-"Drive ‘%1’ does not match the saved destination. Backups are paused until "
-"the original drive is plugged in."
-msgstr ""
-"Das Laufwerk „%1“ passt nicht zum gespeicherten Ziel. Backups sind pausiert, "
-"bis das ursprüngliche Laufwerk angeschlossen wird."
-
-#: daemon/src/service/destination/availability.rs
-msgid ""
-"The connected drive does not match the saved destination. Backups are paused "
-"until the original drive is plugged in."
-msgstr ""
-"Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind "
-"pausiert, bis das ursprüngliche Laufwerk angeschlossen wird."
-
-#: daemon/src/service/destination/availability.rs
-msgid "You can safely remove the drive now."
-msgstr "Sie können das Laufwerk jetzt sicher entfernen."
-
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
 msgstr "%1: %2"
@@ -85,6 +57,34 @@ msgstr "Wartung fehlgeschlagen"
 #: daemon/src/service/maintenance.rs
 msgid "Skipped by ‘Back Up All Now’: %1"
 msgstr "Von „Alle jetzt sichern“ übersprungen: %1"
+
+#: daemon/src/service/removable.rs
+msgid "%1: Different drive connected"
+msgstr "%1: Anderes Laufwerk angeschlossen"
+
+#: daemon/src/service/removable.rs
+msgid "Backup on “%1” finished"
+msgstr "Backup auf „%1“ abgeschlossen"
+
+#: daemon/src/service/removable.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+"Das Laufwerk „%1“ passt nicht zum gespeicherten Ziel. Backups sind pausiert, "
+"bis das ursprüngliche Laufwerk angeschlossen wird."
+
+#: daemon/src/service/removable.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+"Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind "
+"pausiert, bis das ursprüngliche Laufwerk angeschlossen wird."
+
+#: daemon/src/service/removable.rs
+msgid "You can safely remove the drive now."
+msgstr "Sie können das Laufwerk jetzt sicher entfernen."
 
 #: daemon/src/service/restore/preview.rs
 msgid "not assigned"
@@ -453,8 +453,8 @@ msgid "Add"
 msgstr "Hinzufügen"
 
 #: gui/src/backup/BackupConditionsEditPage.qml
-msgid "Add Wi-Fi name (SSID)…"
-msgstr "WLAN-Name (SSID) hinzufügen…"
+msgid "Add Wi-Fi name (SSID)"
+msgstr "WLAN-Name (SSID) hinzufügen"
 
 #: gui/src/backup/BackupConditionsEditPage.qml
 msgid "Add Wi-Fi network"
@@ -681,8 +681,8 @@ msgid "Enable Expert Mode…"
 msgstr "Expertenmodus aktivieren…"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Enter relative or absolute path to test…"
-msgstr "Relativen oder absoluten Pfad zum Testen eingeben…"
+msgid "Enter relative or absolute path to test"
+msgstr "Relativen oder absoluten Pfad zum Testen eingeben"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Exclude These Folders"
@@ -775,8 +775,8 @@ msgid "Templates"
 msgstr "Vorlagen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Test Path…"
-msgstr "Pfad testen…"
+msgid "Test Path"
+msgstr "Pfad testen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Test path against exclude rules"
@@ -3309,10 +3309,6 @@ msgid "Orphaned metadata of %1 (adopted by %2)"
 msgstr "Verwaiste Metadaten von %1 (übernommen als %2)"
 
 #: gui/src/destination/ForeignCleanupDialog.qml
-msgid "Preview"
-msgstr "Vorschau"
-
-#: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Preview failed"
 msgstr "Vorschau fehlgeschlagen"
 
@@ -4528,8 +4524,8 @@ msgid "Reset Filter"
 msgstr "Filter zurücksetzen"
 
 #: gui/src/run/HistoryPage.qml
-msgid "Search history…"
-msgstr "Verlauf durchsuchen…"
+msgid "Search history"
+msgstr "Verlauf durchsuchen"
 
 #: gui/src/run/RunDetailPage.qml
 msgid "Add %1 to exclude rules"
@@ -4566,10 +4562,6 @@ msgstr "Nur Fehler"
 #: gui/src/run/RunDetailPage.qml
 msgid "Filter log lines"
 msgstr "Protokollzeilen filtern"
-
-#: gui/src/run/RunDetailPage.qml
-msgid "Filter log lines…"
-msgstr "Protokollzeilen filtern…"
 
 #: gui/src/run/RunDetailPage.qml
 msgid "Filter log severity"
@@ -5875,12 +5867,12 @@ msgid "Please fill in all required fields."
 msgstr "Bitte alle Pflichtfelder ausfüllen."
 
 #: gui/src/ui_texts.rs
-msgid "Preview: What Would Be Backed Up?"
-msgstr "Vorschau: Was würde gesichert?"
+msgid "Preview"
+msgstr "Vorschau"
 
 #: gui/src/ui_texts.rs
-msgid "Preview…"
-msgstr "Vorschau…"
+msgid "Preview: What Would Be Backed Up?"
+msgstr "Vorschau: Was würde gesichert?"
 
 #: gui/src/ui_texts.rs
 msgid "REST Server"

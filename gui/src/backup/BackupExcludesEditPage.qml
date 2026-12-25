@@ -158,12 +158,16 @@ EditorPage {
             for (var i = 0; i < mFolders.length; ++i) {
                 map[mFolders[i].index] = true;
             }
-            var hadFocus = cleanupMissingExcludesButton.activeFocus;
+            var hadTopFocus = cleanupMissingExcludesButton.activeFocus;
+            var bannerBtn = page.rootWindow.findActionButton(missingExpertRulesNotice, cleanupMissingExpertRulesAction);
+            var hadBannerFocus = bannerBtn !== null && bannerBtn.activeFocus;
             page.missingFoldersMap = map;
             page.missingExpertLines = mLines;
             page.missingTotalCount = mFolders.length + mLines.length;
-            if (hadFocus && page.missingTotalCount === 0 && addExcludeFolderButton.visible) {
+            if (hadTopFocus && page.missingTotalCount === 0 && addExcludeFolderButton.visible) {
                 addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            } else if (hadBannerFocus && page.missingExpertLines.length === 0 && excludesTextArea.visible) {
+                excludesTextArea.forceActiveFocus(Qt.TabFocusReason);
             }
             page.missingScanCount += 1;
         }
@@ -180,6 +184,18 @@ EditorPage {
     function refreshLint() {
         if (hydrating) return;
         lintAnswer.track(appBackend.lintExcludes(currentExcludesJson()));
+    }
+
+    function openCleanupMissingDialog(focusTarget, fallbackTarget) {
+        cleanupMissingExcludesDialog.openPreview(
+            page.backupId,
+            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
+            page.folders,
+            page.excludesText,
+            page.ignoreCase,
+            focusTarget,
+            fallbackTarget
+        );
     }
 
     function refreshMissingScan() {
@@ -315,7 +331,7 @@ EditorPage {
             id: previewExcludesAction
             objectName: "previewExcludesAction"
             icon.name: "document-preview-symbolic"
-            text: Texts.label("preview_ellipsis")
+            text: Texts.label("preview")
             enabled: appBackend.daemon_usable
             onTriggered: rootWindow.openBackupDryRunPreviewPage(backupId, page.currentExcludesJson())
         },
@@ -614,12 +630,7 @@ EditorPage {
             icon.name: "edit-clear-list-symbolic"
             text: i18n("Clean Up Missing Folders…")
             Accessible.name: text
-            onClicked: cleanupMissingExcludesDialog.openPreview(
-                page.backupId,
-                page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
-                page.folders,
-                page.excludesText,
-                page.ignoreCase,
+            onClicked: page.openCleanupMissingDialog(
                 cleanupMissingExcludesButton,
                 addExcludeFolderButton
             )
@@ -915,6 +926,20 @@ EditorPage {
                     "%1 folder paths in Expert Rules no longer exist.",
                     page.missingExpertLines.length
                 )
+                actions: [
+                    Kirigami.Action {
+                        id: cleanupMissingExpertRulesAction
+                        objectName: "cleanupMissingExpertRulesAction"
+                        visible: page.missingExpertLines.length > 0
+                        icon.name: "edit-clear-list-symbolic"
+                        text: cleanupMissingExcludesButton.text
+                        onTriggered: page.openCleanupMissingDialog(
+                            page.rootWindow.findActionButton(missingExpertRulesNotice, cleanupMissingExpertRulesAction)
+                                || excludesTextArea,
+                            excludesTextArea
+                        )
+                    }
+                ]
             }
 
             LiteralMessage {
@@ -1009,7 +1034,7 @@ EditorPage {
                     objectName: "testExcludePathField"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    placeholderText: i18n("Enter relative or absolute path to test…")
+                    placeholderText: i18n("Enter relative or absolute path to test")
                     Accessible.name: i18n("Path to test against exclude rules")
                     onAccepted: page.runTestPath()
                 }
@@ -1018,7 +1043,7 @@ EditorPage {
                     id: testExcludePathButton
                     objectName: "testExcludePathButton"
                     Layout.alignment: testPathRow.stacked ? Qt.AlignRight : Qt.AlignVCenter
-                    text: i18n("Test Path…")
+                    text: i18n("Test Path")
                     Accessible.name: i18n("Test path against exclude rules")
                     onClicked: page.runTestPath()
                 }

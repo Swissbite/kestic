@@ -704,27 +704,30 @@ fn issue_551_excludes_cleanup_missing_folders_gui_smoke() {
     save_config(&iso.config_path(), &cfg).expect("save cleanup fixture");
     let config_before = fs::read_to_string(iso.config_path()).expect("read initial config.toml");
 
-    for (layout, lang, shot) in [
+    for (layout, lang, path) in [
         (
             "wide",
             "en",
-            Some("target/smoke-artifacts/m2-exclude-cleanup-wide-en.png"),
+            "target/smoke-artifacts/m2-exclude-cleanup-wide-en.png",
+        ),
+        (
+            "wide",
+            "de",
+            "target/smoke-artifacts/m2-exclude-cleanup-wide-de.png",
+        ),
+        (
+            "narrow",
+            "en",
+            "target/smoke-artifacts/m2-exclude-cleanup-narrow-en.png",
         ),
         (
             "narrow",
             "de",
-            Some("target/smoke-artifacts/m2-exclude-cleanup-narrow-de.png"),
+            "target/smoke-artifacts/m2-exclude-cleanup-narrow-de.png",
         ),
-        ("wide", "de", None),
-        ("narrow", "en", None),
     ] {
         let _daemon = fx.daemon(lang);
-        if let Some(path) = shot {
-            fx.ctx().run("m2-exclude-cleanup", layout, lang, path, &[]);
-        } else {
-            fx.ctx()
-                .run_ephemeral("m2-exclude-cleanup", layout, lang, &[]);
-        }
+        fx.ctx().run("m2-exclude-cleanup", layout, lang, path, &[]);
         let config_after = fs::read_to_string(iso.config_path()).expect("read config.toml after");
         assert_eq!(
             config_after, config_before,

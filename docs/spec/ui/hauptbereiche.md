@@ -58,17 +58,17 @@ Rules:
 
 ![excludes light](assets/kestic-excludes-light.png)
 
-Layout, breadcrumb "Backups › Home folder › Exclude Rules", actions `[Preview…]` `[Save]`:
+Layout, breadcrumb "Backups › Home folder › Exclude Rules", actions `[Preview]` `[Save]`:
 - `InlineViewHeader` "Exclude These Folders" `[+ Add Folder…]`; list with `[🗑]` per row: `~/Downloads`, `~/.cache`, `~/Videos/Raw`. Missing folders on reachable sources show an inline warning (`Folder no longer exists`, calm when the source or drive is disconnected). When eligible anchored folder paths exist in Expert Rules, `[Import Folders from Expert Rules…]` (`ImportExcludeFoldersDialog`, `AC-M8-550-3`) appears here in both Simple and Expert mode; when any excluded folder or anchored Expert Rule path is missing on disk, `[Clean Up Missing Folders…]` (`CleanupMissingExcludesDialog`, `AC-M8-551-3`) appears here in both modes.
 - Section **Presets:** `[✓]` Exclude cache folders (with CACHEDIR.TAG) · `[✓]` Exclude Trash · `[ ]` This filesystem only (`--one-file-system`; helper line "Other drives and mount points below the source will not be backed up.") · `[ ]` Exclude files larger than `[2]` `[GB ▾]`. Presets are also available in simple mode.
 - Simple mode: line "ⓘ 3 more rules in restic syntax. Enable expert mode to edit…".
-- **Expert mode** (additional section on the same page, K2): "Rules in restic syntax (globs, `**`, `!` exception, `$VAR`; no regex)" ⓘ; code input with line numbers, example: 1 `$HOME/.var` · 2 `!$HOME/.var/app/org.darktable.Darktable` · 3 `.git`; advisory missing-folder count notice when anchored paths in Expert Rules no longer exist (`AC-M8-551-3`); linter warnings (`InlineMessage` Warning with line number and one-click fix action `Use ‘…’` or `Remove line`, `AC-M8-709-3`) for ineffective `!` negations (`M2-S03`), missing `$` before `HOME/…` (`missing_env_prefix`), and duplicate/redundant rules (`duplicate_rule`) — also surfaced on `BackupDetailPage` with `[Review Exclude Rules…]`; `[✓]` Ignore case (`--iexclude`); `[✓]` Exclude folders containing file '.nobackup' (`--exclude-if-present`); `[Test Path…]`.
+- **Expert mode** (additional section on the same page, K2): "Rules in restic syntax (globs, `**`, `!` exception, `$VAR`; no regex)" ⓘ; code input with line numbers, example: 1 `$HOME/.var` · 2 `!$HOME/.var/app/org.darktable.Darktable` · 3 `.git`; missing-folder count notice with `[Clean Up Missing Folders…]` action when anchored paths in Expert Rules no longer exist (`AC-M8-551-3`); linter warnings (`InlineMessage` Warning with line number and one-click fix action `Use ‘…’` or `Remove line`, `AC-M8-709-3`) for ineffective `!` negations (`M2-S03`), missing `$` before `HOME/…` (`missing_env_prefix`), and duplicate/redundant rules (`duplicate_rule`) — also surfaced on `BackupDetailPage` with `[Review Exclude Rules…]`; `[✓]` Ignore case (`--iexclude`); `[✓]` Exclude folders containing file '.nobackup' (`--exclude-if-present`); `[Test Path]`.
 
 Rules:
 - Warnings as `InlineMessage` (Warning) with line number; notice only, saving remains possible (P9). Linter rules (`FR-27`, `AC-M8-709-3`) use the same slot and offer one-click fixes (`Use ‘…’` / `Remove line`).
 - "Enable expert mode…" → `PromptDialog` (K2), then the section appears.
-- "Preview…" = Dry-run (FR-17) as subpage: file count, size, largest excluded folders; cancellable. If mount points lie below the source, a list "Mount points below the source" appears below with "Will be backed up", "Will not be backed up (this filesystem only)", or "Will not be backed up (excluded)" per row (AC-M6-47-2, AC-M6-47c-1). Authoritative is the dry-run file list, not a separate rule evaluation.
-- "Test Path…": enter path → "will be backed up" / "excluded by line n". The test checks only the rules; if marker files, cache folders, the size rule, or "This filesystem only" are enabled, the result names them in a sentence "This test does not check: …" (AC-M6-47-3).
+- "Preview" = Dry-run (FR-17) as subpage: file count, size, largest excluded folders; cancellable. If mount points lie below the source, a list "Mount points below the source" appears below with "Will be backed up", "Will not be backed up (this filesystem only)", or "Will not be backed up (excluded)" per row (AC-M6-47-2, AC-M6-47c-1). Authoritative is the dry-run file list, not a separate rule evaluation.
+- "Test Path": enter path → "will be backed up" / "excluded by line n". The test checks only the rules; if marker files, cache folders, the size rule, or "This filesystem only" are enabled, the result names them in a sentence "This test does not check: …" (AC-M6-47-3).
 - Folder rules are written as absolute, anchored paths (P8).
 - **Explicit saving** (U18): Backup editors have `[Save]`; intermediate state lives only in the GUI; saving = D-Bus call `UpdateBackup` (F14), validation in `core`. Leaving with unsaved changes → `PromptDialog` "Save changes?" `[Save]` `[Discard]` `[Cancel]`. `[Save]` and `[Close]` sit only in the page actions (wide in the column header bar, narrow in the footer, [struktur.md](struktur.md) §4.1), not duplicated inside the form (Decision 2026-11-20).
 
@@ -97,7 +97,7 @@ Layout (`FormLayout`, right-aligned labels), breadcrumb "Backups › Projects �
 
 ![retention light](assets/kestic-retention-light.png)
 
-Layout, breadcrumb "Backups › Home folder › Retention", actions `[Preview…]` `[Save]`:
+Layout, breadcrumb "Backups › Home folder › Retention", actions `[Preview]` `[Save]`:
 - Preset: `[Standard ▾]`, below it "7 daily, 4 weekly, 12 monthly snapshots".
 - Section **By count: "keep the last n …"** – SpinBoxes snapshots, hourly, daily `[7]`, weekly `[4]`, monthly `[12]`, yearly (+ `[ ]` all); with preset "Standard", read-only with those values.
 - Section **By time period: "keep all … of the last duration"** – all `[ ]` `[Days ▾]`, daily `[ ]` `[Months ▾]`, etc.

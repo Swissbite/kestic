@@ -311,7 +311,7 @@ EditorPage {
                 Controls.TextField {
                     id: newNetworkField
                     objectName: "newNetworkField"
-                    placeholderText: i18n("Add Wi-Fi name (SSID)…")
+                    placeholderText: i18n("Add Wi-Fi name (SSID)")
                     Accessible.name: i18n("Add Wi-Fi network SSID")
                     Layout.fillWidth: true
                     onAccepted: page.addManualNetwork(text)

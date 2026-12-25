@@ -47,30 +47,6 @@ msgstr ""
 msgid "Kestic keeps backing up in the background."
 msgstr ""
 
-#: daemon/src/service/destination/availability.rs
-msgid "%1: Different drive connected"
-msgstr ""
-
-#: daemon/src/service/destination/availability.rs
-msgid "Backup on “%1” finished"
-msgstr ""
-
-#: daemon/src/service/destination/availability.rs
-msgid ""
-"Drive ‘%1’ does not match the saved destination. Backups are paused until "
-"the original drive is plugged in."
-msgstr ""
-
-#: daemon/src/service/destination/availability.rs
-msgid ""
-"The connected drive does not match the saved destination. Backups are paused "
-"until the original drive is plugged in."
-msgstr ""
-
-#: daemon/src/service/destination/availability.rs
-msgid "You can safely remove the drive now."
-msgstr ""
-
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
 msgstr ""
@@ -81,6 +57,30 @@ msgstr ""
 
 #: daemon/src/service/maintenance.rs
 msgid "Skipped by ‘Back Up All Now’: %1"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "%1: Different drive connected"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "Backup on “%1” finished"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "You can safely remove the drive now."
 msgstr ""
 
 #: daemon/src/service/restore/preview.rs
@@ -434,7 +434,7 @@ msgid "Add"
 msgstr ""
 
 #: gui/src/backup/BackupConditionsEditPage.qml
-msgid "Add Wi-Fi name (SSID)…"
+msgid "Add Wi-Fi name (SSID)"
 msgstr ""
 
 #: gui/src/backup/BackupConditionsEditPage.qml
@@ -648,7 +648,7 @@ msgid "Enable Expert Mode…"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Enter relative or absolute path to test…"
+msgid "Enter relative or absolute path to test"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -738,7 +738,7 @@ msgid "Templates"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Test Path…"
+msgid "Test Path"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -3178,10 +3178,6 @@ msgid "Orphaned metadata of %1 (adopted by %2)"
 msgstr ""
 
 #: gui/src/destination/ForeignCleanupDialog.qml
-msgid "Preview"
-msgstr ""
-
-#: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Preview failed"
 msgstr ""
 
@@ -4323,7 +4319,7 @@ msgid "Reset Filter"
 msgstr ""
 
 #: gui/src/run/HistoryPage.qml
-msgid "Search history…"
+msgid "Search history"
 msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
@@ -4360,10 +4356,6 @@ msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
 msgid "Filter log lines"
-msgstr ""
-
-#: gui/src/run/RunDetailPage.qml
-msgid "Filter log lines…"
 msgstr ""
 
 #: gui/src/run/RunDetailPage.qml
@@ -5624,11 +5616,11 @@ msgid "Please fill in all required fields."
 msgstr ""
 
 #: gui/src/ui_texts.rs
-msgid "Preview: What Would Be Backed Up?"
+msgid "Preview"
 msgstr ""
 
 #: gui/src/ui_texts.rs
-msgid "Preview…"
+msgid "Preview: What Would Be Backed Up?"
 msgstr ""
 
 #: gui/src/ui_texts.rs

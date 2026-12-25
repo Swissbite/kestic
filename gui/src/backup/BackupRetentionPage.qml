@@ -293,7 +293,7 @@ EditorPage {
             id: previewRetentionAction
             objectName: "previewRetentionAction"
             icon.name: "document-preview-symbolic"
-            text: Texts.label("preview_ellipsis")
+            text: Texts.label("preview")
             enabled: page.hasAnyRule && appBackend.daemon_usable
             onTriggered: page.openPreviewPage()
         },

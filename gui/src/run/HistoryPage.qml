@@ -136,7 +136,7 @@ Kirigami.ScrollablePage {
                 id: historySearchField
                 objectName: "historySearchField"
                 Layout.fillWidth: true
-                placeholderText: i18n("Search history…")
+                placeholderText: i18n("Search history")
                 Accessible.name: i18n("Filter runs")
                 // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                 focusSequences: []
