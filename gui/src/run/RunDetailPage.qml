@@ -695,8 +695,12 @@ ActionScrollablePage {
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                         WrappedToolTip {
                             text: rootWindow.findShortcutText
-                            visible: logSearchField.text.length === 0 && (logSearchField.hovered || logSearchField.activeFocus)
-                                && rootWindow.findShortcutText !== ""
+                            visible: {
+                                var hovered = logSearchField.hovered;
+                                var focused = logSearchField.activeFocus;
+                                return logSearchField.text.length === 0 && (hovered || focused)
+                                    && rootWindow.findShortcutText !== "";
+                            }
                         }
                     }
 
@@ -841,28 +845,17 @@ ActionScrollablePage {
                         onClicked: ListView.view.currentIndex = index
 
                         // In expert mode the raw line of the log file shows as plain-text tooltip.
-                        readonly property bool wantRawToolTip: appBackend.expert_mode && rawLine !== lineText
-                            && (hovered || (ListView.isCurrentItem && runLogsListView.activeFocus))
-                        onWantRawToolTipChanged: {
-                            if (wantRawToolTip) {
-                                rawLogTipTimer.restart();
-                            } else {
-                                rawLogTipTimer.stop();
-                                rawLogTip.close();
-                            }
-                        }
-
-                        Timer {
-                            id: rawLogTipTimer
-                            interval: Kirigami.Units.toolTipDelay
-                            onTriggered: if (logRow.wantRawToolTip) rawLogTip.open()
-                        }
-
                         WrappedToolTip {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
                             labelObjectName: "runLogRawToolTipLabel"
-                            visible: false
+                            visible: {
+                                var hovered = logRow.hovered;
+                                var focused = logRow.ListView.isCurrentItem && runLogsListView.activeFocus;
+                                return appBackend.expert_mode && logRow.rawLine !== logRow.lineText
+                                    && (hovered || focused);
+                            }
+                            delay: Kirigami.Units.toolTipDelay
                             tipFont: Kirigami.Theme.fixedWidthFont
                             maxTipWidth: Kirigami.Units.gridUnit * 28
                             text: logRow.rawLine

@@ -379,7 +379,11 @@ Kirigami.Dialog {
                         Controls.ToolTip.visible: false
                         WrappedToolTip {
                             id: cleanupTip
-                            visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
+                            visible: {
+                                var hovered = cleanupDelegate.hovered;
+                                var focused = cleanupDelegate.visualFocus;
+                                return (hovered || focused) && cleanupLabel.truncated;
+                            }
                             text: modelData.label
                         }
                         contentItem: Controls.Label {

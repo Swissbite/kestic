@@ -143,8 +143,12 @@ Kirigami.ScrollablePage {
                 onTextChanged: page.applyFilter()
                 WrappedToolTip {
                     text: rootWindow.findShortcutText
-                    visible: historySearchField.text.length === 0 && (historySearchField.hovered || historySearchField.activeFocus)
-                        && rootWindow.findShortcutText !== ""
+                    visible: {
+                        var hovered = historySearchField.hovered;
+                        var focused = historySearchField.activeFocus;
+                        return historySearchField.text.length === 0 && (hovered || focused)
+                            && rootWindow.findShortcutText !== "";
+                    }
                 }
             }
         }

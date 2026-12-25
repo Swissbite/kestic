@@ -391,7 +391,11 @@ Kirigami.ScrollablePage {
                                     activeFocusOnTab: true
                                     Accessible.name: label
                                     WrappedToolTip {
-                                        visible: crumb.index === 0 && (crumbButton.hovered || crumbButton.visualFocus)
+                                        visible: {
+                                            var hovered = crumbButton.hovered;
+                                            var focused = crumbButton.visualFocus;
+                                            return crumb.index === 0 && (hovered || focused);
+                                        }
                                         text: crumbButton.label
                                     }
                                     // Folder names from the snapshot are shown literally, never as rich text.

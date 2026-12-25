@@ -11,10 +11,12 @@
 #include <QAbstractItemModel>
 #include <QColor>
 #include <QImage>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSet>
+#include <QSignalSpy>
 #include <QVariant>
 #include <cmath>
 #include <memory>
@@ -448,45 +450,45 @@ int check_shadow_and_tokens(
     const QString& out_path)
 {
     CHECK(27508, tip->property("opened").toBool() && tip->property("opacity").toDouble() >= 0.99,
-          "AC-M15-787-1 (c): tooltip must be fully opened before sampling shadow and screenshot");
+          "Issue #787 (1c): tooltip must be fully opened before sampling shadow and screenshot");
 
     QObject* bg = tip->property("background").value<QObject*>();
-    CHECK(27509, bg != nullptr, "AC-M15-787-1 (a): WrappedToolTip background missing");
+    CHECK(27509, bg != nullptr, "Issue #787 (1a): WrappedToolTip background missing");
     const QColor bg_color = bg->property("color").value<QColor>();
     const double bg_lum = color_luminance(bg_color);
     if (expect_dark) {
         CHECK(27510, bg_lum < 0.2,
-              qPrintable(QStringLiteral("AC-M15-787-1 (a): expected dark tooltip background (lum=%1, color=%2)")
+              qPrintable(QStringLiteral("Issue #787 (1a): expected dark tooltip background (lum=%1, color=%2)")
                              .arg(bg_lum).arg(bg_color.name())));
     } else {
         CHECK(27511, bg_lum > 0.7,
-              qPrintable(QStringLiteral("AC-M15-787-1 (a): expected light tooltip background (lum=%1, color=%2)")
+              qPrintable(QStringLiteral("Issue #787 (1a): expected light tooltip background (lum=%1, color=%2)")
                              .arg(bg_lum).arg(bg_color.name())));
     }
 
     QObject* shadow = bg->property("shadow").value<QObject*>();
-    CHECK(27512, shadow != nullptr, "AC-M15-787-1 (a): WrappedToolTip background.shadow missing");
+    CHECK(27512, shadow != nullptr, "Issue #787 (1a): WrappedToolTip background.shadow missing");
     const QColor shadow_color = shadow->property("color").value<QColor>();
     CHECK(27513,
           shadow_color.redF() <= 0.05 && shadow_color.greenF() <= 0.05 && shadow_color.blueF() <= 0.05,
-          qPrintable(QStringLiteral("AC-M15-787-1 (a): shadow.color must be near-black (got %1 r=%2 g=%3 b=%4)")
+          qPrintable(QStringLiteral("Issue #787 (1a): shadow.color must be near-black (got %1 r=%2 g=%3 b=%4)")
                          .arg(shadow_color.name(QColor::HexArgb))
                          .arg(shadow_color.redF()).arg(shadow_color.greenF()).arg(shadow_color.blueF())));
     CHECK(27514,
           shadow_color.alphaF() >= 0.15 && shadow_color.alphaF() <= 0.25,
-          qPrintable(QStringLiteral("AC-M15-787-1 (a): shadow.color alpha must be ~0.2 (got %1)")
+          qPrintable(QStringLiteral("Issue #787 (1a): shadow.color alpha must be ~0.2 (got %1)")
                          .arg(shadow_color.alphaF())));
 
     // #787-1 (b): V-07 Kirigami.Units spacing tokens.
     CHECK(27515, std::abs(tip->property("margins").toDouble() - small_spacing) < 0.5,
-          qPrintable(QStringLiteral("AC-M15-787-1 (b): margins=%1 must match smallSpacing=%2")
+          qPrintable(QStringLiteral("Issue #787 (1b): margins=%1 must match smallSpacing=%2")
                          .arg(tip->property("margins").toDouble()).arg(small_spacing)));
     CHECK(27516, std::abs(tip->property("padding").toDouble() - small_spacing) < 0.5,
-          qPrintable(QStringLiteral("AC-M15-787-1 (b): padding=%1 must match smallSpacing=%2")
+          qPrintable(QStringLiteral("Issue #787 (1b): padding=%1 must match smallSpacing=%2")
                          .arg(tip->property("padding").toDouble()).arg(small_spacing)));
     const double expected_y = -tip->property("implicitHeight").toDouble() - std::round(small_spacing / 2.0);
     CHECK(27517, std::abs(tip->property("y").toDouble() - expected_y) < 0.5,
-          qPrintable(QStringLiteral("AC-M15-787-1 (b): y=%1 must match -implicitHeight - round(smallSpacing/2)=%2")
+          qPrintable(QStringLiteral("Issue #787 (1b): y=%1 must match -implicitHeight - round(smallSpacing/2)=%2")
                          .arg(tip->property("y").toDouble()).arg(expected_y)));
 
     // #787-1 (c): Capture screenshot while open and verify dark-mode halo does not brighten pixels.
@@ -495,7 +497,7 @@ int check_shadow_and_tokens(
     }
     if (expect_dark) {
         auto* bg_item = qobject_cast<QQuickItem*>(bg);
-        CHECK(27519, bg_item != nullptr, "AC-M15-787-1 (c): tooltip background is not a QQuickItem");
+        CHECK(27519, bg_item != nullptr, "Issue #787 (1c): tooltip background is not a QQuickItem");
         const QImage after_img = w->grabWindow();
         const qreal dpr = after_img.devicePixelRatio();
         const QRectF scene_rect = bg_item->mapRectToScene(QRectF(0.0, 0.0, bg_item->width(), bg_item->height()));
@@ -503,7 +505,7 @@ int check_shadow_and_tokens(
         const int x1 = std::min(after_img.width() - 1, static_cast<int>(std::floor((scene_rect.right() - 6.0) * dpr)));
         const int y0 = std::max(0, static_cast<int>(std::ceil((scene_rect.bottom() + 2.0) * dpr)));
         const int y1 = std::min(after_img.height() - 1, static_cast<int>(std::floor((scene_rect.bottom() + 6.0) * dpr)));
-        CHECK(27520, x1 > x0 && y1 >= y0, "AC-M15-787-1 (c): tooltip shadow sample strip out of bounds");
+        CHECK(27520, x1 > x0 && y1 >= y0, "Issue #787 (1c): tooltip shadow sample strip out of bounds");
         double before_sum = 0.0;
         double after_sum = 0.0;
         int count = 0;
@@ -517,7 +519,7 @@ int check_shadow_and_tokens(
         const double before_avg = before_sum / static_cast<double>(count);
         const double after_avg = after_sum / static_cast<double>(count);
         CHECK(27521, after_avg <= before_avg + 0.02,
-              qPrintable(QStringLiteral("AC-M15-787-1 (c): dark shadow brightened background (before=%1, after=%2)")
+              qPrintable(QStringLiteral("Issue #787 (1c): dark shadow brightened background (before=%1, after=%2)")
                              .arg(before_avg).arg(after_avg)));
     }
 
@@ -533,16 +535,16 @@ int check_shadow_and_tokens(
         "    property alias tip: probeTip\n"
         "    WrappedToolTip { id: probeTip; visible: false; text: \"probe\" }\n"
         "}");
-    CHECK(27522, comp_probe != nullptr, "AC-M15-787-1 (a): Complementary WrappedToolTip probe failed");
+    CHECK(27522, comp_probe != nullptr, "Issue #787 (1a): Complementary WrappedToolTip probe failed");
     QObject* comp_tip = comp_probe->property("tip").value<QObject*>();
     QObject* comp_bg = comp_tip ? comp_tip->property("background").value<QObject*>() : nullptr;
     QObject* comp_shadow = comp_bg ? comp_bg->property("shadow").value<QObject*>() : nullptr;
-    CHECK(27523, comp_shadow != nullptr, "AC-M15-787-1 (a): Complementary tooltip shadow missing");
+    CHECK(27523, comp_shadow != nullptr, "Issue #787 (1a): Complementary tooltip shadow missing");
     const QColor comp_sc = comp_shadow->property("color").value<QColor>();
     CHECK(27524,
           comp_sc.redF() <= 0.05 && comp_sc.greenF() <= 0.05 && comp_sc.blueF() <= 0.05
               && comp_sc.alphaF() >= 0.15 && comp_sc.alphaF() <= 0.25,
-          qPrintable(QStringLiteral("AC-M15-787-1 (a): Complementary shadow.color must be dark ~0.2 alpha (got %1)")
+          qPrintable(QStringLiteral("Issue #787 (1a): Complementary shadow.color must be dark ~0.2 alpha (got %1)")
                          .arg(comp_sc.name(QColor::HexArgb))));
     comp_probe->deleteLater();
     QCoreApplication::processEvents();
@@ -553,7 +555,7 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     CHECK(27501, wait_until([&] {
         finish_incubation(w);
         return overview_cards(w).size() >= 2 && !pages_moving(w);
-    }, 15000), "AC-M15-787: two overviewBackupCard delegates did not appear");
+    }, 15000), "Issue #787: two overviewBackupCard delegates did not appear");
 
     const QList<QQuickItem*> cards = overview_cards(w);
     QQuickItem* card1 = cards.at(0);
@@ -563,30 +565,30 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     QQuickItem* card2_next = find_visual_child_named(card2, QLatin1String("cardNextScheduledLabel"));
     QQuickItem* card1_menu = find_visual_child_named(card1, QLatin1String("overviewCardMenuButton"));
     CHECK(27502, card1_next && card1_status && card2_next && card1_menu,
-          "AC-M15-787: expected labels and menu button on both cards");
+          "Issue #787: expected labels and menu button on both cards");
 
     QObject* tip1_next = first_tooltip_child(card1_next);
     QObject* tip1_status = first_tooltip_child(card1_status);
     QObject* tip2_next = first_tooltip_child(card2_next);
     CHECK(27503, tip1_next && tip1_status && tip2_next,
-          "AC-M15-787: WrappedToolTip instances missing on card labels");
+          "Issue #787: WrappedToolTip instances missing on card labels");
 
     QObject* units = create_in_window(
         w,
         "import QtQuick\n"
         "import org.kde.kirigami as Kirigami\n"
         "QtObject { property real small: Kirigami.Units.smallSpacing; property int tipDelay: Kirigami.Units.toolTipDelay }");
-    CHECK(27504, units != nullptr, "AC-M15-787: failed to read Kirigami.Units");
+    CHECK(27504, units != nullptr, "Issue #787: failed to read Kirigami.Units");
     const double small_spacing = units->property("small").toDouble();
     const int tip_delay_ms = units->property("tipDelay").toInt();
     units->deleteLater();
 
     // Ensure window is active and pointer is parked away from all cards before baseline grab.
     w->requestActivate();
-    CHECK(27505, wait_until([&] { return w->isActive(); }, 2000), "AC-M15-787: main window not active");
+    CHECK(27505, wait_until([&] { return w->isActive(); }, 2000), "Issue #787: main window not active");
     QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
     CHECK(27506, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
-          "AC-M15-787: unexpected tooltip open at baseline");
+          "Issue #787: unexpected tooltip open at baseline");
     a11y::settle(w);
     const QImage before_img = w->grabWindow();
 
@@ -596,7 +598,7 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     CHECK(27507, wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
         return open.size() == 1 && open.constFirst() == tip1_next && tip1_next->property("opened").toBool();
-    }, 5000), "AC-M15-787-2 (a): focusing Card 1 did not open its tooltip");
+    }, 5000), "Issue #787 (2a): focusing Card 1 did not open its tooltip");
     a11y::settle(w);
 
     const bool expect_dark = qEnvironmentVariableIntValue("KESTIC_SMOKE_EXPECT_DARK") == 1;
@@ -616,9 +618,9 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     QTest::mouseMove(w, c2_center.toPoint(), 20);
     CHECK(27526, wait_until([&] {
         return tip2_next->property("visible").toBool() && tip2_next->property("opened").toBool();
-    }, 5000), "AC-M15-787-2 (a): hovering Card 2 did not open Card 2's tooltip");
+    }, 5000), "Issue #787 (2a): hovering Card 2 did not open Card 2's tooltip");
     CHECK(27527, visible_tooltips(w).size() == 1 && !tip1_next->property("visible").toBool(),
-          "AC-M15-787-2 (a): only 1 WrappedToolTip may be open (Card 1's tooltip must close when Card 2's opens)");
+          "Issue #787 (2a): only 1 WrappedToolTip may be open (Card 1's tooltip must close when Card 2's opens)");
 
     // Same-card sibling exclusivity: hover Card 1's own status label -> closes Card 2's tooltip.
     show_on_page(w, "overviewPage", card1_status);
@@ -626,22 +628,48 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     QTest::mouseMove(w, c1_status_center.toPoint(), 20);
     CHECK(27528, wait_until([&] {
         return tip1_status->property("visible").toBool() && tip1_status->property("opened").toBool();
-    }, 5000), "AC-M15-787-2 (a): hovering Card 1 status label did not open status tooltip");
+    }, 5000), "Issue #787 (2a): hovering Card 1 status label did not open status tooltip");
     CHECK(27529, visible_tooltips(w).size() == 1 && !tip2_next->property("visible").toBool() && !tip1_next->property("visible").toBool(),
-          "AC-M15-787-2 (a): hovering Card 1 status must keep only 1 WrappedToolTip open");
+          "Issue #787 (2a): hovering Card 1 status must keep only 1 WrappedToolTip open");
 
     // #787-2 (b): Pointer leaves -> all tooltips close; re-hovering Card 1's next label while Card 1
     // still holds keyboard focus reopens Card 1's tooltip (binding not destroyed).
     QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
     CHECK(27530, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
-          "AC-M15-787-2 (b): tooltips did not close when pointer left");
+          "Issue #787 (2b): tooltips did not close when pointer left");
     show_on_page(w, "overviewPage", card1_next);
     const QPointF c1_next_center = card1_next->mapToScene(QPointF(card1_next->width() / 2.0, card1_next->height() / 2.0));
     QTest::mouseMove(w, c1_next_center.toPoint(), 20);
     CHECK(27531, wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
         return open.size() == 1 && open.constFirst() == tip1_next;
-    }, 5000), "AC-M15-787-2 (b): re-hovering Card 1 did not reopen Card 1's tooltip (visible binding broken)");
+    }, 5000), "Issue #787 (2b): re-hovering Card 1 did not reopen Card 1's tooltip (visible binding broken)");
+
+    // Non-short-circuit binding check: keep pointer resting on Card 1 while moving keyboard focus to
+    // Card 2 (closing Card 1's tooltip), then return focus to Card 1 without moving the pointer.
+    QQuickItem* neutral_btn = find_visual_child_named(card1, QLatin1String("overviewBackUpNowButton"));
+    CHECK(27543, neutral_btn != nullptr, "Issue #787 (2b): overviewBackUpNowButton missing");
+    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    CHECK(27544, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
+          "Issue #787 (2b): tooltips did not clear before hover+focus sequence");
+    show_on_page(w, "overviewPage", card1_next);
+    const QPointF c1_hover_keep = card1_next->mapToScene(QPointF(card1_next->width() / 2.0, card1_next->height() / 2.0));
+    QTest::mouseMove(w, c1_hover_keep.toPoint(), 20);
+    CHECK(27545, wait_until([&] {
+        const QList<QObject*> open = visible_tooltips(w);
+        return open.size() == 1 && open.constFirst() == tip1_next;
+    }, 5000), "Issue #787 (2b): hovering unfocused Card 1 did not open its tooltip");
+    card2->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27546, wait_until([&] {
+        const QList<QObject*> open = visible_tooltips(w);
+        return open.size() == 1 && open.constFirst() == tip2_next && !tip1_next->property("visible").toBool();
+    }, 5000), "Issue #787 (2b): focusing Card 2 while hovering Card 1 did not switch tooltip to Card 2");
+    card1->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27547, wait_until([&] {
+        const QList<QObject*> open = visible_tooltips(w);
+        return open.size() == 1 && open.constFirst() == tip1_next;
+    }, 5000), "Issue #787 (2b): returning keyboard focus to hovered Card 1 did not reopen Card 1's tooltip");
 
     // Move pointer off, move focus to Card 2, then back to Card 1 -> reopens via keyboard focus too.
     QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
@@ -650,13 +678,13 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     CHECK(27532, wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
         return open.size() == 1 && open.constFirst() == tip2_next;
-    }, 5000), "AC-M15-787-2 (b): focusing Card 2 did not switch open tooltip exclusively to Card 2");
+    }, 5000), "Issue #787 (2b): focusing Card 2 did not switch open tooltip exclusively to Card 2");
     show_on_page(w, "overviewPage", card1);
     card1->forceActiveFocus(Qt::TabFocusReason);
     CHECK(27533, wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
         return open.size() == 1 && open.constFirst() == tip1_next;
-    }, 5000), "AC-M15-787-2 (b): re-focusing Card 1 did not reopen Card 1's tooltip");
+    }, 5000), "Issue #787 (2b): re-focusing Card 1 did not reopen Card 1's tooltip");
 
     // Reparented keyboardFocusToolTip on icon-only button closes Card 1's tooltip exclusively.
     card1_menu->forceActiveFocus(Qt::TabFocusReason);
@@ -664,52 +692,70 @@ int m15_787_tooltip_checks(QQuickWindow* w, const QString& out_path, const QStri
     CHECK(27534, focus_tip != nullptr && wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
         return open.size() == 1 && open.constFirst() == focus_tip;
-    }, 5000), "AC-M15-787-2 (a): keyboardFocusToolTip must open exclusively when focusing icon-only button");
+    }, 5000), "Issue #787 (2a): keyboardFocusToolTip must open exclusively when focusing icon-only button");
 
-    // #787-2 (c): Window loses active focus -> open tooltip closes and no tooltip opens while inactive.
+    // #787-2 (c): Open a HOVER-only tooltip (no card/button focus) so closing on deactivation
+    // strictly requires hostWindow.active handling (not focus loss).
+    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+    show_on_page(w, "overviewPage", card2_next);
+    const QPointF c2_hover_open = card2_next->mapToScene(QPointF(card2_next->width() / 2.0, card2_next->height() / 2.0));
+    QTest::mouseMove(w, c2_hover_open.toPoint(), 20);
+    CHECK(27548, wait_until([&] {
+        const QList<QObject*> open = visible_tooltips(w);
+        return open.size() == 1 && open.constFirst() == tip2_next;
+    }, 5000), "Issue #787 (2c): hover-only tooltip on Card 2 did not open before deactivation");
+
     // Use an independent top-level window (no transientParent) so Qt genuinely deactivates `w`.
     QQuickWindow other_win;
     other_win.resize(200, 120);
     other_win.show();
     other_win.requestActivate();
     CHECK(27535, wait_until([&] { return other_win.isVisible(); }, 2000),
-          "AC-M15-787-2 (c): auxiliary window did not show");
+          "Issue #787 (2c): auxiliary window did not show");
     CHECK(27536, wait_until([&] { return other_win.isActive() && !w->isActive(); }, 3000),
-          "AC-M15-787-2 (c): activating auxiliary window did not deactivate main window");
+          "Issue #787 (2c): activating auxiliary window did not deactivate main window");
     CHECK(27537, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 2000),
-          "AC-M15-787-2 (c): open tooltip did not close when host window lost active focus");
+          "Issue #787 (2c): hover-only tooltip did not close when host window lost active focus");
 
-    // Hovering Card 2 while main window is inactive must not open its tooltip.
-    show_on_page(w, "overviewPage", card2_next);
-    const QPointF c2_inactive = card2_next->mapToScene(QPointF(card2_next->width() / 2.0, card2_next->height() / 2.0));
-    QTest::mouseMove(w, c2_inactive.toPoint(), 20);
-    // quiet window: verify tooltip delay elapses without opening while host window is inactive
+    // Hovering Card 1 while main window is inactive must not even transiently emit opened/visibleChanged.
+    const QMetaObject* tip_mo = tip1_next->metaObject();
+    const int open_sig = tip_mo->indexOfSignal("opened()");
+    const int vis_sig = tip_mo->indexOfSignal("visibleChanged()");
+    CHECK(27549, open_sig >= 0 && vis_sig >= 0, "Issue #787 (2c): tooltip signals missing");
+    QSignalSpy open_spy(tip1_next, tip_mo->method(open_sig));
+    QSignalSpy vis_spy(tip1_next, tip_mo->method(vis_sig));
+    CHECK(27551, open_spy.isValid() && vis_spy.isValid(), "Issue #787 (2c): failed to attach tooltip QSignalSpy");
+    show_on_page(w, "overviewPage", card1_next);
+    const QPointF c1_inactive = card1_next->mapToScene(QPointF(card1_next->width() / 2.0, card1_next->height() / 2.0));
+    QTest::mouseMove(w, c1_inactive.toPoint(), 20);
+    // quiet window: verify tooltip delay elapses with zero transient opens while host window is inactive
     wait_ms(std::max(tip_delay_ms + 150, 700));
-    CHECK(27538, visible_tooltips(w).isEmpty() && !tip2_next->property("opened").toBool(),
-          "AC-M15-787-2 (c): tooltip opened while host window was inactive");
+    CHECK(27538, visible_tooltips(w).isEmpty() && !tip1_next->property("opened").toBool(),
+          "Issue #787 (2c): tooltip opened while host window was inactive");
+    CHECK(27550, open_spy.isEmpty() && vis_spy.isEmpty(),
+          qPrintable(QStringLiteral("Issue #787 (2c): tooltip emitted opened=%1 visibleChanged=%2 while window was inactive")
+                         .arg(open_spy.size()).arg(vis_spy.size())));
 
-    // Close auxiliary window, reactivate main window -> hovering Card 2 opens tooltip cleanly again.
-    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    // Close auxiliary window and reactivate main window while pointer stays on Card 1; focusing Card 1
+    // must open Card 1's tooltip cleanly.
     other_win.close();
     CHECK(27539, wait_until([&] { return !other_win.isVisible(); }, 2000),
-          "AC-M15-787-2 (c): auxiliary window did not close");
+          "Issue #787 (2c): auxiliary window did not close");
     w->requestActivate();
     CHECK(27540, wait_until([&] { return w->isActive(); }, 2000),
-          "AC-M15-787-2 (c): main window did not reactivate");
-    show_on_page(w, "overviewPage", card2_next);
-    const QPointF c2_reactivated = card2_next->mapToScene(QPointF(card2_next->width() / 2.0, card2_next->height() / 2.0));
-    QTest::mouseMove(w, c2_reactivated.toPoint(), 20);
+          "Issue #787 (2c): main window did not reactivate");
+    card1->forceActiveFocus(Qt::TabFocusReason);
     CHECK(27541, wait_until([&] {
         const QList<QObject*> open = visible_tooltips(w);
-        return open.size() == 1 && open.constFirst() == tip2_next;
-    }, 5000), "AC-M15-787-2 (c): tooltip did not reopen after host window became active again");
+        return open.size() == 1 && open.constFirst() == tip1_next;
+    }, 5000), "Issue #787 (2c): tooltip did not reopen after host window became active again");
 
     // #787-2 (d): Switching away while a tooltip is open tears down page cleanly without warnings.
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1));
     CHECK(27542, wait_until([&] {
         finish_incubation(w);
         return !pages_moving(w) && lookup(w, "backupsListPage") != nullptr;
-    }, 5000), "AC-M15-787-2 (d): switching to backupsListPage while tooltip open failed");
+    }, 5000), "Issue #787 (2d): switching to backupsListPage while tooltip open failed");
 
     return 0;
 }

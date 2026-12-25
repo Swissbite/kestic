@@ -86,10 +86,18 @@ T.ToolTip {
         tip.closeOtherToolTips();
     }
 
+    Binding {
+        target: tip
+        property: "visible"
+        value: false
+        when: tip.hostWindow !== null && !tip.hostWindow.active
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
     Connections {
         target: tip.hostWindow
         function onActiveChanged() {
-            if (tip.hostWindow && !tip.hostWindow.active) {
+            if (tip.hostWindow && !tip.hostWindow.active && tip.visible) {
                 tip.close();
             }
         }
