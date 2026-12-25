@@ -378,6 +378,16 @@ int check_truncated_path_tooltip(const Ctx& c, Restore r) {
     send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
     CHECK(15938, wait_until([&] { return is_closed(target_tip); }, 2000),
         "tooltip closes when pointer leaves");
+    // Issue #802: re-hovering PathToolTip must respect toolTipDelay (never reopen instantaneously).
+    send_mouse(w, center, Qt::NoButton, QEvent::MouseMove, 0);
+    QCoreApplication::processEvents();
+    CHECK(27692, !target_tip->property("visible").toBool() && is_closed(target_tip),
+        "Issue #802: re-hovering restoreTargetDirToolTip must not bypass toolTipDelay");
+    CHECK(27693, wait_until([&] { return is_open(target_tip); }, 3000),
+        "Issue #802: re-hovering restoreTargetDirToolTip did not reopen after toolTipDelay");
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(27694, wait_until([&] { return is_closed(target_tip); }, 2000),
+        "Issue #802: restoreTargetDirToolTip did not close on second pointer leave");
 
     // The test temp path in `original_dir` exceeds the right column, so hovering it opens
     // `restoreOriginalDirToolTip` with the full path even while the new-folder radio is checked.

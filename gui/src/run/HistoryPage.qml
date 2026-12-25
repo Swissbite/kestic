@@ -142,6 +142,7 @@ Kirigami.ScrollablePage {
                 focusSequences: []
                 onTextChanged: page.applyFilter()
                 WrappedToolTip {
+                    focusRevision: historySearchField.text.length === 0 ? 1 : 0
                     text: rootWindow.findShortcutText
                     visible: {
                         var hovered = historySearchField.hovered;

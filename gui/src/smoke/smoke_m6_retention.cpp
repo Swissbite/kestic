@@ -213,7 +213,13 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(2927, newest_reasons.count(QLatin1Char(',')) == 2, "(e) the newest counts for all three rules");
     w->grabWindow();
     CHECK_RC(shot(w, out_path, 2928));
+    // Issue #802: pointer movement outside chart dismisses detail tooltip, and Left arrow reopens it.
+    send_mouse(w, QPointF(25, 25), Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(27690, wait_until([&] { return is_closed(detail); }, 1000),
+          "Issue #802: pointer movement outside retentionTimelineChart did not dismiss detail tooltip");
     send_key(w, Qt::Key_Left);
+    CHECK(27691, wait_until([&] { return is_open(detail); }, 3000),
+          "Issue #802: Left arrow did not reopen retentionTimelineDetail after pointer dismissal");
     CHECK(2929, wait_until([&] { return detail->property("text").toString() == detail_of(1); }, 2000),
           "(e) Left shows the next older snapshot");
     // Hover over the third snapshot shows its details.
