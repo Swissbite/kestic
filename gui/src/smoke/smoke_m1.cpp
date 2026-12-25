@@ -761,6 +761,10 @@ bool dispatch_m1_prefix(const DispatchCtx& ctx) {
             run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
             d.finished = true;
         } },
+        { "m7-700-", [](const DispatchCtx& d) {
+            run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+            d.finished = true;
+        } },
         { "m7-701-", [](const DispatchCtx& d) {
             run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
             d.finished = true;
