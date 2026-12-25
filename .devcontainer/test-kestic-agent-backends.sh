@@ -411,18 +411,18 @@ if [[ -z "$cf_tag" || "$cf_tag" != "$dj_tag" ]]; then
 fi
 
 repo_root="$(cd -- "$here/.." && pwd)"
-expected_main_tag="$("$repo_root/.github/ci-image/tag.sh" origin/main)"
 inner_tmp="$tmp/inner-check"
 mkdir -p "$inner_tmp/outside" "$inner_tmp/repo/.github/ci-image" "$inner_tmp/repo/scripts"
 git -C "$inner_tmp/repo" init -q -b main
 git -C "$inner_tmp/repo" config user.name "Test"
 git -C "$inner_tmp/repo" config user.email "test@example.com"
-git -C "$repo_root" show origin/main:.github/ci-image/Dockerfile > "$inner_tmp/repo/.github/ci-image/Dockerfile"
-git -C "$repo_root" show origin/main:scripts/bootstrap.sh > "$inner_tmp/repo/scripts/bootstrap.sh"
+cp "$repo_root/.github/ci-image/Dockerfile" "$inner_tmp/repo/.github/ci-image/Dockerfile"
+cp "$repo_root/scripts/bootstrap.sh" "$inner_tmp/repo/scripts/bootstrap.sh"
 cp "$repo_root/.github/ci-image/tag.sh" "$inner_tmp/repo/.github/ci-image/tag.sh"
 git -C "$inner_tmp/repo" add .github/ci-image/Dockerfile scripts/bootstrap.sh
 git -C "$inner_tmp/repo" commit -q -m "base"
 git -C "$inner_tmp/repo" update-ref refs/remotes/origin/main HEAD
+expected_main_tag="$("$inner_tmp/repo/.github/ci-image/tag.sh" origin/main)"
 
 wanted_expr="$(grep 'wanted_tag=' "$here/kestic-agent-inner.sh")"
 if [[ -z "$wanted_expr" ]]; then

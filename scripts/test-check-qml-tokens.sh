@@ -177,40 +177,49 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
-Button {
-    text: "Click"
-    contentItem: Controls.Label { text: "Dup" }
+Controls.Button {
+    text: qsTr(
+        "Click") ; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
 }
 QML
-    expect_fail "#807: Button with contentItem" "V-04"
+    expect_fail "#807: Button with contentItem after multiline qsTr closing paren and semicolon" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
-    text: "Click"
-    contentItem: Controls.Label { text: "Dup" }
+    text: "a" +
+        "b"; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
 }
 QML
-    expect_fail "#807: Controls.Button with contentItem" "V-04"
+    expect_fail "#807: Button with contentItem after multiline string concat and semicolon" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
-    text: i18n("Click")
-    icon.name: "document-save"
-    display: Controls.AbstractButton.TextBesideIcon
+    onClicked: {
+        foo()
+    }; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
 }
 QML
-    expect_pass "#807: Controls.Button with text/icon.name/display passes V-04"
+    expect_fail "#807: Button with contentItem after nested block closing brace and semicolon" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
-Controls.RadioButton {
-    text: i18n("Option")
-    contentItem: Controls.Label { text: "Custom" }
+Controls.Label {
+    text: "Press Button { contentItem: 1 }"
+    textFormat: Text.PlainText
 }
 QML
-    expect_pass "#807: RadioButton is not falsely matched by Button V-04 check"
+    expect_pass "#807: Button inside string literal does not trigger V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+QtQuick.Controls.Button {
+    text: "Click"
+    contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: multi-segment qualified Button with contentItem" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls

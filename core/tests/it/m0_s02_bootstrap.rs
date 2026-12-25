@@ -604,4 +604,33 @@ fn ac_807_bootstrap_upgrades_cargo_nextest_with_force() {
         logged.lines().any(|l| l == expected_install),
         "expected cargo invocation `{expected_install}`, got:\n{logged}"
     );
+
+    // Exact version match skips re-installation.
+    fs::remove_file(&cargo_log).expect("clear cargo log");
+    write_exe(
+        "cargo-nextest",
+        &format!(
+            "#!/usr/bin/env bash\nprintf 'cargo-nextest {nextest_ver} (fake)\\nrelease: {nextest_ver}\\n'\n"
+        ),
+    );
+    let mut cmd_exact = Command::new(ws.join("scripts/bootstrap.sh"));
+    isolated_env(&mut cmd_exact, root);
+    let exact_output = cmd_exact
+        .env("CARGO_HOME", &cargo_home)
+        .env("KESTIC_BOOTSTRAP_SKIP_APT", "1")
+        .env("KESTIC_BOOTSTRAP_COMPONENTS", "rust")
+        .env("FAKE_CARGO_LOG", &cargo_log)
+        .output()
+        .expect("run bootstrap.sh exact match");
+    assert!(
+        exact_output.status.success(),
+        "bootstrap.sh exact match failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&exact_output.stdout),
+        String::from_utf8_lossy(&exact_output.stderr)
+    );
+    let exact_logged = fs::read_to_string(&cargo_log).unwrap_or_default();
+    assert!(
+        !exact_logged.contains("cargo-nextest"),
+        "expected exact cargo-nextest {nextest_ver} match to skip install, got:\n{exact_logged}"
+    );
 }

@@ -10,5 +10,5 @@ po_file="${1:?usage: $0 <po_file> <pot_file>}"
 pot_file="${2:?usage: $0 <po_file> <pot_file>}"
 
 msgmerge --quiet --update --backup=none --sort-by-file --add-location=file --no-fuzzy-matching \
-    "$po_file" "$pot_file"
-msgattrib --no-obsolete -o "$po_file" "$po_file"
+    -- "$po_file" "$pot_file"
+msgattrib --no-obsolete -o "$po_file" -- "$po_file"

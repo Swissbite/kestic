@@ -1,6 +1,6 @@
 ---
 name: kestic-i18n
-description: KI18n workflow, single-owner text architecture, po/de/kestic.po Standard German rules, just pot sync, and i18n/tests/it lints (NFR-06). Load when adding or changing user-visible strings, po/de/kestic.po, or D-Bus/SQLite codes.
+description: KI18n workflow, single-owner text architecture, po/de/kestic.po Standard German rules, just po-sync, and i18n/tests/it lints (NFR-06). Load when adding or changing user-visible strings, po/de/kestic.po, or D-Bus/SQLite codes.
 ---
 
 # Kestic i18n
