@@ -2315,6 +2315,7 @@ fn ac_m6_06_4_expired_offer_pruned_actively_without_scheduler() {
                 M3DaemonOpts {
                     enable_monitors: false,
                     enable_scheduler: false,
+                    scheduler_tick_counter: Some(clock.tick_counter()),
                     ..M3DaemonOpts::new("AE", &bus, &variant.bin, Arc::clone(&clock) as _)
                 },
             );

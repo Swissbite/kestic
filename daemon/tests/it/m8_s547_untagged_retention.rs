@@ -183,6 +183,7 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                     .any(|c| c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])),
                 "maintenance run must record untagged --group-by host,paths forget command"
             );
+            rig.daemon.stop();
         },
     );
 }

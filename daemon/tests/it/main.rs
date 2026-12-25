@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+mod daemon_harness;
 mod dbus_error_codes;
 mod i18n_plural;
 mod m15_747_gui_smoke;

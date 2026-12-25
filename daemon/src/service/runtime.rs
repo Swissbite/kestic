@@ -54,6 +54,26 @@ const REEXEC_DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 /// Short reap grace after `SIGKILL` during re-exec drain.
 const REEXEC_REAP_GRACE: Duration = Duration::from_millis(1500);
 const REEXEC_DRAIN_POLL: Duration = Duration::from_millis(25);
+const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(1);
+
+fn effective_tick_interval(configured: Duration) -> Duration {
+    configured.max(Duration::from_millis(1))
+}
+
+fn event_loop_step_wait(has_monitors_or_watch: bool, tick_interval: Duration) -> Duration {
+    let base = if has_monitors_or_watch {
+        Duration::from_millis(25)
+    } else {
+        Duration::from_millis(50)
+    };
+    base.min(tick_interval)
+}
+
+fn increment_tick_counter(config: &DaemonRunConfig) {
+    if let Some(counter) = &config.scheduler_tick_counter {
+        counter.fetch_add(1, Ordering::SeqCst);
+    }
+}
 
 /// Whether the daemon has zero active work, zero running restic installations, zero
 /// `ResticBinaryGate` read leases, and zero live registered child processes, so binary-replacement
@@ -201,6 +221,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
 
     if config.enable_scheduler {
         tick_scheduler_async(&core);
+        increment_tick_counter(config);
     }
 
     let loop_exit = run_daemon_event_loop(DaemonLoopContext {
@@ -260,6 +281,7 @@ struct DaemonLoopContext<'a> {
 struct DaemonLoopState {
     deadline: Option<Instant>,
     last_sched_tick: Instant,
+    last_housekeeping: Instant,
     last_bin_check: Instant,
     last_network_reconnect_probe: Option<time::OffsetDateTime>,
 }
@@ -274,10 +296,13 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
         monitor_rx,
         bin_identity,
     } = ctx;
+    let tick_interval = effective_tick_interval(config.scheduler_tick_interval);
+    let now = Instant::now();
     let mut state = DaemonLoopState {
-        deadline: config.duration.map(|d| Instant::now() + d),
-        last_sched_tick: Instant::now(),
-        last_bin_check: Instant::now(),
+        deadline: config.duration.map(|d| now + d),
+        last_sched_tick: now,
+        last_housekeeping: now,
+        last_bin_check: now,
         last_network_reconnect_probe: None,
     };
 
@@ -302,13 +327,19 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
             }
         }
 
-        if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
-            state.last_sched_tick = Instant::now();
+        if state.last_housekeeping.elapsed() >= HOUSEKEEPING_INTERVAL {
+            state.last_housekeeping = Instant::now();
             super::restore::mount::reap_dead_mounts(core);
             prune_expired_offers_locked(core);
-            if config.enable_scheduler {
-                tick_scheduler_async(core);
+            if !config.enable_scheduler {
+                increment_tick_counter(config);
             }
+        }
+
+        if config.enable_scheduler && state.last_sched_tick.elapsed() >= tick_interval {
+            state.last_sched_tick = Instant::now();
+            tick_scheduler_async(core);
+            increment_tick_counter(config);
         }
 
         if let Some(bin_id) = bin_identity
@@ -341,11 +372,10 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
             return LoopExit::Stop;
         }
 
-        let step_wait = if monitor_rx.is_some() || bin_identity.is_some() {
-            Duration::from_millis(25)
-        } else {
-            Duration::from_millis(50)
-        };
+        let step_wait = event_loop_step_wait(
+            monitor_rx.is_some() || bin_identity.is_some(),
+            tick_interval,
+        );
 
         if let Some(end) = state.deadline {
             let now = Instant::now();
@@ -1190,5 +1220,40 @@ mod tests {
         handle.join().expect("join fake restic thread");
         assert_eq!(ChildRegistry::global().live_count(), 0);
         assert!(can_reexec_now(&core, ChildRegistry::global()));
+    }
+
+    #[test]
+    fn scheduler_tick_interval_defaults_and_clamping() {
+        let defaults = DaemonRunConfig::default();
+        assert_eq!(defaults.scheduler_tick_interval, Duration::from_secs(1));
+        assert!(defaults.scheduler_tick_counter.is_none());
+        assert_eq!(
+            effective_tick_interval(Duration::ZERO),
+            Duration::from_millis(1)
+        );
+        assert_eq!(
+            effective_tick_interval(Duration::from_nanos(100)),
+            Duration::from_millis(1)
+        );
+        assert_eq!(
+            effective_tick_interval(Duration::from_millis(100)),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            event_loop_step_wait(true, Duration::from_millis(10)),
+            Duration::from_millis(10)
+        );
+        assert_eq!(
+            event_loop_step_wait(false, Duration::from_millis(10)),
+            Duration::from_millis(10)
+        );
+        assert_eq!(
+            event_loop_step_wait(true, Duration::from_millis(100)),
+            Duration::from_millis(25)
+        );
+        assert_eq!(
+            event_loop_step_wait(false, Duration::from_millis(100)),
+            Duration::from_millis(50)
+        );
     }
 }

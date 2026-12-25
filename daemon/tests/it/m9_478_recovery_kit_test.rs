@@ -1452,6 +1452,7 @@ fn ac_m9_706_3_test_recovery_kit_across_mountpoint_shift_persists_tested_at() {
                 DestinationKind::Local { path: repo_b },
                 "shifted mountpoint persisted on destination"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -1587,6 +1588,7 @@ fn ac_m9_706_3_remove_old_daily_key_succeeds_across_mountpoint_shift() {
                 .client
                 .remove_old_daily_key(&connected.destination_id, &old_key_id, &token)
                 .expect("RemoveOldDailyKey must succeed across USB mountpoint shift");
+            rig.daemon.stop();
         },
     );
 }

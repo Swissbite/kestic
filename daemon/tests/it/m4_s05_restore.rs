@@ -14,7 +14,7 @@ use common::revision::UpdateNow;
 use common::m3::{ResticVariant, restic_variants_all, restic_variants_latest};
 use common::m4::{big_page, small_tree};
 use common::m4_restore::{
-    RestoreFixture, for_each_variant, for_variants, set_mtime, tree_contents,
+    RestoreFixture, for_each_variant, for_variants, set_mtime, tree_contents, tree_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
@@ -397,6 +397,48 @@ fn ac_m4_05_5_modes_match_restic_overwrite() {
     );
 }
 
+/// AC-M4-05-7: a preview of the whole snapshot at the original location with `always`
+/// whose confirmation is cancelled (`CancelSnapshotQuery`, no `StartRestore`) leaves the
+/// target as it was: (a) no entry is added or removed anywhere below it, and every entry,
+/// the target folder included, keeps its type, content, permissions and mtime. `docs` and
+/// `b.bin` first get other permissions than in the snapshot, so a restore would reset them.
+pub(crate) fn assert_cancelled_confirmation_leaves_target_unchanged(
+    fx: &RestoreFixture,
+    label: &str,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    for (rel, mode) in [("docs", 0o700), ("b.bin", 0o600)] {
+        fs::set_permissions(fx.src.join(rel), fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+    let before = tree_state(&fx.src);
+    let calls = fx.restore_calls().len();
+    let (id, _) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Always);
+    assert!(
+        fx.restore_calls().len() > calls,
+        "AC-M4-05-7 {label}: the preview ran its dry run: {:?}",
+        fx.restore_calls()
+    );
+    fx.rig
+        .daemon
+        .client
+        .cancel_snapshot_query(&id)
+        .expect("CancelSnapshotQuery");
+    common::m3::settle();
+    let after = tree_state(&fx.src);
+    assert_eq!(
+        after.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>(),
+        "(a) AC-M4-05-7 {label}: no file or folder added or removed below the target"
+    );
+    for (rel, was) in &before {
+        assert_eq!(
+            after.get(rel),
+            Some(was),
+            "(a) AC-M4-05-7 {label}: `{rel}` keeps type, content, permissions and mtime"
+        );
+    }
+}
+
 /// AC-M4-05-7: when the user cancels at the confirmation (the preview ran, no `StartRestore`),
 /// (a) nothing at the target changes: no file or folder below it is added or removed, and every
 /// entry, the target folder included, keeps its type, content, permissions and mtime.
@@ -408,7 +450,7 @@ fn ac_m4_05_7_cancelled_confirmation_changes_nothing() {
         |root| {
             for_each_variant(root, "M4R7", small_tree, |fx, v| {
                 four_outcomes(fx);
-                fx.cancelled_confirmation_leaves_the_target_as_it_was(v.label);
+                assert_cancelled_confirmation_leaves_target_unchanged(fx, v.label);
             });
         },
     );

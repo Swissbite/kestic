@@ -98,6 +98,7 @@ fn m6_s64_retention_hourly_hint() {
                 "m6-s64-retention-hourly-ok",
                 &hourly_backup,
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -164,6 +165,7 @@ fn m6_s64_schedule_hourly_hint() {
                 "m6-s64-schedule-non-hourly-retention",
                 &standard_backup,
             );
+            rig.daemon.stop();
         },
     );
 }

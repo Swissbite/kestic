@@ -16,11 +16,13 @@ use aes::cipher::{BlockCipherEncrypt, KeyInit, KeyIvInit, StreamCipher};
 use base64::prelude::{BASE64_STANDARD, Engine};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, OnceLock};
 
 /// Bumped whenever the template layout changes, so an old template is never reused.
 const TEMPLATE_FORMAT: u32 = 1;
@@ -56,10 +58,20 @@ pub fn copy_template_repo_with_passwords(
     kit_pw: Option<&str>,
 ) -> TestRepo {
     let (template, template_password) = template_repo(restic);
-    copy_dir(&template, dest);
+    materialize_repo_copy(&template, &template_password, dest, daily_pw, kit_pw)
+}
+
+fn materialize_repo_copy(
+    template: &Path,
+    template_password: &str,
+    dest: &Path,
+    daily_pw: &str,
+    kit_pw: Option<&str>,
+) -> TestRepo {
+    copy_dir(template, dest);
 
     let (key_path, key_json) = read_single_key(dest);
-    let master = open_key(&key_json, &template_password);
+    let master = open_key(&key_json, template_password);
     let daily_key_id = write_key(dest, &key_json, &master, daily_pw);
     let kit_key_id = kit_pw.map(|pw| write_key(dest, &key_json, &master, pw));
     fs::remove_file(&key_path).expect("remove template key");
@@ -113,15 +125,185 @@ pub fn write_exclusive_lock(repo: &Path, password: &str) -> String {
     lock_id
 }
 
-/// Rewrites snapshot `snapshot_id` of the local repository `repo` as if user `username` with
-/// `uid` had made it (restic records the user running `backup`, which a test cannot change).
-/// Returns the new snapshot ID: a snapshot file is named by the SHA-256 of its contents.
-pub fn set_snapshot_owner(
+/// Number of root folders of [`big_tree`] whose name contains the filter text «bericht».
+pub const BIG_TREE_MATCHES: usize = 37;
+/// Of these, the names written in another case («BeRiCHT»).
+pub const BIG_TREE_OTHER_CASE: usize = 5;
+
+const BIG_TREE_TIME: &str = "2026-11-14 12:00:00";
+const BIG_TREE_HOST: &str = "laptop";
+
+/// A copied `big_tree` template repository along with its snapshot ID and root path.
+pub struct BigTreeRepo {
+    pub repo: TestRepo,
+    pub snapshot_id: String,
+    pub src_path: PathBuf,
+}
+
+#[derive(Clone)]
+struct BigTreeTemplate {
+    repo_dir: PathBuf,
+    password: String,
+    snapshot_id: String,
+    src_path: PathBuf,
+}
+
+/// Builds a 1,000-folder, 100,000-file tree below `work`: every 27th folder name contains
+/// «bericht» (37 in total, the first 5 as «BeRiCHT»).
+pub fn big_tree(work: &Path) -> PathBuf {
+    let root = work.join("big");
+    for i in 0..1000usize {
+        let name = match (i % 27, i / 27) {
+            (0, k) if k < BIG_TREE_OTHER_CASE => format!("d{i:04}-BeRiCHT"),
+            (0, k) if k < BIG_TREE_MATCHES => format!("d{i:04}-bericht"),
+            _ => format!("d{i:04}"),
+        };
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).expect("mkdir big folder");
+        for f in 0..100 {
+            fs::write(dir.join(format!("f{f:03}")), b"").expect("write big file");
+        }
+    }
+    root
+}
+
+/// Copies the cached `big_tree` template repository for `restic`'s version into `dest` with a
+/// fresh password and repository ID.
+pub fn copy_big_tree_template_repo(restic: &Path, dest: &Path) -> BigTreeRepo {
+    let template = big_tree_template(restic);
+    let repo = materialize_repo_copy(
+        &template.repo_dir,
+        &template.password,
+        dest,
+        &strong_password(),
+        None,
+    );
+    BigTreeRepo {
+        repo,
+        snapshot_id: template.snapshot_id,
+        src_path: template.src_path,
+    }
+}
+
+fn big_tree_template(restic: &Path) -> BigTreeTemplate {
+    static CACHE: OnceLock<Mutex<HashMap<String, BigTreeTemplate>>> = OnceLock::new();
+    let version = restic_version(restic);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(existing) = cache.lock().expect("big_tree cache").get(&version)
+        && existing.repo_dir.join("config").is_file()
+    {
+        return existing.clone();
+    }
+    let dir = fixtures_run_dir().join(format!("big-tree-{version}"));
+    let template = big_tree_template_in(&dir, restic);
+    cache
+        .lock()
+        .expect("big_tree cache")
+        .insert(version, template.clone());
+    template
+}
+
+fn big_tree_template_in(dir: &Path, restic: &Path) -> BigTreeTemplate {
+    if !dir.join("ready").is_file() {
+        create_big_tree_template(restic, dir);
+    }
+    let password = fs::read_to_string(dir.join("password")).expect("read big_tree password");
+    let snapshot_id =
+        fs::read_to_string(dir.join("snapshot_id")).expect("read big_tree snapshot_id");
+    let src_path =
+        PathBuf::from(fs::read_to_string(dir.join("src_path")).expect("read big_tree src_path"));
+    BigTreeTemplate {
+        repo_dir: dir.join("repo"),
+        password,
+        snapshot_id: snapshot_id.trim().to_string(),
+        src_path,
+    }
+}
+
+fn create_big_tree_template(restic: &Path, dir: &Path) {
+    let parent = dir.parent().expect("big_tree parent");
+    fs::create_dir_all(parent).expect("create fixtures dir");
+    let staging = tempfile::Builder::new()
+        .prefix(".staging-big-tree-")
+        .tempdir_in(parent)
+        .expect("create big_tree staging dir");
+    let root = staging.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).expect("chmod staging");
+
+    let repo = root.join("repo");
+    let base = copy_template_repo(restic, &repo);
+    let password_file = root.join("password");
+    fs::write(&password_file, &base.password).expect("write big_tree password");
+    fs::set_permissions(&password_file, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
+
+    // Build the 100k-file source outside `.staging-*` so the recorded snapshot path stays clean,
+    // and drop it immediately after backing up so the cache directory remains small.
+    let src_temp = tempfile::Builder::new()
+        .prefix("kestic-big-tree-")
+        .tempdir()
+        .expect("create big_tree source tempdir");
+    let src_path = big_tree(src_temp.path());
+    let repo_arg = repo.to_str().expect("utf-8 repo path");
+    let src_arg = src_path.to_str().expect("utf-8 src path");
+    let out = Command::new(restic)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").unwrap_or_default())
+        .env("HOME", root)
+        .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("RESTIC_CACHE_DIR", root.join("cache"))
+        .env("TZ", "UTC")
+        .arg("--password-file")
+        .arg(&password_file)
+        .args([
+            "-r",
+            repo_arg,
+            "backup",
+            "--no-cache",
+            "--json",
+            "--time",
+            BIG_TREE_TIME,
+            "--host",
+            BIG_TREE_HOST,
+            src_arg,
+        ])
+        .output()
+        .expect("run restic backup for big_tree template");
+    assert!(
+        out.status.success(),
+        "restic backup for big_tree template failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    drop(src_temp);
+    let snapshot_id = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["message_type"] == "summary")
+        .and_then(|v| v["snapshot_id"].as_str().map(str::to_string))
+        .expect("snapshot_id in big_tree backup summary");
+
+    fs::remove_dir_all(root.join("cache")).ok();
+    fs::write(root.join("snapshot_id"), &snapshot_id).expect("write snapshot_id");
+    fs::write(root.join("src_path"), src_arg).expect("write src_path");
+    fs::write(root.join("ready"), b"").expect("write ready marker");
+
+    let built = staging.keep();
+    if fs::rename(&built, dir).is_err() {
+        fs::remove_dir_all(&built).expect("discard losing big_tree staging copy");
+        assert!(
+            dir.join("ready").is_file(),
+            "big_tree template {} missing after concurrent creation",
+            dir.display()
+        );
+    }
+}
+
+fn rewrite_snapshot(
     restic: &Path,
     repo: &Path,
     password: &str,
     snapshot_id: &str,
-    owner: (u32, &str),
+    mutate: impl FnOnce(&mut Value),
 ) -> String {
     let out = Command::new(restic)
         .arg("-r")
@@ -132,15 +314,7 @@ pub fn set_snapshot_owner(
         .expect("run restic cat snapshot");
     assert!(out.status.success(), "restic cat snapshot {snapshot_id}");
     let mut snapshot: Value = serde_json::from_slice(&out.stdout).expect("snapshot json");
-    // restic leaves `uid` out when it is 0 (root), so a root-made snapshot looks the same.
-    if owner.0 == 0 {
-        if let Some(map) = snapshot.as_object_mut() {
-            map.remove("uid");
-        }
-    } else {
-        snapshot["uid"] = Value::from(owner.0);
-    }
-    snapshot["username"] = Value::from(owner.1);
+    mutate(&mut snapshot);
     let keys = Keys::from_master_json(&open_matching_key(repo, password));
     // restic reads an unpacked file that starts with `{` as uncompressed JSON.
     let sealed = keys.seal(&serde_json::to_vec(&snapshot).expect("snapshot json"));
@@ -149,6 +323,48 @@ pub fn set_snapshot_owner(
     write_read_only(&dir.join(&new_id), &sealed);
     fs::remove_file(dir.join(snapshot_id)).expect("remove old snapshot file");
     new_id
+}
+
+/// Rewrites the tags of `snapshot_id` in `repo` and returns the new snapshot ID.
+pub fn set_snapshot_tags(
+    restic: &Path,
+    repo: &Path,
+    password: &str,
+    snapshot_id: &str,
+    tags: &[&str],
+) -> String {
+    rewrite_snapshot(restic, repo, password, snapshot_id, |snapshot| {
+        if tags.is_empty() {
+            if let Some(map) = snapshot.as_object_mut() {
+                map.remove("tags");
+            }
+        } else {
+            snapshot["tags"] = Value::from(tags);
+        }
+    })
+}
+
+/// Rewrites snapshot `snapshot_id` of the local repository `repo` as if user `username` with
+/// `uid` had made it (restic records the user running `backup`, which a test cannot change).
+/// Returns the new snapshot ID: a snapshot file is named by the SHA-256 of its contents.
+pub fn set_snapshot_owner(
+    restic: &Path,
+    repo: &Path,
+    password: &str,
+    snapshot_id: &str,
+    owner: (u32, &str),
+) -> String {
+    rewrite_snapshot(restic, repo, password, snapshot_id, |snapshot| {
+        // restic leaves `uid` out when it is 0 (root), so a root-made snapshot looks the same.
+        if owner.0 == 0 {
+            if let Some(map) = snapshot.as_object_mut() {
+                map.remove("uid");
+            }
+        } else {
+            snapshot["uid"] = Value::from(owner.0);
+        }
+        snapshot["username"] = Value::from(owner.1);
+    })
 }
 
 /// Encryption and MAC keys as restic uses them: AES-256 key plus Poly1305-AES (`k`, `r`).
@@ -776,6 +992,178 @@ mod tests {
         // (a) every caller sees the same template password
         assert!(passwords.iter().all(|p| *p == passwords[0]));
         // (b) only the finished template remains, no staging directory
+        let entries: Vec<String> = fs::read_dir(parent.path())
+            .expect("read parent")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["version".to_string()]);
+    }
+
+    #[test]
+    fn big_tree_template_copies_open_with_own_password_id_and_tags() {
+        for (label, restic) in restic_versions::all(VersionDependent::RepositoryFormat) {
+            let tmp = tempfile::tempdir().expect("tmp");
+            let a = copy_big_tree_template_repo(&restic, &tmp.path().join("a"));
+            let b = copy_big_tree_template_repo(&restic, &tmp.path().join("b"));
+
+            assert_ne!(a.repo.password, b.repo.password, "{label}: distinct pw");
+            assert_ne!(a.repo.repo_id, b.repo.repo_id, "{label}: distinct id");
+            assert!(
+                !a.src_path.to_string_lossy().contains(".staging-"),
+                "{label}: no staging segment in src_path: {}",
+                a.src_path.display()
+            );
+
+            let snap_out = restic_on_env(
+                &restic,
+                &a.repo.path,
+                &a.repo.password,
+                &["--no-lock", "snapshots", "--json", &a.snapshot_id],
+            );
+            assert!(snap_out.status.success(), "{label}: snapshots json");
+            let snaps: Vec<Value> = serde_json::from_slice(&snap_out.stdout).expect("snaps json");
+            assert_eq!(snaps.len(), 1, "{label}: one snapshot");
+            assert!(
+                snaps[0]["time"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("2026-11-14T12:00:00")),
+                "{label}: deterministic time: {:?}",
+                snaps[0]["time"]
+            );
+            assert_eq!(
+                snaps[0]["hostname"], "laptop",
+                "{label}: deterministic host"
+            );
+
+            let src_arg = a.src_path.to_str().expect("utf-8 src_path");
+            let ls_out = restic_on_env(
+                &restic,
+                &a.repo.path,
+                &a.repo.password,
+                &["--no-lock", "ls", "--json", &a.snapshot_id, src_arg],
+            );
+            assert!(ls_out.status.success(), "{label}: restic ls big_tree");
+            let dirs: Vec<Value> = String::from_utf8_lossy(&ls_out.stdout)
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v["message_type"] == "node" && v["path"] != src_arg)
+                .collect();
+            assert_eq!(dirs.len(), 1000, "{label}: 1000 top folders");
+            let lower_matches = dirs
+                .iter()
+                .filter(|v| {
+                    v["name"]
+                        .as_str()
+                        .is_some_and(|n| n.to_lowercase().contains("bericht"))
+                })
+                .count();
+            let upper_matches = dirs
+                .iter()
+                .filter(|v| v["name"].as_str().is_some_and(|n| n.contains("BeRiCHT")))
+                .count();
+            assert_eq!(lower_matches, BIG_TREE_MATCHES, "{label}: bericht matches");
+            assert_eq!(
+                upper_matches, BIG_TREE_OTHER_CASE,
+                "{label}: BeRiCHT matches"
+            );
+
+            let tagged_id = set_snapshot_tags(
+                &restic,
+                &a.repo.path,
+                &a.repo.password,
+                &a.snapshot_id,
+                &["kestic:backup-1", "with space"],
+            );
+            let tagged_out = restic_on_env(
+                &restic,
+                &a.repo.path,
+                &a.repo.password,
+                &["--no-lock", "snapshots", "--json", &tagged_id],
+            );
+            assert!(tagged_out.status.success(), "{label}: read tagged snapshot");
+            let tagged_snaps: Vec<Value> =
+                serde_json::from_slice(&tagged_out.stdout).expect("tagged snaps");
+            assert_eq!(
+                tagged_snaps[0]["tags"],
+                serde_json::json!(["kestic:backup-1", "with space"]),
+                "{label}: custom tags preserved"
+            );
+
+            let cleared_id =
+                set_snapshot_tags(&restic, &a.repo.path, &a.repo.password, &tagged_id, &[]);
+            let cleared_out = restic_on_env(
+                &restic,
+                &a.repo.path,
+                &a.repo.password,
+                &["--no-lock", "snapshots", "--json", &cleared_id],
+            );
+            assert!(
+                cleared_out.status.success(),
+                "{label}: read cleared snapshot"
+            );
+            let cleared_snaps: Vec<Value> =
+                serde_json::from_slice(&cleared_out.stdout).expect("cleared snaps");
+            assert!(
+                cleared_snaps[0]
+                    .get("tags")
+                    .is_none_or(|t| t.is_null() || t.as_array().is_some_and(Vec::is_empty)),
+                "{label}: empty tags cleared: {:?}",
+                cleared_snaps[0].get("tags")
+            );
+
+            let bad_id = std::panic::catch_unwind(|| {
+                set_snapshot_tags(
+                    &restic,
+                    &a.repo.path,
+                    &a.repo.password,
+                    "deadbeef",
+                    &["kestic:x"],
+                );
+            });
+            assert!(
+                bad_id.is_err(),
+                "{label}: invalid snapshot ID panics cleanly"
+            );
+
+            let extra_src = tmp.path().join("extra");
+            fs::create_dir_all(&extra_src).expect("extra");
+            fs::write(extra_src.join("f.txt"), b"ok").expect("write extra");
+            let extra_arg = extra_src.to_str().expect("extra utf-8");
+            let backup = restic_on_env(
+                &restic,
+                &b.repo.path,
+                &b.repo.password,
+                &["backup", extra_arg],
+            );
+            assert!(
+                backup.status.success(),
+                "{label}: subsequent backup into copy"
+            );
+            let check = restic_on_env(&restic, &b.repo.path, &b.repo.password, &["check"]);
+            assert!(check.status.success(), "{label}: check after backup");
+        }
+    }
+
+    #[test]
+    fn big_tree_concurrent_first_use_builds_one_template_and_leaves_no_staging() {
+        let (_, restic) = restic_versions::latest().pop().expect("restic");
+        let parent = tempfile::tempdir().expect("big_tree fixtures parent");
+        let dir = parent.path().join("version");
+        let results: Vec<(String, String)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let t = big_tree_template_in(&dir, &restic);
+                        (t.password, t.snapshot_id)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("big_tree template thread"))
+                .collect()
+        });
+        assert!(results.iter().all(|r| r == &results[0]));
         let entries: Vec<String> = fs::read_dir(parent.path())
             .expect("read parent")
             .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())

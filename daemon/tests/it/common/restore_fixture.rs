@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Shared fixture of the M4-S05 restore tests: a daemon behind the restic wrapper with one local
-//! destination, one backup «Home» and one snapshot of a folder, written directly with restic.
+//! Shared fixture for restore integration tests: a daemon behind the restic wrapper with one
+//! local destination, one backup «Home» and one snapshot of a folder, written directly with
+//! restic.
 
-use super::m3::{
-    M3DaemonOpts, M3Rig, ResticVariant, add_local_destination, restic_variants_latest,
+use super::daemon_rig::{DaemonRig, TestDaemonOpts};
+use super::fixtures::{
+    RawSnapshot, VariantFixture, add_local_destination, backup_dir, big_page,
+    for_each_variant_with, for_variants_with, small_tree, wait_query,
 };
-use super::m4::{
-    RawSnapshot, VariantFixture, backup_dir, big_page, for_each_variant_with, for_variants_with,
-    small_tree, wait_query,
-};
+use super::isolation::{ResticVariant, restic_variants_latest};
 use kestic_core::model::{Backup, Destination, RunStatus, Schedule};
 use kestic_daemon::dbus_api::{
     KesticDbusError, RestoreOverwrite, RestorePreviewResultDto, RestoreRequest, RestoreTarget,
@@ -25,7 +25,7 @@ use std::time::Duration;
 use time::macros::datetime;
 
 pub struct RestoreFixture {
-    pub rig: M3Rig,
+    pub rig: DaemonRig,
     pub dest: Destination,
     pub password: String,
     pub repo: PathBuf,
@@ -43,7 +43,7 @@ impl RestoreFixture {
         variant: &ResticVariant,
         base: &str,
         make_tree: impl FnOnce(&Path) -> PathBuf,
-        configure: impl FnOnce(&mut M3DaemonOpts<'_>),
+        configure: impl FnOnce(&mut TestDaemonOpts<'_>),
     ) -> Self {
         Self::start_tagged(root, variant, base, make_tree, configure, |backup| {
             format!("kestic:{}", backup.id)
@@ -56,10 +56,10 @@ impl RestoreFixture {
         variant: &ResticVariant,
         base: &str,
         make_tree: impl FnOnce(&Path) -> PathBuf,
-        configure: impl FnOnce(&mut M3DaemonOpts<'_>),
+        configure: impl FnOnce(&mut TestDaemonOpts<'_>),
         tag_of: impl FnOnce(&Backup) -> String,
     ) -> Self {
-        let rig = M3Rig::start(
+        let rig = DaemonRig::start(
             root,
             variant,
             base,
@@ -208,46 +208,6 @@ impl RestoreFixture {
     /// A fresh, not yet existing folder below the sandbox.
     pub fn new_dir(&self, name: &str) -> PathBuf {
         self.rig.root.join(&self.rig.sub).join("targets").join(name)
-    }
-
-    /// AC-M4-05-7: a preview of the whole snapshot at the original location with `always`
-    /// whose confirmation is cancelled (`CancelSnapshotQuery`, no `StartRestore`) leaves the
-    /// target as it was: (a) no entry is added or removed anywhere below it, and every entry,
-    /// the target folder included, keeps its type, content, permissions and mtime. `docs` and
-    /// `b.bin` first get other permissions than in the snapshot, so a restore would reset them.
-    pub fn cancelled_confirmation_leaves_the_target_as_it_was(&self, label: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        for (rel, mode) in [("docs", 0o700), ("b.bin", 0o600)] {
-            fs::set_permissions(self.src.join(rel), fs::Permissions::from_mode(mode))
-                .expect("chmod");
-        }
-        let before = tree_state(&self.src);
-        let calls = self.restore_calls().len();
-        let (id, _) = self.preview(&[], Some(self.original()), RestoreOverwrite::Always);
-        assert!(
-            self.restore_calls().len() > calls,
-            "AC-M4-05-7 {label}: the preview ran its dry run: {:?}",
-            self.restore_calls()
-        );
-        self.rig
-            .daemon
-            .client
-            .cancel_snapshot_query(&id)
-            .expect("CancelSnapshotQuery");
-        super::m3::settle();
-        let after = tree_state(&self.src);
-        assert_eq!(
-            after.keys().collect::<Vec<_>>(),
-            before.keys().collect::<Vec<_>>(),
-            "(a) AC-M4-05-7 {label}: no file or folder added or removed below the target"
-        );
-        for (rel, was) in &before {
-            assert_eq!(
-                after.get(rel),
-                Some(was),
-                "(a) AC-M4-05-7 {label}: `{rel}` keeps type, content, permissions and mtime"
-            );
-        }
     }
 }
 
