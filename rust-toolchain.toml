@@ -2,5 +2,5 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]

@@ -668,7 +668,7 @@ impl<'a> KeyFlow<'a> {
             SecretError::LockedOrPromptRequired(msg) => KeyFlowError::SecretStoreLocked(msg),
             other => KeyFlowError::SecretNotSecured(other.to_string()),
         };
-        let previous = store.get_secret(id, &SecretKind::Repo).map_err(&fail)?;
+        let previous = store.get_secret(id, &SecretKind::Repo).map_err(fail)?;
         if require_previous && previous.is_none() {
             return Err(KeyFlowError::SecretNotSecured(
                 "the previous stored password is missing".to_owned(),
