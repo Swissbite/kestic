@@ -5,6 +5,7 @@
 
 mod codes_msgids;
 mod common;
+mod hig_ellipsis;
 mod m1_s16_i18n;
 mod m6_s11_error_table;
 mod m6_s30_typographic_quotes;

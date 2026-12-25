@@ -3,6 +3,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_layout_invariants.h"
+#include "src/smoke/smoke_m6.h"
 
 #include <QAccessible>
 
@@ -78,9 +79,135 @@ void run_m8_s551_smoke_scenario(
         assert_page_layout_invariants(window, excl_page, active_page_viewport(excl_page), page_opts, 55120) == 0,
         "AC-M8-551-3(d): layout invariants failed on backupExcludesEditPage with missing notices");
 
+    // Issue #781: in Expert Mode, missingExpertRulesNotice exposes a direct action button that
+    // opens cleanupMissingExcludesDialog, passes layout invariants in wide/narrow EN/DE, returns
+    // focus to the banner button on Esc, and moves focus to excludesTextArea when the missing
+    // expert line is removed (even when a missing excluded folder still remains).
+    QObject* backend = excl_page->property("appBackend").value<QObject*>();
+    SMOKE_CHECK("M2", 55122, backend != nullptr, "AC-M8-551-3 / #781: appBackend missing on excl_page");
+    backend->setProperty("expert_mode", true);
+    QQuickItem* text_area = child_item(window, "excludesTextArea");
+    QQuickItem* expert_notice = child_item(window, "missingExpertRulesNotice");
+    QObject* expert_cleanup_act = child_object(window, "cleanupMissingExpertRulesAction");
+    wait_until([&] {
+        return text_area && text_area->isVisible()
+            && expert_notice && expert_notice->isVisible()
+            && expert_cleanup_act && expert_cleanup_act->property("visible").toBool();
+    }, 3000);
+    SMOKE_CHECK3("M2", 55129,
+        text_area && text_area->isVisible(),
+        expert_notice && expert_notice->isVisible(),
+        expert_cleanup_act && expert_cleanup_act->property("visible").toBool(),
+        "Issue #781: missingExpertRulesNotice and cleanupMissingExpertRulesAction must be visible in Expert Mode");
+
+    const QString expected_cleanup_label = lang == QLatin1String("de")
+        ? QStringLiteral("Nicht mehr vorhandene bereinigen…")
+        : QStringLiteral("Clean Up Missing Folders…");
+    SMOKE_CHECK("M2", 55130,
+        expert_cleanup_act->property("text").toString() == expected_cleanup_label,
+        QStringLiteral("Issue #781: unexpected banner action label: %1")
+            .arg(expert_cleanup_act->property("text").toString()));
+
+    show_on_page(window, "backupExcludesEditPage", expert_notice);
+    settle_for_layout(window);
+
+    QQuickItem* banner_btn = nullptr;
+    bool found_btn = false;
+    wait_until([&] {
+        finish_incubation(window);
+        window->grabWindow();
+        QVariant banner_btn_var;
+        found_btn = QMetaObject::invokeMethod(
+            window, "findActionButton",
+            Q_RETURN_ARG(QVariant, banner_btn_var),
+            Q_ARG(QVariant, QVariant::fromValue<QObject*>(expert_notice)),
+            Q_ARG(QVariant, QVariant::fromValue<QObject*>(expert_cleanup_act)));
+        banner_btn = qvariant_cast<QQuickItem*>(banner_btn_var);
+        return found_btn && banner_btn && banner_btn->isVisible();
+    }, 3000);
+    SMOKE_CHECK2("M2", 55131, found_btn, banner_btn && banner_btn->isVisible(),
+        "Issue #781: visual action button inside missingExpertRulesNotice must exist and be visible");
+
+    settle_for_layout(window);
+    LayoutInvariantOptions expert_opts;
+    expert_opts.screen_name = QStringLiteral("backup-excludes-expert-missing-banner");
+    expert_opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
+    expert_opts.lang = lang;
+    QQuickItem* excl_viewport = active_page_viewport(excl_page);
+    QQuickItem* excl_content = excl_viewport
+        ? qvariant_cast<QQuickItem*>(excl_viewport->property("contentItem"))
+        : nullptr;
+    SMOKE_CHECK("M2", 55132,
+        excl_content != nullptr
+            && assert_page_layout_invariants(window, excl_content, excl_viewport, expert_opts, 55133) == 0,
+        "Issue #781: layout invariants failed on backupExcludesEditPage with missingExpertRulesNotice action");
+
+    if (!out_path.isEmpty()) {
+        const QString banner_shot = other_shot(out_path, "m2-exclude-cleanup", "m2-exclude-cleanup-banner");
+        SMOKE_CHECK("M2", 55134, save_screenshot(window, banner_shot),
+            "Issue #781: failed to save missingExpertRulesNotice banner screenshot");
+    }
+
+    QObject* dlg = child_object(window, "cleanupMissingExcludesDialog");
+    SMOKE_CLICK("M2", 55135, window, banner_btn, "open cleanupMissingExcludesDialog from expert banner");
+    SMOKE_CHECK_OPENED("M2", 55136, dlg, "Issue #781: banner action did not open cleanupMissingExcludesDialog");
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    SMOKE_CHECK2("M2", 55137,
+        dlg->property("missingItems").toList().size() == 2,
+        dlg->property("selectedCount").toInt() == 2,
+        "Issue #781: dialog opened from banner action must list both missing items selected");
+
+    send_key(window, Qt::Key_Escape);
+    wait_until([&] { return is_closed(dlg); }, 1500);
+    wait_until([&] { return window->activeFocusItem() == banner_btn; }, 1000);
+    SMOKE_CHECK("M2", 55138, window->activeFocusItem() == banner_btn,
+        QStringLiteral("Issue #781: Esc from banner-opened dialog must return focus to banner button (focus=%1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
+
+    // Reopen from banner button via Space, deselect the missing folder (index 0) so only the
+    // missing expert line is removed -> banner hides while top cleanup button stays visible,
+    // and focus falls back cleanly to excludesTextArea even across the async scan.
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    settle_for_layout(window);
+    QQuickItem* banner_missing_list = child_item(window, "cleanupMissingList");
+    tab_to(window, [&] {
+        QQuickItem* fi = window->activeFocusItem();
+        return fi == banner_missing_list || (banner_missing_list && banner_missing_list->isAncestorOf(fi));
+    });
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return dlg->property("selectedCount").toInt() == 1; }, 1000);
+    const int scan_before = excl_page->property("missingScanCount").toInt();
+    QObject* banner_confirm_act = child_object(window, "cleanupMissingConfirmAction");
+    QMetaObject::invokeMethod(banner_confirm_act, "trigger");
+    wait_until([&] {
+        return is_closed(dlg)
+            && excl_page->property("missingScanCount").toInt() > scan_before
+            && !expert_notice->isVisible()
+            && window->activeFocusItem() == text_area;
+    }, 3000);
+    SMOKE_CHECK3("M2", 55139,
+        !expert_notice->isVisible(),
+        cleanup_btn && cleanup_btn->isVisible(),
+        window->activeFocusItem() == text_area,
+        QStringLiteral("Issue #781: removing expert line must hide expert banner, keep top cleanup button, and focus excludesTextArea (focus=%1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
+
+    // Reset draft and test the top cleanupMissingExcludesButton flow in Simple Mode.
+    const int scan_before_reload = excl_page->property("missingScanCount").toInt();
+    QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
+    wait_until([&] {
+        return !excl_page->property("dirty").toBool()
+            && excl_page->property("missingScanCount").toInt() > scan_before_reload
+            && cleanup_btn->isVisible()
+            && expert_notice->isVisible();
+    }, 3000);
+    backend->setProperty("expert_mode", false);
+    show_on_page(window, "backupExcludesEditPage", cleanup_btn);
+    settle_for_layout(window);
+
     // Open dialog, verify items, layout invariants, and Esc focus return.
     SMOKE_CLICK("M2", 55105, window, cleanup_btn, "open cleanupMissingExcludesDialog");
-    QObject* dlg = child_object(window, "cleanupMissingExcludesDialog");
     SMOKE_CHECK_OPENED("M2", 55106, dlg, "AC-M8-551-3(b): cleanupMissingExcludesDialog did not open");
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
     const QVariantList items = dlg->property("missingItems").toList();
@@ -173,10 +300,7 @@ void run_m8_s551_smoke_scenario(
     // Issue #772 (1.6): After cleanup updates excludesTextArea via setExcludesText(), a lint
     // quick-fix and reloadFromDaemon() must both update excludesTextArea.text, clear the warning
     // banner, and never resurrect pre-fix or discarded text on subsequent typing.
-    QObject* backend = excl_page->property("appBackend").value<QObject*>();
-    SMOKE_CHECK("M2", 55122, backend != nullptr, "Issue #772-1.6: appBackend missing on excl_page");
     backend->setProperty("expert_mode", true);
-    QQuickItem* text_area = child_item(window, "excludesTextArea");
     wait_until([&] { return text_area && text_area->isVisible(); }, 1500);
     SMOKE_CHECK("M2", 55123, text_area && text_area->isVisible(),
         "Issue #772-1.6: excludesTextArea must be visible in Expert Mode");
@@ -230,11 +354,11 @@ void run_m8_s551_smoke_scenario(
         !excl_page->property("excludesText").toString().contains(QLatin1String("$HOME/cache")),
         "Issue #772-1.6: typing after reloadFromDaemon must not resurrect discarded draft");
 
-    // Backup 1: unmounted/missing source folder -> no missing notices and cleanup button hidden.
+    // Backup 1: unmounted/missing source folder -> no missing notices and cleanup controls hidden
+    // (including missingExpertRulesNotice while Expert Mode stays active).
     // Reset draft on Backup 0 so navigation switches cleanly to Backup 1.
     QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
     wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1000);
-    backend->setProperty("expert_mode", false);
     open_excludes_for(bid1);
     wait_until([&] {
         QQuickItem* p = child_item(window, "backupExcludesEditPage");
@@ -247,11 +371,17 @@ void run_m8_s551_smoke_scenario(
         "AC-M8-551-3(c): unmounted Backup 1 async scan must complete before asserting hidden controls");
     QQuickItem* unmounted_cleanup_btn = child_item(window, "cleanupMissingExcludesButton");
     QQuickItem* unmounted_notice0 = find_visual_child(window->contentItem(), QStringLiteral("missingExcludeFolderNotice_0"));
+    QQuickItem* unmounted_expert_notice = child_item(window, "missingExpertRulesNotice");
+    QObject* unmounted_expert_act = child_object(window, "cleanupMissingExpertRulesAction");
     settle_for_layout(window);
     SMOKE_CHECK2("M2", 55117,
         unmounted_cleanup_btn == nullptr || !unmounted_cleanup_btn->isVisible(),
         unmounted_notice0 == nullptr || !unmounted_notice0->isVisible(),
         "AC-M8-551-3(c): unmounted source must hide missing notices and cleanup button");
+    SMOKE_CHECK2("M2", 55140,
+        unmounted_expert_notice == nullptr || !unmounted_expert_notice->isVisible(),
+        unmounted_expert_act == nullptr || !unmounted_expert_act->property("visible").toBool(),
+        "AC-M8-551-3(c) / #781: unmounted source in Expert Mode must hide missingExpertRulesNotice and its action");
 
     smoke_finish("M2", warnings.get(), window, QString());
 }

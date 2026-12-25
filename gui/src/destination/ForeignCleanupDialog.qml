@@ -241,7 +241,7 @@ Kirigami.Dialog {
             id: primaryAction
             objectName: "foreignCleanupConfirmAction"
             icon.name: dialog.inPreviewStep ? "edit-delete-symbolic" : "view-preview-symbolic"
-            text: dialog.inPreviewStep ? i18n("Delete Foreign Snapshots") : i18n("Preview")
+            text: dialog.inPreviewStep ? i18n("Delete Foreign Snapshots") : Texts.label("preview")
             buttonRole: dialog.inPreviewStep
                 ? Controls.DialogButtonBox.DestructiveRole
                 : Controls.DialogButtonBox.AcceptRole

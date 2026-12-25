@@ -255,7 +255,6 @@ Kirigami.Dialog {
                 }
 
                 contentItem: RowLayout {
-                    width: parent.width
                     spacing: Kirigami.Units.smallSpacing
 
                     Controls.CheckBox {

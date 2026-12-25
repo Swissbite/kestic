@@ -36,7 +36,7 @@ Without enabling Expert Mode, **Backup → Exclude Rules** gives you straightfor
   - **Only this file system** (`--one-file-system`): skips other drives and mounts underneath a source folder.
   - **Exclude trash folders:** skips desktop trash directories.
   - **Exclude files larger than** (`--exclude-larger-than`): skips individual files larger than a chosen limit (in `KB`, `MB`, `GB`, or `TB`).
-- **Preview…:** estimates how many files and how much space your current (even unsaved) rules cover — and lists mounted file systems under your source that will be skipped — before running a backup.
+- **Preview:** estimates how many files and how much space your current (even unsaved) rules cover — and lists mounted file systems under your source that will be skipped — before running a backup.
 
 **Exclude These Folders**, **Templates**, and **Expert Rules** are **combined** (they work together, not either/or) — turning on **Expert Mode** adds custom pattern rules on top without replacing any excluded folders or templates you already turned on.
 
@@ -62,7 +62,7 @@ Enabling **Expert Mode** (**Configure Kestic…** or **Enable Expert Mode…**) 
 - **Expert Rules (one pattern per line):** supports filename wildcards (`*` for any text, `?` for one character, `**` for any subfolder depth), environment variables like `$HOME`, and `!` exceptions (standard wildcard/glob patterns, not regular expressions).
 - **Ignore upper/lower case (`--iexclude`)** *(passed to restic via `--iexclude-file`)*: makes all folder and pattern exclude rules case-insensitive.
 - **Exclude folders with marker file (`--exclude-if-present`):** comma-separated filenames (for example `.nobackup, .restic-exclude`) that cause any folder containing that file to be skipped.
-- **Test Path…:** checks a sample path against your folder and pattern rules immediately *(note: **Test Path…** checks path patterns only — it does not look on disk for marker files, `CACHEDIR.TAG`, file sizes, or whether a folder is on another drive)*.
+- **Test Path:** checks a sample path against your folder and pattern rules immediately *(note: **Test Path** checks path patterns only — it does not look on disk for marker files, `CACHEDIR.TAG`, file sizes, or whether a folder is on another drive)*.
 
 **Common pattern examples:**
 

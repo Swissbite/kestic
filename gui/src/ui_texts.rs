@@ -60,7 +60,7 @@ gui_texts! {
     OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
     OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),
     NeedsAttention = "needs_attention" => i18n_noop("needs attention"),
-    PreviewEllipsis = "preview_ellipsis" => i18n_noop("Preview…"),
+    Preview = "preview" => i18n_noop("Preview"),
     PreviewWhatWouldBeBackedUp = "preview_what_would_be_backed_up" => i18n_noop("Preview: What Would Be Backed Up?"),
     Remove = "remove" => i18n_noop("Remove"),
     RemoveOldKey = "remove_old_key" => i18n_noop("Remove Old Key"),

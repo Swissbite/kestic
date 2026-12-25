@@ -688,8 +688,8 @@ ActionScrollablePage {
                         Layout.fillWidth: true
                         Layout.columnSpan: logToolbar.searchOnOwnRow ? 4 : 1
                         Layout.minimumWidth: Math.min(logToolbar.searchMinimumWidth, logToolbar.width)
-                        placeholderText: i18n("Filter log lines…")
-                        Accessible.name: i18n("Filter log lines")
+                        placeholderText: i18n("Filter log lines")
+                        Accessible.name: placeholderText
                         // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                         focusSequences: []
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)

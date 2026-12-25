@@ -442,7 +442,7 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 2987);
 }
 
-// AC-M6-29-3: «Preview…» with changed, unsaved rules shows the same timeline from the
+// AC-M6-29-3: «Preview» with changed, unsaved rules shows the same timeline from the
 // destination's snapshots: (a) what stays, what goes (dashed) and the reasons, (b) before
 // «Save».
 int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_path) {
@@ -457,7 +457,7 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     }
     CHECK(2952, wait_until([&] { return page->property("dirty").toBool(); }, 2000), "the rules did not change");
     QObject* preview_action = lookup<QObject>(w, "previewRetentionAction");
-    CHECK(2953, preview_action != nullptr, "no «Preview…»");
+    CHECK(2953, preview_action != nullptr, "no «Preview»");
     trigger(preview_action);
     QQuickItem* timeline = nullptr;
     CHECK(2954, wait_until([&] {

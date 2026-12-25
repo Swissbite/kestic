@@ -36,7 +36,7 @@ Ohne aktivierten Expertenmodus bietet Ihnen **Backup → Ausschluss-Regeln** üb
   - **Nur dieses Dateisystem** (`--one-file-system`): überspringt andere Laufwerke und Einhängepunkte unterhalb eines Quellordners.
   - **Papierkorb-Ordner ausschließen:** überspringt Desktop-Papierkorbverzeichnisse.
   - **Dateien ausschließen, die größer sind als** (`--exclude-larger-than`): überspringt einzelne Dateien oberhalb einer gewählten Grenze (in `KB`, `MB`, `GB` oder `TB`).
-- **Vorschau…:** ermittelt schon vor einem Backup, wie viele Dateien und wie viel Speicherplatz Ihre aktuellen (auch noch ungespeicherten) Regeln abdecken – und listet eingehängte Dateisysteme unter Ihrer Quelle auf, die übersprungen werden.
+- **Vorschau:** ermittelt schon vor einem Backup, wie viele Dateien und wie viel Speicherplatz Ihre aktuellen (auch noch ungespeicherten) Regeln abdecken – und listet eingehängte Dateisysteme unter Ihrer Quelle auf, die übersprungen werden.
 
 **Diese Ordner ausschließen**, **Vorlagen** und **Expertenregeln** werden **kombiniert** (sie wirken gemeinsam, nicht entweder-oder) – das Einschalten des **Expertenmodus** fügt eigene Musterregeln hinzu, ohne bereits aktivierte Ordner oder Vorlagen zu ersetzen.
 
@@ -62,7 +62,7 @@ Das Aktivieren des **Expertenmodus** (**Kestic einrichten…** oder **Expertenmo
 - **Expertenregeln (ein Muster pro Zeile):** unterstützt Dateinamen-Platzhalter (`*` für beliebigen Text, `?` für ein Zeichen, `**` für beliebige Unterordner-Tiefe), Umgebungsvariablen wie `$HOME` und `!`-Ausnahmen (einfache Dateinamen-Platzhalter wie im Dateimanager, sogenannte Glob-Muster – keine regulären Ausdrücke).
 - **Groß-/Kleinschreibung ignorieren (`--iexclude`)** *(an restic über `--iexclude-file` übergeben)*: macht alle Ordner- und Musterausschlüsse unabhängig von Groß- und Kleinschreibung.
 - **Ordner mit Markierungsdatei ausschließen (`--exclude-if-present`):** kommagetrennte Dateinamen (zum Beispiel `.nobackup, .restic-exclude`), die dazu führen, dass jeder Ordner mit einer solchen Datei übersprungen wird.
-- **Pfad testen…:** prüft einen Beispielpfad sofort gegen Ihre Ordner- und Musterregeln *(Hinweis: **Pfad testen…** prüft nur Pfadmuster – es schaut nicht auf der Platte nach Markierungsdateien, `CACHEDIR.TAG`, Dateigrößen oder anderen Laufwerken)*.
+- **Pfad testen:** prüft einen Beispielpfad sofort gegen Ihre Ordner- und Musterregeln *(Hinweis: **Pfad testen** prüft nur Pfadmuster – es schaut nicht auf der Platte nach Markierungsdateien, `CACHEDIR.TAG`, Dateigrößen oder anderen Laufwerken)*.
 
 **Typische Musterbeispiele:**
 
