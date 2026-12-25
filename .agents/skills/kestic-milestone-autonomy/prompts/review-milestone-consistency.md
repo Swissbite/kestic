@@ -121,21 +121,6 @@ Check for:
   (e.g. `restic` exit codes, `Clock` usage, `textFormat: Text.PlainText`, secret handling) are
   consistently enforced across all sibling call sites and feature areas.
 
-### 4. Cross-feature truth & end-to-end invariants (applied across all lenses)
-
-Each lens (`spec-adr`, `contracts`, `ui`) also checks cross-feature truth within its surface:
-
-- **End-to-end claim vs. reality:** when a feature or doc (`docs/spec/`, `site/src/content/docs/`,
-  UI copy, or error guidance) promises an invariant or recovery path across multiple subsystems
-  (e.g. `core` ↔ `daemon` ↔ `gui`, removable-drive probing/claims/guards, key/recovery flows, or
-  offline/sleep/pause interactions), verify that every participating layer actually enforces it
-  and no intermediate caller bypasses, drops, or contradicts the invariant.
-- **Cross-feature interactions:** check that new or modified behaviour in one area does not silently
-  break assumptions in another (e.g. claim/lock ordering, `Clock` vs. wall-clock assumptions,
-  `OnConnect` / queue / maintenance interactions, or shared state DTOs).
-- **Test truth:** verify that automated tests cited for cross-feature behaviour assert the real
-  production path rather than tautological mocks or loosened conditions.
-
 ## Severity and triage
 
 Every finding must cite concrete evidence (exact file paths, line numbers or quoted spec/code
