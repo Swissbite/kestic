@@ -57,7 +57,7 @@ fn string_argument(src: &str, from: usize, index: usize) -> Option<String> {
 }
 
 /// Length of the raw literal text up to (not including) its closing quote.
-fn raw_literal_len(s: &str) -> usize {
+pub fn raw_literal_len(s: &str) -> usize {
     let mut escaped = false;
     for (i, c) in s.char_indices() {
         match c {

@@ -8,7 +8,7 @@
 //! - Immediate inline actions (`Test Path`) and read-only previews (`Preview`) do not carry a
 //!   trailing ellipsis in source or in `po/de/kestic.po`.
 
-use kestic_test_support::source_texts::literal_at;
+use kestic_test_support::source_texts::{literal_at, raw_literal_len};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeMap;
 use std::fs;
@@ -31,18 +31,128 @@ fn ends_with_ellipsis(text: &str) -> bool {
     text.ends_with('…') || text.ends_with("...")
 }
 
-/// Byte length of the raw string literal content up to (not including) its closing `"`.
-fn raw_literal_len(s: &str) -> usize {
+/// Strips a trailing `//` comment outside single- or double-quoted string literals.
+fn strip_line_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quote: Option<u8> = None;
     let mut escaped = false;
-    for (i, c) in s.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '"' => return i,
-            _ => {}
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Net `(` minus `)` delta outside string literals (caller must pass comment-stripped code).
+fn paren_depth_delta(code: &str) -> i32 {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut delta = 0i32;
+    for c in code.chars() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+        } else {
+            match c {
+                '"' | '\'' => quote = Some(c),
+                '(' => delta += 1,
+                ')' => delta -= 1,
+                _ => {}
+            }
         }
     }
-    s.len()
+    delta
+}
+
+fn starts_with_continuation_op(trimmed: &str) -> bool {
+    trimmed.starts_with('?')
+        || trimmed.starts_with(':')
+        || trimmed.starts_with('+')
+        || trimmed.starts_with("&&")
+        || trimmed.starts_with("||")
+}
+
+fn ends_with_continuation_op(trimmed: &str) -> bool {
+    trimmed.ends_with('?')
+        || trimmed.ends_with(':')
+        || trimmed.ends_with('+')
+        || trimmed.ends_with(',')
+        || trimmed.ends_with("&&")
+        || trimmed.ends_with("||")
+}
+
+fn next_code_line<'a>(lines: &[&'a str], from: usize) -> Option<&'a str> {
+    lines[from..]
+        .iter()
+        .map(|l| strip_line_comment(l).trim())
+        .find(|s| !s.is_empty())
+}
+
+/// Extracts all single- and double-quoted string literals from a QML expression, returning
+/// `(quote_start_byte, unescaped_value)` pairs.
+fn string_literals_in_expr(expr: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let bytes = expr.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let q = bytes[i];
+        if q != b'"' && q != b'\'' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        if q == b'"' {
+            let raw_len = raw_literal_len(&expr[start..]);
+            if let Some(lit) = literal_at(expr, start) {
+                out.push((i, lit));
+                i = (start + raw_len + 1).min(bytes.len());
+                continue;
+            }
+            break;
+        }
+        let mut lit = String::new();
+        let mut chars = expr[start..].char_indices();
+        let mut closed = None;
+        while let Some((off, c)) = chars.next() {
+            match c {
+                '\'' => {
+                    closed = Some(start + off + 1);
+                    break;
+                }
+                '\\' => {
+                    if let Some((_, esc)) = chars.next() {
+                        lit.push(esc);
+                    } else {
+                        break;
+                    }
+                }
+                other => lit.push(other),
+            }
+        }
+        let Some(end) = closed else { break };
+        out.push((i, lit));
+        i = end;
+    }
+    out
 }
 
 /// Scans `src` for QML `placeholderText:` bindings (single-line and multi-line) and returns
@@ -57,83 +167,50 @@ fn scan_qml_placeholders(
     let mut violations = Vec::new();
     let mut idx = 0usize;
     while idx < lines.len() {
-        let Some(first_expr) = lines[idx].trim().strip_prefix("placeholderText:") else {
+        let code_line = strip_line_comment(lines[idx]).trim();
+        let Some(first_expr) = code_line.strip_prefix("placeholderText:") else {
             idx += 1;
             continue;
         };
         let start_line = idx + 1;
         let mut expr = first_expr.trim().to_string();
-        let mut paren_depth: i32 = expr
-            .chars()
-            .map(|c| match c {
-                '(' => 1,
-                ')' => -1,
-                _ => 0,
-            })
-            .sum();
+        let mut paren_depth = paren_depth_delta(&expr);
 
-        // Collect continuation lines when the binding starts on the next line or spans
-        // unclosed parentheses / trailing operators.
-        while (expr.is_empty()
-            || paren_depth > 0
-            || expr.ends_with('?')
-            || expr.ends_with(':')
-            || expr.ends_with('+'))
-            && idx + 1 < lines.len()
-        {
+        while idx + 1 < lines.len() {
+            let need_more = expr.is_empty()
+                || paren_depth > 0
+                || ends_with_continuation_op(&expr)
+                || next_code_line(&lines, idx + 1).is_some_and(starts_with_continuation_op);
+            if !need_more {
+                break;
+            }
             idx += 1;
-            let next = lines[idx].trim();
-            if next.is_empty() || next.starts_with("//") {
+            let next = strip_line_comment(lines[idx]).trim();
+            if next.is_empty() {
                 continue;
             }
             if !expr.is_empty() {
                 expr.push(' ');
             }
             expr.push_str(next);
-            paren_depth += next
-                .chars()
-                .map(|c| match c {
-                    '(' => 1,
-                    ')' => -1,
-                    _ => 0,
-                })
-                .sum::<i32>();
+            paren_depth += paren_depth_delta(next);
         }
         checked += 1;
 
-        // Check direct string literals (including inside i18n("…"))
-        let mut from = 0;
-        while let Some(pos) = expr[from..].find('"') {
-            let start = from + pos + 1;
-            let raw_len = raw_literal_len(&expr[start..]);
-            if let Some(lit) = literal_at(&expr, start) {
-                if ends_with_ellipsis(&lit) {
-                    violations.push(format!(
-                        "{rel}:{start_line}: placeholder literal ends with ellipsis: {lit:?}"
-                    ));
-                }
-                from = (start + raw_len + 1).min(expr.len());
-            } else {
-                break;
+        for (quote_pos, lit) in string_literals_in_expr(&expr) {
+            if ends_with_ellipsis(&lit) {
+                violations.push(format!(
+                    "{rel}:{start_line}: placeholder literal ends with ellipsis: {lit:?}"
+                ));
             }
-        }
-
-        // Check Texts.label("code") bindings against ui_texts.rs msgids
-        let mut pos = 0;
-        while let Some(found) = expr[pos..].find("Texts.label(\"") {
-            let start = pos + found + "Texts.label(\"".len();
-            let raw_len = raw_literal_len(&expr[start..]);
-            if let Some(code) = literal_at(&expr, start) {
-                if let Some(msgid) = gui_texts.get(&code)
-                    && ends_with_ellipsis(msgid)
-                {
-                    violations.push(format!(
-                        "{rel}:{start_line}: placeholder Texts.label({code:?}) resolves to ellipsis msgid {msgid:?}"
-                    ));
-                }
-                pos = (start + raw_len + 1).min(expr.len());
-            } else {
-                break;
+            let prefix = expr[..quote_pos].trim_end();
+            if prefix.ends_with("Texts.label(")
+                && let Some(msgid) = gui_texts.get(&lit)
+                && ends_with_ellipsis(msgid)
+            {
+                violations.push(format!(
+                    "{rel}:{start_line}: placeholder Texts.label({lit:?}) resolves to ellipsis msgid {msgid:?}"
+                ));
             }
         }
         idx += 1;
@@ -174,7 +251,7 @@ fn qml_placeholders_have_no_trailing_ellipsis() {
 }
 
 #[test]
-fn placeholder_scanner_handles_escaped_quotes_utf8_and_multiline_bindings() {
+fn placeholder_scanner_handles_escaped_quotes_utf8_comments_and_multiline_bindings() {
     let gui_texts = BTreeMap::from([(String::from("bad_label"), String::from("Search…"))]);
     let sample = r#"
         TextField {
@@ -184,20 +261,55 @@ fn placeholder_scanner_handles_escaped_quotes_utf8_and_multiline_bindings() {
             placeholderText: i18n("a\"b\"é")
         }
         TextField {
-            placeholderText:
+            placeholderText: cond
+                ? i18n("Search…")
+                : i18n("Filter")
+        }
+        TextField {
+            placeholderText: i18n("Search")
+                + "…"
+        }
+        TextField {
+            placeholderText: // note
                 i18n("Search…")
         }
         TextField {
+            placeholderText: foo("a)",
+                i18n("Search…"))
+        }
+        TextField {
+            placeholderText: i18n("Filter (e.g. *.log") // (note
+            text: i18n("Browse…")
+        }
+        TextField {
             placeholderText:
-                Texts.label("bad_label")
+                Texts.label(
+                    "bad_label"
+                )
+        }
+        TextField {
+            placeholderText: '"' + "Search…"
+        }
+        TextField {
+            placeholderText: 'Search…'
         }
     "#;
     let (checked, violations) = scan_qml_placeholders("sample.qml", sample, &gui_texts);
-    assert_eq!(checked, 4);
+    assert_eq!(checked, 10, "expected 10 placeholderText bindings");
     assert_eq!(
         violations.len(),
-        3,
-        "expected 3 violations (escaped-quote trailing ellipsis, multiline i18n, multiline Texts.label), got: {violations:#?}"
+        8,
+        "expected 8 violations (and 0 false positives on Browse… or a\"b\"é), got: {violations:#?}"
+    );
+    assert!(
+        violations.iter().all(|v| !v.contains("Browse…")),
+        "must not leak into following text: binding: {violations:#?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("Texts.label(\"bad_label\")")),
+        "must catch multiline Texts.label(...): {violations:#?}"
     );
 }
 
