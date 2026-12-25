@@ -189,16 +189,21 @@ pub(in crate::service) fn apply_removable_probe_results(
         let preserve_arming_edge =
             !allow_arming && probe.is_removable && probe.connected && was_connected == Some(false);
 
-        if allow_arming {
+        let advance_seq = allow_arming
+            || !probe.is_removable
+            || (!probe.connected && was_connected == Some(true));
+        if advance_seq {
             guard
                 .probes
                 .record_dest_availability(dest_id.clone(), probe.availability.clone());
-            guard.probes.removable_reprobe_pending.remove(&dest_id);
         } else {
             guard.probes.update_dest_availability_preserving_seq(
                 dest_id.clone(),
                 probe.availability.clone(),
             );
+        }
+        if allow_arming {
+            guard.probes.removable_reprobe_pending.remove(&dest_id);
         }
         if !preserve_arming_edge {
             guard
@@ -1159,6 +1164,136 @@ mod tests {
         assert_eq!(
             probe.availability.detail.as_deref(),
             Some("removable drive not connected")
+        );
+    }
+
+    /// AC-M9-706-4 (a): a non-arming `true -> false` probe (e.g. unplug or UUID mismatch)
+    /// must advance `dest_availability_seq` so an older in-flight `connected = true` arming
+    /// probe is discarded instead of overwriting reachability/mismatch state and spuriously
+    /// arming `OnConnect`.
+    #[test]
+    fn ac_m9_706_4_non_arming_disconnect_advances_seq_and_blocks_stale_arming_probe() {
+        use crate::service::DaemonRunConfig;
+        use crate::service::destination::availability::collect_eligible_local_probes;
+        use kestic_core::model::Source;
+        use std::collections::HashMap;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_dir = dir.path().join("usb/repo");
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+        std::fs::create_dir_all(&src_dir).expect("mkdir src");
+
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            enable_scheduler: false,
+            enable_system_monitors: false,
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("core");
+        let mut usb =
+            Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("dest");
+        usb.is_removable = true;
+        usb.fs_uuid = Some("uuid-expected".to_string());
+        let mut backup = Backup::new("USB Bk", Source::folder(src_dir), usb.id.clone()).expect("b");
+        backup.schedule = Schedule::OnConnect {
+            min_interval_hours: 24,
+        };
+        core.config.destinations.push(usb.clone());
+        core.config.backups.push(backup.clone());
+
+        let now = time::macros::datetime!(2026-12-01 12:00:00 UTC);
+        let connected_probe = LocalDestinationProbe {
+            availability: DestinationAvailabilityDto {
+                destination_id: usb.id.as_str().to_string(),
+                reachable: true,
+                detail: None,
+                checked_at_unix: now.unix_timestamp(),
+            },
+            is_removable: true,
+            connected: true,
+            uuid_mismatch: None,
+            shifted_path: None,
+            refreshed_label: None,
+        };
+        let mismatch_probe = LocalDestinationProbe {
+            availability: DestinationAvailabilityDto {
+                destination_id: usb.id.as_str().to_string(),
+                reachable: false,
+                detail: Some("different drive mounted at path".to_string()),
+                checked_at_unix: now.unix_timestamp() + 1,
+            },
+            is_removable: true,
+            connected: false,
+            uuid_mismatch: Some(("uuid-other".to_string(), "OtherUSB".to_string())),
+            shifted_path: None,
+            refreshed_label: None,
+        };
+
+        // Start in connected state and snapshot seq for an older in-flight arming probe.
+        let _ = apply_removable_probe_results(
+            &mut core,
+            vec![(usb.id.clone(), connected_probe.clone())],
+            now,
+            true,
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(true)
+        );
+        let in_flight_seq = core.probes.dest_availability_seq(&usb.id);
+        let prev_checked = HashMap::from([(usb.id.clone(), in_flight_seq)]);
+
+        // A non-arming probe observes true -> false (unplug/UUID mismatch) while the older
+        // arming probe is still in flight.
+        let _ = apply_single_removable_probe(&mut core, &usb.id, mismatch_probe, now, false);
+        assert!(
+            core.probes.dest_availability_seq(&usb.id) > in_flight_seq,
+            "non-arming true -> false probe must advance dest_availability_seq"
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(false)
+        );
+        assert!(core.probes.dest_uuid_mismatch.contains(&usb.id));
+        assert!(
+            core.probes
+                .dest_availability
+                .get(&usb.id)
+                .is_some_and(|a| !a.reachable)
+        );
+
+        // The older in-flight arming probe finishes with connected = true: seq mismatch must
+        // filter it out so reachability, UUID mismatch, and OnConnect arming stay intact.
+        let eligible = collect_eligible_local_probes(
+            &mut core,
+            vec![(usb.clone(), connected_probe)],
+            &prev_checked,
+        );
+        assert!(
+            eligible.is_empty(),
+            "stale in-flight connected arming probe must be rejected after non-arming disconnect"
+        );
+        let _ = apply_removable_probe_results(&mut core, eligible, now, true);
+        assert!(
+            core.probes
+                .dest_availability
+                .get(&usb.id)
+                .is_some_and(|a| !a.reachable),
+            "destination must remain unreachable after stale probe is dropped"
+        );
+        assert!(
+            core.probes.dest_uuid_mismatch.contains(&usb.id),
+            "UUID mismatch must remain set after stale probe is dropped"
+        );
+        assert_eq!(
+            core.probes.removable_connected.get(&usb.id).copied(),
+            Some(false)
+        );
+        assert!(
+            !core.ephemeral.armed_on_connect.contains_key(&backup.id),
+            "stale arming probe must not spuriously arm OnConnect on an unplugged/mismatched drive"
         );
     }
 }

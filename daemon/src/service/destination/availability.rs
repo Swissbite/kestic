@@ -376,7 +376,7 @@ struct AvailabilityRefreshPlan {
     restic_gen: u64,
 }
 
-fn collect_eligible_local_probes(
+pub(in crate::service) fn collect_eligible_local_probes(
     guard: &mut DaemonCore,
     local_probes: Vec<(Destination, LocalDestinationProbe)>,
     prev_checked: &std::collections::HashMap<DestinationId, u64>,

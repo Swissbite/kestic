@@ -1231,7 +1231,10 @@ fn apply_transient_backoff_state(
         && dest_connected
         && rs.backoff_attempt < BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
     if can_retry {
-        let armed_at = on_connect.armed_at.unwrap_or_else(|| run.started_at());
+        let armed_at = on_connect
+            .armed_at
+            .unwrap_or_else(|| run.started_at())
+            .min(finish_now);
         guard
             .ephemeral
             .armed_on_connect
