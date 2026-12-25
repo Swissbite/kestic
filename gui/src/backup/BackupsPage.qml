@@ -228,8 +228,11 @@ Kirigami.ScrollablePage {
                         }
                         WrappedToolTip {
                             text: row.statusTooltip
-                            visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
-                                && row.statusTooltip !== ""
+                            visible: {
+                                var hovered = rowStatusHover.hovered;
+                                var focused = row.visualFocus && !row.focusShowsNext;
+                                return (hovered || focused) && row.statusTooltip !== "";
+                            }
                             delay: Kirigami.Units.toolTipDelay
                         }
                     }
@@ -248,8 +251,12 @@ Kirigami.ScrollablePage {
                         }
                         WrappedToolTip {
                             text: row.nextScheduledAtTooltip
-                            visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
-                                && row.nextScheduledAtTooltip !== ""
+                            visible: {
+                                var hovered = rowNextHover.hovered;
+                                var focused = row.visualFocus;
+                                return (hovered || focused) && row.focusShowsNext
+                                    && row.nextScheduledAtTooltip !== "";
+                            }
                             delay: Kirigami.Units.toolTipDelay
                         }
                     }

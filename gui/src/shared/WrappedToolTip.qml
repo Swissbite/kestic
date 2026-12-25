@@ -15,12 +15,37 @@ T.ToolTip {
     property real maxTipWidth: Kirigami.Units.gridUnit * 14
     property string labelObjectName: ""
 
+    readonly property var hostWindow: tip.T.Overlay.overlay
+        ? tip.T.Overlay.overlay.Window.window
+        : null
+
+    function closeOtherToolTips() {
+        var overlay = tip.T.Overlay.overlay;
+        if (!overlay) {
+            return;
+        }
+        var siblings = overlay.children;
+        var toClose = [];
+        for (var i = 0; i < siblings.length; ++i) {
+            var popupItem = siblings[i];
+            var owner = popupItem && popupItem.contentItem
+                ? popupItem.contentItem.kesticWrappedToolTip
+                : null;
+            if (owner && owner !== tip) {
+                toClose.push(owner);
+            }
+        }
+        for (var j = 0; j < toClose.length; ++j) {
+            toClose[j].close();
+        }
+    }
+
     Kirigami.Theme.colorSet: parent && parent.Kirigami.Theme.colorSet === Kirigami.Theme.Complementary
         ? Kirigami.Theme.Complementary : Kirigami.Theme.Tooltip
     Kirigami.Theme.inherit: false
 
     x: parent ? Math.round((parent.width - implicitWidth) / 2) : 0
-    y: -implicitHeight - 3
+    y: -implicitHeight - Math.round(Kirigami.Units.smallSpacing / 2)
     z: Kirigami.OverlayZStacking.z
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
@@ -28,8 +53,8 @@ T.ToolTip {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              Math.ceil(contentHeight) + topPadding + bottomPadding)
 
-    margins: 6
-    padding: 6
+    margins: Kirigami.Units.smallSpacing
+    padding: Kirigami.Units.smallSpacing
 
     visible: {
         if (!parent || text.length === 0) {
@@ -44,6 +69,40 @@ T.ToolTip {
     timeout: -1
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
 
+    onAboutToShow: {
+        var win = tip.hostWindow;
+        if (win && !win.active) {
+            return;
+        }
+        tip.closeOtherToolTips();
+    }
+
+    onOpened: {
+        var win = tip.hostWindow;
+        if (win && !win.active) {
+            tip.close();
+            return;
+        }
+        tip.closeOtherToolTips();
+    }
+
+    Binding {
+        target: tip
+        property: "visible"
+        value: false
+        when: tip.hostWindow !== null && !tip.hostWindow.active
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    Connections {
+        target: tip.hostWindow
+        function onActiveChanged() {
+            if (tip.hostWindow && !tip.hostWindow.active && tip.visible) {
+                tip.close();
+            }
+        }
+    }
+
     background: Kirigami.ShadowedRectangle {
         radius: Kirigami.Units.cornerRadius
         color: Kirigami.Theme.backgroundColor
@@ -51,12 +110,16 @@ T.ToolTip {
         shadow.xOffset: 0
         shadow.yOffset: 4
         shadow.size: 16
-        shadow.color: Kirigami.ColorUtils.adjustColor(Kirigami.Theme.textColor, { alpha: 0.2 })
+        shadow.color: Kirigami.ColorUtils.scaleColor(
+            Kirigami.ColorUtils.adjustColor(color, { alpha: 255 }),
+            { red: -100, green: -100, blue: -100, alpha: -80 }
+        )
         border.width: 1
         border.color: Kirigami.ColorUtils.linearInterpolation(color, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     }
 
     contentItem: Item {
+        readonly property var kesticWrappedToolTip: tip
         implicitWidth: tipLabel.width
         implicitHeight: tipLabel.implicitHeight
 

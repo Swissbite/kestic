@@ -451,6 +451,13 @@ void run_m15_747_run_maintenance_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m15_787_tooltip_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m9_478_kit_test_scene(
     QQuickWindow* w,
     QObject* backend,

@@ -403,7 +403,11 @@ ColumnLayout {
 
                             WrappedToolTip {
                                 id: crumbTip
-                                visible: (crumbButton.hovered || crumbButton.visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
+                                visible: {
+                                    var hovered = crumbButton.hovered;
+                                    var focused = crumbButton.visualFocus;
+                                    return (hovered || focused) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle;
+                                }
                                 delay: Kirigami.Units.toolTipDelay
                                 text: crumbDelegate.crumbTitle
                             }

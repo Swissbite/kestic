@@ -720,8 +720,11 @@ Kirigami.ScrollablePage {
                                     // The exact time behind «2 hours ago».
                                     WrappedToolTip {
                                         text: card.statusTooltip
-                                        visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
-                                            && card.statusTooltip !== ""
+                                        visible: {
+                                            var hovered = cardStatusHover.hovered;
+                                            var focused = card.visualFocus && !card.focusShowsNext;
+                                            return (hovered || focused) && card.statusTooltip !== "";
+                                        }
                                         delay: Kirigami.Units.toolTipDelay
                                     }
                                 }
@@ -771,8 +774,12 @@ Kirigami.ScrollablePage {
                                 // The exact date behind «tomorrow 12:00».
                                 WrappedToolTip {
                                     text: card.nextScheduledAtTooltip
-                                    visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
-                                        && card.nextScheduledAtTooltip !== ""
+                                    visible: {
+                                        var hovered = cardNextHover.hovered;
+                                        var focused = card.visualFocus;
+                                        return (hovered || focused) && card.focusShowsNext
+                                            && card.nextScheduledAtTooltip !== "";
+                                    }
                                     delay: Kirigami.Units.toolTipDelay
                                 }
                             }

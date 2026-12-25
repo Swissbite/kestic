@@ -388,8 +388,12 @@ Kirigami.ScrollablePage {
             autoAccept: false
             WrappedToolTip {
                 text: rootWindow.findShortcutText
-                visible: searchField.text.length === 0 && (searchField.hovered || searchField.activeFocus)
-                    && rootWindow.findShortcutText !== ""
+                visible: {
+                    var hovered = searchField.hovered;
+                    var focused = searchField.activeFocus;
+                    return searchField.text.length === 0 && (hovered || focused)
+                        && rootWindow.findShortcutText !== "";
+                }
             }
             onAccepted: {
                 if (appBackend.daemon_usable && text.trim() !== "") {
