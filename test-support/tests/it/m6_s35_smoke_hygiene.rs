@@ -496,9 +496,14 @@ fn wave_1c_smoke_splits_and_guards() {
         );
     }
 
-    let helper = fs::read_to_string(smoke_dir.join("smoke_helper.cpp")).expect("read smoke_helper.cpp");
-    let finish_start = helper.find("void smoke_finish(").expect("smoke_finish in smoke_helper.cpp");
-    let exit0 = helper[finish_start..].find("QCoreApplication::exit(0)").expect("exit(0) in smoke_finish");
+    let helper =
+        fs::read_to_string(smoke_dir.join("smoke_helper.cpp")).expect("read smoke_helper.cpp");
+    let finish_start = helper
+        .find("void smoke_finish(")
+        .expect("smoke_finish in smoke_helper.cpp");
+    let exit0 = helper[finish_start..]
+        .find("QCoreApplication::exit(0)")
+        .expect("exit(0) in smoke_finish");
     assert!(
         helper[finish_start..finish_start + exit0].contains("g_smoke_failed"),
         "smoke_finish must guard g_smoke_failed before calling QCoreApplication::exit(0)"
