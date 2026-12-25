@@ -7,8 +7,8 @@ You only read; you change no file and run no command that writes outside a fresh
 **Milestone range:** `git diff {{START}}..origin/{{BRANCH}}` in the current worktree (inspect
 `origin/{{BRANCH}}` as head).
 **Scope tier:** `{{SCOPE}}` (`standard` | `full`).
-**Active lens:** `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `all`). Run only the assigned lens
-(or all three when `all`).
+**Active lens:** `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `truth` | `all`). Run only the assigned lens
+(or all four when `all`).
 **Rules to read:** `AGENTS.md`, `docs/spec/glossary.md`,
 `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2.
 
@@ -25,11 +25,11 @@ specification, decisions, contracts, and code as they stand at `origin/{{BRANCH}
 
 - **`standard`** (default for every milestone, including patch and maintenance milestones):
   - `spec-adr` inspects all of `docs/spec/`.
-  - `contracts` and `ui` focus on subsystems touched by or adjacent to
+  - `contracts`, `ui`, and `truth` focus on subsystems touched by or adjacent to
     `git diff {{START}}..origin/{{BRANCH}}` (start from `git diff --stat {{START}}..origin/{{BRANCH}}`).
 - **`full`** (before minor/major releases, e.g. `v0.x.0` / `v1.0.0`):
-  - Same three lenses, with `contracts` and `ui` additionally sweeping untouched and adjacent
-    modules for cross-cutting invariant or ADR drift.
+  - Same four lenses, with `contracts`, `ui`, and `truth` additionally sweeping untouched and
+    adjacent modules for cross-cutting invariant or ADR drift.
 
 ## Lenses
 
@@ -100,6 +100,41 @@ Check for:
 - **In `full` scope:** additionally sweep untouched and adjacent screens, QML components, models,
   `i18n/` / `po/` entries, and fresh smoke screenshots for cross-cutting `V-01`–`V-08`,
   accessibility, glossary, or ADR drift (e.g. tray visibility and GUI module layout).
+
+### 4. `truth` (`standard`: milestone-focused; `full`: full sweep)
+
+Check cross-feature runtime truth across `core/`, `daemon/`, `gui/`, and `.agents/skills/` against
+the subsystems touched by or adjacent to `git diff {{START}}..origin/{{BRANCH}}`.
+
+Check for:
+
+- **Cross-feature interactions & shared state:** overlapping operations (backup, restore, mount,
+  maintenance, adopt, foreign cleanup, key flows, removable probe/eject) respect
+  `DestinationClaims` exclusivity, lock ordering (`DaemonCore` mutex vs. I/O), and RAII guard
+  lifetimes (`RemovableDirGuard` dropped strictly before releasing claims; never opened on
+  claimless read-only previews/queries).
+- **Runtime truth vs. docs, skills, and UI:** persisted config/SQLite/D-Bus states, tray and
+  notification triggers, and error recovery paths reflect actual runtime behaviour (no stale or
+  optimistic state claims, no phantom capabilities, and `.agents/skills/` references match actual
+  module paths and invariants).
+- **End-to-end invariant propagation:** fixes or new invariants introduced in one feature area
+  (e.g. `restic` exit codes, `Clock` usage, `textFormat: Text.PlainText`, secret handling) are
+  consistently enforced across all sibling call sites and feature areas.
+
+### 4. Cross-feature truth & end-to-end invariants (applied across all lenses)
+
+Each lens (`spec-adr`, `contracts`, `ui`) also checks cross-feature truth within its surface:
+
+- **End-to-end claim vs. reality:** when a feature or doc (`docs/spec/`, `site/src/content/docs/`,
+  UI copy, or error guidance) promises an invariant or recovery path across multiple subsystems
+  (e.g. `core` ↔ `daemon` ↔ `gui`, removable-drive probing/claims/guards, key/recovery flows, or
+  offline/sleep/pause interactions), verify that every participating layer actually enforces it
+  and no intermediate caller bypasses, drops, or contradicts the invariant.
+- **Cross-feature interactions:** check that new or modified behaviour in one area does not silently
+  break assumptions in another (e.g. claim/lock ordering, `Clock` vs. wall-clock assumptions,
+  `OnConnect` / queue / maintenance interactions, or shared state DTOs).
+- **Test truth:** verify that automated tests cited for cross-feature behaviour assert the real
+  production path rather than tautological mocks or loosened conditions.
 
 ## Severity and triage
 

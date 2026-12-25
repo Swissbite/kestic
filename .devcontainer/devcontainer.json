@@ -17,7 +17,7 @@
     "dockerfile": "Containerfile",
     "context": ".",
     "args": {
-      "CI_IMAGE": "ghcr.io/swissbite/kestic-ci:${localEnv:KESTIC_CI_IMAGE_TAG:7bb64b1d72c42a28}",
+      "CI_IMAGE": "ghcr.io/swissbite/kestic-ci:${localEnv:KESTIC_CI_IMAGE_TAG:917e850476c39f67}",
       "AGENT_BACKEND": "${localEnv:KESTIC_AGENT_BACKEND:claude}"
     }
   },

@@ -125,6 +125,95 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
+Controls.Button {
+    text: "Click"
+    contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Controls.Button with contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+Button {
+    text: "Click"
+    contentItem: Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: unqualified Button with contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    id: btn; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Controls.Button with semicolon-preceded contentItem on body line" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    text: "Click"
+    icon.name: "document-save"
+    display: Controls.AbstractButton.TextBesideIcon
+}
+QML
+    expect_pass "#807: clean Controls.Button with text/icon.name/display"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.RadioButton {
+    contentItem: Controls.Label { text: "Option"; textFormat: Text.PlainText }
+}
+QML
+    expect_pass "#807: RadioButton with contentItem is not matched by Button V-04 rule"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.AbstractButton {
+    contentItem: Controls.Label { text: "Crumb"; textFormat: Text.PlainText }
+}
+QML
+    expect_pass "#807: AbstractButton with contentItem is not matched by Button V-04 rule"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Button {
+    text: "Click"
+    contentItem: Controls.Label { text: "Dup" }
+}
+QML
+    expect_fail "#807: Button with contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    text: "Click"
+    contentItem: Controls.Label { text: "Dup" }
+}
+QML
+    expect_fail "#807: Controls.Button with contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    text: i18n("Click")
+    icon.name: "document-save"
+    display: Controls.AbstractButton.TextBesideIcon
+}
+QML
+    expect_pass "#807: Controls.Button with text/icon.name/display passes V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.RadioButton {
+    text: i18n("Option")
+    contentItem: Controls.Label { text: "Custom" }
+}
+QML
+    expect_pass "#807: RadioButton is not falsely matched by Button V-04 check"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 Controls.Label { color: Kirigami.Theme.disabledTextColor }
 QML

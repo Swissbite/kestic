@@ -28,7 +28,9 @@ NAMED_COLOR_RE = re.compile(
 FONT_SIZE_RE = re.compile(r"\bfont\.(pixelSize|pointSize)\s*:\s*(.+)")
 THEME_FONT_RHS_RE = re.compile(r"^Kirigami\.Theme\.[A-Za-z]+Font\.(pixelSize|pointSize)\b")
 DISABLED_TEXT_RE = re.compile(r"\bdisabledTextColor\b")
-TOOLBUTTON_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolButton(?=\s*(?:\{|$))")
+BUTTON_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?(ToolButton|Button)(?=\s*(?:\{|$))"
+)
 RAW_TEXT_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Text(?=\s*(?:\{|$))"
 )
@@ -352,25 +354,27 @@ def extract_depth1_props(
                 continue
 
         if in_str is None and depth == 1:
-            m = DEPTH1_PROP_RE.match(raw_seg)
-            if m:
-                cur_name = m.group(1)
-                cur_line = idx + 1
-                rhs = m.group(2)
-                cur_parts = [rhs]
-                cur_paren = 0
-                cur_bracket = 0
-                cur_brace = 0
-                cur_in_str = None
-                update_expr_balance(rhs)
-                if (
-                    cur_in_str is None
-                    and cur_paren <= 0
-                    and cur_bracket <= 0
-                    and cur_brace <= 0
-                    and rhs.rstrip().endswith(";")
-                ):
-                    flush()
+            parts = split_top_level(raw_seg, ";")
+            matched_part = False
+            for p_idx, part in enumerate(parts):
+                part = part.strip()
+                if not part:
+                    continue
+                m = DEPTH1_PROP_RE.match(part)
+                if m:
+                    matched_part = True
+                    cur_name = m.group(1)
+                    cur_line = idx + 1
+                    rhs = m.group(2)
+                    cur_parts = [rhs]
+                    cur_paren = 0
+                    cur_bracket = 0
+                    cur_brace = 0
+                    cur_in_str = None
+                    update_expr_balance(rhs)
+                    if p_idx < len(parts) - 1:
+                        flush()
+            if matched_part:
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
                 if in_str != "`":
@@ -703,17 +707,18 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                 f"{rel}:{line_no}: V-05 disabledTextColor; use default text color with opacity or explicit allowlist"
             )
 
-        for m_tb in TOOLBUTTON_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_tb.end())
+        for m_btn in BUTTON_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_btn.end())
             if pos is None:
                 continue
+            kind = m_btn.group(1)
             open_idx, open_col = pos
             end_idx, end_col = find_block_end(lines, open_idx, open_col)
             props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
             for p_name, p_ln, _ in props:
                 if p_name == "contentItem" and not is_allowed(allows, p_ln, "V-04"):
                     violations.append(
-                        f"{rel}:{p_ln}: V-04 ToolButton with custom contentItem; use text/icon.name/display"
+                        f"{rel}:{p_ln}: V-04 {kind} with custom contentItem; use text/icon.name/display"
                     )
 
         for m_txt in RAW_TEXT_RE.finditer(line_text):

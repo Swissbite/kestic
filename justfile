@@ -36,6 +36,7 @@ _static-checks:
     scripts/test-check-file-sizes.sh
     scripts/check-qml-tokens.sh
     scripts/test-check-qml-tokens.sh
+    scripts/test-po-sync.sh
     scripts/check-guardrails.sh
     scripts/test-check-guardrails.sh
     scripts/test-smoke-gallery.sh
@@ -88,6 +89,10 @@ fmt:
 # Refresh the gettext translation template po/kestic.pot from all translatable sources
 pot:
     scripts/extract-pot.sh . po/kestic.pot
+
+# Refresh po/kestic.pot and merge into po/de/kestic.po deterministically
+po-sync: pot
+    scripts/po-sync.sh po/de/kestic.po po/kestic.pot
 
 # Build the Debian package (fast profile). Always build via 'just deb' (never plain 'cargo deb')
 # so paths of the build machine stay out of the shipped binary: Rust panic locations (workspace,

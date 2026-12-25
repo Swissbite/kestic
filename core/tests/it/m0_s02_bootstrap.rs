@@ -509,3 +509,98 @@ fn ac_m0_02_5_fixture_present_and_no_0_16_4_binary_loaded() {
         "bootstrap.sh must not download restic 0.16.4"
     );
 }
+
+/// Issue #807: `scripts/bootstrap.sh` upgrades `cargo-nextest` with `--force` and exact version
+/// matching (a prefix superstring like `0.9.1540` does not falsely skip the upgrade).
+#[test]
+fn ac_807_bootstrap_upgrades_cargo_nextest_with_force() {
+    let tmp = short_tempdir("m0-s02");
+    let root = tmp.path();
+    let cargo_home = root.join("cargo");
+    let cargo_bin = cargo_home.join("bin");
+    fs::create_dir_all(&cargo_bin).expect("create fake cargo bin");
+
+    let ws = workspace_root();
+    let bootstrap_src = fs::read_to_string(ws.join("scripts/bootstrap.sh")).expect("read bootstrap");
+    let toolchain_src =
+        fs::read_to_string(ws.join("rust-toolchain.toml")).expect("read rust-toolchain.toml");
+    let channel = toolchain_src
+        .lines()
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("channel")
+                .and_then(|r| r.split('"').nth(1))
+        })
+        .expect("parse channel");
+    let extract_ver = |var: &str| -> String {
+        bootstrap_src
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix(&format!("{var}=\""))
+                    .and_then(|r| r.strip_suffix('"'))
+            })
+            .unwrap_or_else(|| panic!("missing {var} in bootstrap.sh"))
+            .to_string()
+    };
+    let deny_ver = extract_ver("CARGO_DENY_VERSION");
+    let deb_ver = extract_ver("CARGO_DEB_VERSION");
+    let nextest_ver = extract_ver("CARGO_NEXTEST_VERSION");
+    let fake_nextest_ver = format!("{nextest_ver}0");
+
+    let cargo_log = root.join("cargo.log");
+    let write_exe = |name: &str, body: &str| {
+        let path = cargo_bin.join(name);
+        fs::write(&path, body).expect("write fake bin");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod fake bin");
+    };
+
+    write_exe(
+        "rustup",
+        &format!(
+            "#!/usr/bin/env bash\ncase \"$1 $2\" in\n  \"toolchain list\") echo \"{channel}-x86_64-unknown-linux-gnu\" ;;\n  \"component list\") printf 'rustfmt\\nclippy\\n' ;;\nesac\n"
+        ),
+    );
+    write_exe(
+        "cargo-deny",
+        &format!("#!/usr/bin/env bash\necho \"cargo-deny {deny_ver}\"\n"),
+    );
+    write_exe(
+        "cargo-deb",
+        &format!("#!/usr/bin/env bash\necho \"cargo-deb {deb_ver}\"\n"),
+    );
+    write_exe(
+        "cargo-nextest",
+        &format!(
+            "#!/usr/bin/env bash\nprintf 'cargo-nextest {fake_nextest_ver} (fake)\\nrelease: {fake_nextest_ver}\\n'\n"
+        ),
+    );
+    write_exe(
+        "cargo",
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"$FAKE_CARGO_LOG\"\n",
+    );
+
+    let mut cmd = Command::new(ws.join("scripts/bootstrap.sh"));
+    isolated_env(&mut cmd, root);
+    let output = cmd
+        .env("CARGO_HOME", &cargo_home)
+        .env("KESTIC_BOOTSTRAP_SKIP_APT", "1")
+        .env("KESTIC_BOOTSTRAP_COMPONENTS", "rust")
+        .env("FAKE_CARGO_LOG", &cargo_log)
+        .output()
+        .expect("run bootstrap.sh");
+
+    assert!(
+        output.status.success(),
+        "bootstrap.sh failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let logged = fs::read_to_string(&cargo_log).unwrap_or_default();
+    let expected_install =
+        format!("+{channel} install --locked --force cargo-nextest --version {nextest_ver}");
+    assert!(
+        logged.lines().any(|l| l == expected_install),
+        "expected cargo invocation `{expected_install}`, got:\n{logged}"
+    );
+}

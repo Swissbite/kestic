@@ -90,7 +90,7 @@ setup() {
     fi
 
     local wanted_tag image_tag
-    wanted_tag="$(git -C "$REPO_DIR" show origin/main:.github/ci-image/Dockerfile origin/main:scripts/bootstrap.sh | sha256sum | cut -c1-16)"
+    wanted_tag="$("$REPO_DIR/.github/ci-image/tag.sh" origin/main)"
     image_tag="${KESTIC_CI_IMAGE##*:}"
     if [[ "$wanted_tag" != "$image_tag" ]]; then
         echo "kestic-agent: warning: image is based on CI image $image_tag, origin/main needs $wanted_tag;" \
