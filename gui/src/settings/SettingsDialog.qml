@@ -839,7 +839,11 @@ Kirigami.ApplicationWindow {
                         display: Controls.AbstractButton.IconOnly
                         Accessible.name: text
                         WrappedToolTip {
-                            visible: resticShowCommandButton.hovered || resticShowCommandButton.visualFocus
+                            visible: {
+                                var hovered = resticShowCommandButton.hovered;
+                                var focused = resticShowCommandButton.visualFocus;
+                                return hovered || focused;
+                            }
                             delay: Kirigami.Units.toolTipDelay
                             text: resticShowCommandButton.text
                         }

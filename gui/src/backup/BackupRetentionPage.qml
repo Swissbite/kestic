@@ -599,7 +599,11 @@ EditorPage {
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain count rules")
                     WrappedToolTip {
-                        visible: countRulesHelpButton.hovered || countRulesHelpButton.activeFocus
+                        visible: {
+                            var hovered = countRulesHelpButton.hovered;
+                            var focused = countRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
                         delay: 150
                         text: i18n("Only days with a backup count. Click for an example.")
                     }
@@ -633,7 +637,11 @@ EditorPage {
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain time rules")
                     WrappedToolTip {
-                        visible: withinRulesHelpButton.hovered || withinRulesHelpButton.activeFocus
+                        visible: {
+                            var hovered = withinRulesHelpButton.hovered;
+                            var focused = withinRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
                         delay: 150
                         text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
                     }

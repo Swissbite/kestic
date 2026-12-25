@@ -441,7 +441,7 @@ private:
         if (!win) {
             return nullptr;
         }
-        if (auto it = pointer_trackers_.find(win); it != pointer_trackers_.end() && it.value()) {
+        if (auto it = pointer_trackers_.constFind(win); it != pointer_trackers_.constEnd() && it.value()) {
             return it.value().data();
         }
         QObject* tracker = nullptr;

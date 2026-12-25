@@ -526,7 +526,11 @@ EditorPage {
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
 
                     WrappedToolTip {
-                        visible: startDatePickerButton.hovered || startDatePickerButton.visualFocus
+                        visible: {
+                            var hovered = startDatePickerButton.hovered;
+                            var focused = startDatePickerButton.visualFocus;
+                            return hovered || focused;
+                        }
                         delay: Kirigami.Units.toolTipDelay
                         text: i18n("Choose start date")
                     }

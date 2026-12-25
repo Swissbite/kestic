@@ -764,6 +764,48 @@ int check_802_card_and_icon_pointer_dismissal(
         return open.size() == 1 && open.constFirst() == focus_tip && focus_tip->property("opened").toBool();
     }, 5000), "Issue #802 (f): re-focusing overviewCardMenuButton did not reopen keyboardFocusToolTip");
 
+    // #802 (b)/(e)/(f) window-leave checks: leaving the window (QEvent::Leave) from empty space
+    // dismisses open and pre-delay focus tooltips on both card labels and keyboardFocusToolTip.
+    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    CHECK(27637, wait_until([&] { return visible_tooltips(w).isEmpty(); }, 3000),
+          "Issue #802: tooltips did not clear before window-leave checks");
+    card1->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27638, wait_until([&] { return tip1_next->property("opened").toBool(); }, 5000),
+          "Issue #802 (b): Card 1 tooltip did not open before window leave");
+    {
+        QEvent leave_ev(QEvent::Leave);
+        QCoreApplication::sendEvent(w, &leave_ev);
+        CHECK(27639, wait_until([&] {
+            return !tip1_next->property("visible").toBool() && visible_tooltips(w).isEmpty();
+        }, 1000), "Issue #802 (b): QEvent::Leave from empty space did not close open focus tooltip");
+    }
+    neutral_btn->forceActiveFocus(Qt::OtherFocusReason);
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    {
+        QSignalSpy open_spy(tip1_next, tip1_mo->method(tip1_open_sig));
+        QSignalSpy vis_spy(tip1_next, tip1_mo->method(tip1_vis_sig));
+        card1->forceActiveFocus(Qt::TabFocusReason);
+        QCoreApplication::processEvents();
+        QEvent leave_ev(QEvent::Leave);
+        QCoreApplication::sendEvent(w, &leave_ev);
+        // quiet window: QEvent::Leave before toolTipDelay must cancel pending focus tooltip
+        wait_ms(quiet_ms);
+        CHECK(27640, visible_tooltips(w).isEmpty() && open_spy.isEmpty() && vis_spy.isEmpty(),
+              "Issue #802 (e): QEvent::Leave before toolTipDelay did not cancel pending focus tooltip");
+    }
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    card1_menu->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27641, wait_until([&] { return focus_tip->property("opened").toBool(); }, 5000),
+          "Issue #802 (f): keyboardFocusToolTip did not open before window leave");
+    {
+        QEvent leave_ev(QEvent::Leave);
+        QCoreApplication::sendEvent(w, &leave_ev);
+        CHECK(27642, wait_until([&] {
+            return !focus_tip->property("visible").toBool() && visible_tooltips(w).isEmpty();
+        }, 1000), "Issue #802 (f): QEvent::Leave from empty space did not close keyboardFocusToolTip");
+    }
+
     // Combined Binding interleaving check: pointerDismissed -> window deactivation -> hover while
     // inactive (zero opens) -> reactivation -> unhover & re-focus (binding survives).
     QTest::mouseMove(w, QPoint(10, w->height() - 10), 20);
@@ -888,6 +930,32 @@ int check_802_aligned_windows_and_pages(QQuickWindow* w, int tip_delay_ms) {
         return !help_tip->property("visible").toBool() && visible_tooltips(w).isEmpty();
     }, 1000), "Issue #802: moving pointer outside countRulesHelpButton did not dismiss tooltip");
 
+    // Non-short-circuit binding check on BackupRetentionPage: hover unfocused countRulesHelpButton,
+    // focus withinRulesHelpButton so closeOtherToolTips() closes help_tip, then focus countRulesHelpButton
+    // without moving pointer -> help_tip must reopen.
+    QQuickItem* within_btn = lookup(w, "withinRulesHelpButton");
+    QObject* within_tip = first_tooltip_child(within_btn);
+    CHECK(27677, within_btn != nullptr && within_tip != nullptr,
+          "Issue #802: withinRulesHelpButton or its WrappedToolTip missing");
+    help_btn->setProperty("hoverEnabled", true);
+    QQuickItem* retention_keep_daily = lookup(w, "keepDailyCheck");
+    CHECK(27678, retention_keep_daily != nullptr, "Issue #802: keepDailyCheck missing");
+    retention_keep_daily->forceActiveFocus(Qt::OtherFocusReason);
+    show_on_page(w, "backupRetentionPage", help_btn);
+    const QPoint help_center = help_btn->mapToScene(
+        QPointF(help_btn->width() / 2.0, help_btn->height() / 2.0)).toPoint();
+    QTest::mouseMove(w, help_center, 20);
+    CHECK(27679, wait_until([&] { return help_tip->property("opened").toBool(); }, 5000),
+          "Issue #802: hovering unfocused countRulesHelpButton did not open tooltip");
+    within_btn->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27680, wait_until([&] {
+        return within_tip->property("opened").toBool() && !help_tip->property("visible").toBool();
+    }, 5000), "Issue #802: focusing withinRulesHelpButton did not close hovered countRulesHelpButton tooltip");
+    help_btn->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27681, wait_until([&] { return help_tip->property("opened").toBool(); }, 5000),
+          "Issue #802: focusing hovered countRulesHelpButton did not reopen tooltip (short-circuit binding)");
+    QTest::mouseMove(w, QPoint(10, w->height() - 10), 20);
+
     // 4. BackupScheduleEditPage: scheduleStartDatePickerButton WrappedToolTip cancels pre-delay
     // on pointer movement, opens on re-focus, and dismisses on >= 4 px pointer move.
     QMetaObject::invokeMethod(w, "openBackupSchedulePage", Q_ARG(QVariant, bid));
@@ -933,6 +1001,28 @@ int check_802_aligned_windows_and_pages(QQuickWindow* w, int tip_delay_ms) {
     CHECK(27676, wait_until([&] {
         return !date_tip->property("visible").toBool() && visible_tooltips(w).isEmpty();
     }, 1000), "Issue #802: pointer move outside scheduleStartDatePickerButton did not dismiss tooltip");
+
+    // Non-short-circuit binding check on BackupScheduleEditPage: hover unfocused date_btn,
+    // focus mainMenuButton so keyboardFocusToolTip closes date_tip, then focus date_btn without moving pointer.
+    QQuickItem* main_menu_btn = lookup(w, "mainMenuButton");
+    QObject* focus_tip = lookup<QObject>(w, "keyboardFocusToolTip");
+    CHECK(27682, main_menu_btn != nullptr && focus_tip != nullptr,
+          "Issue #802: mainMenuButton or keyboardFocusToolTip missing on schedule page");
+    freq_combo->forceActiveFocus(Qt::OtherFocusReason);
+    date_btn->setProperty("hoverEnabled", true);
+    show_on_page(w, "backupScheduleEditPage", date_btn);
+    const QPoint date_center = date_btn->mapToScene(
+        QPointF(date_btn->width() / 2.0, date_btn->height() / 2.0)).toPoint();
+    QTest::mouseMove(w, date_center, 20);
+    CHECK(27683, wait_until([&] { return date_tip->property("opened").toBool(); }, 5000),
+          "Issue #802: hovering unfocused scheduleStartDatePickerButton did not open tooltip");
+    main_menu_btn->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27684, wait_until([&] {
+        return focus_tip->property("opened").toBool() && !date_tip->property("visible").toBool();
+    }, 5000), "Issue #802: focusing mainMenuButton did not close hovered scheduleStartDatePickerButton tooltip");
+    date_btn->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(27685, wait_until([&] { return date_tip->property("opened").toBool(); }, 5000),
+          "Issue #802: focusing hovered scheduleStartDatePickerButton did not reopen tooltip (short-circuit binding)");
 
     return 0;
 }

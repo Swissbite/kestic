@@ -17,6 +17,8 @@ T.ToolTip {
     // Optional revision callers can bind (e.g. keyboard-selected index within one activeFocusItem)
     // so in-control keyboard navigation resets pointer dismissal.
     property var focusRevision: 0
+    // Optional hit-test item when the interactive hover region is a sub-item of `parent`.
+    property Item hoverTarget: null
 
     readonly property var hostOverlay: tip.T.Overlay.overlay
     readonly property var hostWindow: hostOverlay ? hostOverlay.Window.window : null
@@ -109,7 +111,7 @@ T.ToolTip {
     }
 
     function isScenePointInsideParent(sceneX, sceneY) {
-        var p = tip.parent;
+        var p = tip.hoverTarget ? tip.hoverTarget : tip.parent;
         if (!p || !p.visible || !p.Window.window || p.width <= 0 || p.height <= 0) {
             return false;
         }
@@ -307,7 +309,7 @@ T.ToolTip {
             tip.handlePointerMove();
         }
         function onLeaveSeqChanged() {
-            if (tip.pointerWasInsideTarget && (!tip.hostWindow || tip.hostWindow.active)) {
+            if (!tip.hostWindow || tip.hostWindow.active) {
                 tip.pointerWasInsideTarget = false;
                 tip.dismissByPointer();
             }

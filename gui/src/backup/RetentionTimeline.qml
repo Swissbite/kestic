@@ -410,6 +410,7 @@ ColumnLayout {
 
         WrappedToolTip {
             objectName: "retentionTimelineDetail"
+            hoverTarget: plotMouse
             focusRevision: root.current
             visible: {
                 var hovered = chart.hovering;
