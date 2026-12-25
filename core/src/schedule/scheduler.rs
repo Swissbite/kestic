@@ -456,7 +456,7 @@ pub fn compute_backoff_until(
 
 /// `backoff_attempt` value meaning "all retries used, wait for the next regular slot strictly
 /// after `last_failure_at`"; see [`evaluate_backup_schedule`].
-const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
+pub const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
 
 /// Records a transient failure finished at `now` on a backup's backoff state (5/15/60 min).
 pub fn record_backup_backoff_failure(
@@ -755,8 +755,8 @@ pub struct BackupScheduleEvalInput<'a> {
     pub missing_last_snapshot: Option<MissingLastSnapshot>,
     /// Whether the target destination is removable/USB media (disconnected drives stay calm).
     pub destination_is_removable: bool,
-    /// Whether an `OnConnect` backup is currently armed for the connected mount session.
-    pub on_connect_armed: bool,
+    /// Timestamp when an `OnConnect` backup was armed for the connected mount session.
+    pub on_connect_armed_at: Option<OffsetDateTime>,
 }
 
 /// Result of evaluating a backup's schedule at `now`.
@@ -810,7 +810,7 @@ pub fn evaluate_backup_schedule(
     let catchup_anchor = catchup_anchor(input.last_success_at, rs.baseline_at, now);
 
     let due_slot = if matches!(backup.schedule, Schedule::OnConnect { .. }) {
-        input.on_connect_armed.then_some(now)
+        input.on_connect_armed_at
     } else {
         catchup_due_slot(
             &backup.schedule,

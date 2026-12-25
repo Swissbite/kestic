@@ -521,7 +521,7 @@ fn evaluate_single_backup_tick(
     if is_paused || has_error {
         guard.ephemeral.armed_on_connect.remove(&backup.id);
     }
-    let on_connect_armed = guard.ephemeral.armed_on_connect.contains(&backup.id);
+    let on_connect_armed_at = guard.ephemeral.armed_on_connect.get(&backup.id).copied();
     let can_probe_unreachable_dest = !cached_dest_ok
         && !destination_is_removable
         && !dest_busy
@@ -547,7 +547,7 @@ fn evaluate_single_backup_tick(
             has_permanent_error: has_error,
             missing_last_snapshot,
             destination_is_removable,
-            on_connect_armed,
+            on_connect_armed_at,
         },
         &guard.system_env,
         now,
@@ -675,8 +675,9 @@ pub(in crate::service) fn has_due_backup_for_destination(
                 .is_none_or(SourceCheckResult::is_ok);
             let is_paused =
                 is_pause_active(rs.pause.as_ref(), now) || is_pause_active(global_pause, now);
-            let on_connect_armed =
-                !is_paused && !has_error && guard.ephemeral.armed_on_connect.contains(&backup.id);
+            let on_connect_armed_at = (!is_paused && !has_error)
+                .then(|| guard.ephemeral.armed_on_connect.get(&backup.id).copied())
+                .flatten();
             let can_probe_unreachable_dest = !cached_dest_ok
                 && !destination_is_removable
                 && !dest_busy
@@ -702,7 +703,7 @@ pub(in crate::service) fn has_due_backup_for_destination(
                     has_permanent_error: has_error,
                     missing_last_snapshot,
                     destination_is_removable,
-                    on_connect_armed,
+                    on_connect_armed_at,
                 },
                 &guard.system_env,
                 now,

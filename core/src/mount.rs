@@ -392,6 +392,32 @@ pub(crate) fn resolve_mount_for_path<'a>(
     best.map(|(_, entry)| entry)
 }
 
+/// Returns the deepest mountpoint covering `path` from `/proc/self/mountinfo`, or `None` if
+/// mountinfo is unavailable or empty.
+pub fn resolved_mount_point(path: &Path, inspector: &dyn MountInspector) -> Option<PathBuf> {
+    let raw = inspector.read_mountinfo().ok()?;
+    let entries = parse_mountinfo(&raw);
+    resolve_mount_for_path(path, &entries).map(|entry| entry.mount_point.clone())
+}
+
+/// Returns whether `path` resides on a dedicated non-root, non-home, non-virtual
+/// (`tmpfs`/`devtmpfs`) mount according to `/proc/self/mountinfo`, or `None` if mountinfo is
+/// unavailable or empty.
+pub fn is_path_on_dedicated_mount(
+    path: &Path,
+    home_dir: Option<&Path>,
+    inspector: &dyn MountInspector,
+) -> Option<bool> {
+    let raw = inspector.read_mountinfo().ok()?;
+    let entries = parse_mountinfo(&raw);
+    let entry = resolve_mount_for_path(path, &entries)?;
+    let root = resolve_mount_for_path(Path::new("/"), &entries);
+    let home = home_dir.and_then(|h| resolve_mount_for_path(h, &entries));
+    let is_root = root.is_some_and(|r| same_mount(entry, r));
+    let is_home = home.is_some_and(|h| same_mount(entry, h));
+    Some(!is_root && !is_home && !matches!(entry.fs_type.as_str(), "tmpfs" | "devtmpfs"))
+}
+
 fn same_mount(a: &MountEntry, b: &MountEntry) -> bool {
     a.mount_point == b.mount_point
         && a.major_minor == b.major_minor

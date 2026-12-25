@@ -105,8 +105,16 @@ msgid "Restoring from %1"
 msgstr "Wiederherstellen aus %1"
 
 #: daemon/src/service/runtime.rs
+msgid "Backup partition on “%1” unmounted"
+msgstr "Backup-Partition auf „%1“ ausgehängt"
+
+#: daemon/src/service/runtime.rs
 msgid "Could not safely remove “%1”"
 msgstr "„%1“ konnte nicht sicher entfernt werden"
+
+#: daemon/src/service/runtime.rs
+msgid "Other partitions on the drive are still mounted."
+msgstr "Andere Partitionen auf dem Laufwerk sind noch eingehängt."
 
 #: daemon/src/service/runtime.rs
 msgid "Some backups were skipped"

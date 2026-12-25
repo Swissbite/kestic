@@ -16,7 +16,7 @@ pub(crate) use crate::service::removable::eject_destination;
 pub(in crate::service) use crate::service::removable::{
     apply_removable_probe_results, apply_single_removable_probe, dispatch_uuid_mismatch_notices,
     maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    probe_removable_for_run,
+    probe_matches_current_dest, probe_removable_for_run, trigger_pending_removable_reprobe,
 };
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::state::{
@@ -346,12 +346,15 @@ impl DaemonCore {
 impl Drop for DestinationClaimGuard {
     fn drop(&mut self) {
         if self.armed {
-            let mut guard = self.shared.lock_unpoisoned();
-            guard.claims.claiming_destinations.remove(&self.dest_id);
-            guard
-                .claims
-                .exclusive_claiming_destinations
-                .remove(&self.dest_id);
+            {
+                let mut guard = self.shared.lock_unpoisoned();
+                guard.claims.claiming_destinations.remove(&self.dest_id);
+                guard
+                    .claims
+                    .exclusive_claiming_destinations
+                    .remove(&self.dest_id);
+            }
+            trigger_pending_removable_reprobe(&self.shared, &self.dest_id);
         }
     }
 }
@@ -373,7 +376,7 @@ struct AvailabilityRefreshPlan {
     restic_gen: u64,
 }
 
-fn collect_eligible_local_probes(
+pub(in crate::service) fn collect_eligible_local_probes(
     guard: &mut DaemonCore,
     local_probes: Vec<(Destination, LocalDestinationProbe)>,
     prev_checked: &std::collections::HashMap<DestinationId, u64>,
@@ -385,7 +388,7 @@ fn collect_eligible_local_probes(
             .config
             .destinations
             .iter()
-            .any(|d| d.id == snap_dest.id && d == &snap_dest);
+            .any(|d| probe_matches_current_dest(d, &snap_dest, &probe));
         if !still_current {
             continue;
         }
@@ -973,6 +976,7 @@ fn release_unlock_claim(
     start_pending_restores(shared, d_id);
     drain_queued_backups_async(shared);
     maybe_emit_removable_safe_notice(shared, d_id);
+    trigger_pending_removable_reprobe(shared, d_id);
 }
 
 pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) -> usize {

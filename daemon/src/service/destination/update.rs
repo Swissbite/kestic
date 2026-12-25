@@ -17,7 +17,9 @@ use crate::service::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
     parse_setup_mode, password_problem_err, refuse_invalid_password,
 };
-use crate::service::removable::maybe_emit_removable_safe_notice;
+use crate::service::removable::{
+    maybe_emit_removable_safe_notice, trigger_pending_removable_reprobe,
+};
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
@@ -579,6 +581,7 @@ impl Drop for DestinationUpdateClaim {
         } else if has_pending_safe_notice {
             maybe_emit_removable_safe_notice(&self.shared, &self.id);
         }
+        trigger_pending_removable_reprobe(&self.shared, &self.id);
     }
 }
 
