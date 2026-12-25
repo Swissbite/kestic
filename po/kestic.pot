@@ -102,7 +102,15 @@ msgid "Restoring from %1"
 msgstr ""
 
 #: daemon/src/service/runtime.rs
+msgid "Backup partition on “%1” unmounted"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
 msgid "Could not safely remove “%1”"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
+msgid "Other partitions on the drive are still mounted."
 msgstr ""
 
 #: daemon/src/service/runtime.rs

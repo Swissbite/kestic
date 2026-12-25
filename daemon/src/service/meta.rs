@@ -375,6 +375,7 @@ impl Drop for MetaDispatchGuard {
             };
             pub_state.publish();
             maybe_emit_removable_safe_notice(&self.shared, &self.dest_id);
+            super::removable::trigger_pending_removable_reprobe(&self.shared, &self.dest_id);
         }
     }
 }
@@ -1001,6 +1002,7 @@ fn execute_recheck_listing(
     };
     pub_state.publish();
     maybe_emit_removable_safe_notice(shared, &resolved_dest.id);
+    super::removable::trigger_pending_removable_reprobe(shared, &resolved_dest.id);
 }
 
 /// Records that `dest` holds the current document of `backup`, written at `at` by a run that

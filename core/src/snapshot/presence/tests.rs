@@ -462,7 +462,7 @@ fn ac_m6_42_1_g_missing_snapshot_due_under_the_usual_run_conditions() {
             newest_existing_at: Some(datetime!(2026-11-29 12:05:00 UTC)),
         }),
         destination_is_removable: false,
-        on_connect_armed: false,
+        on_connect_armed_at: None,
     };
     let utc = TimezoneSpec::Named("UTC".to_string());
     let on_battery = SystemEnvironment {

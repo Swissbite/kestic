@@ -302,6 +302,7 @@ fn run_destination_maintenance_internal(
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
             maybe_emit_removable_safe_notice(shared, &d_id);
+            super::removable::trigger_pending_removable_reprobe(shared, &d_id);
             return Err(err);
         }
     };

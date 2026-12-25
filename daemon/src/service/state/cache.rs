@@ -330,6 +330,17 @@ impl ProbeCache {
         self.dest_availability.insert(id, dto);
     }
 
+    /// Updates cached availability for a non-arming probe without advancing `dest_availability_seq`,
+    /// so an in-flight arming probe (`handle_mount_changed` / `refresh_availability_unlocked`) is
+    /// not discarded as stale.
+    pub(in crate::service) fn update_dest_availability_preserving_seq(
+        &mut self,
+        id: DestinationId,
+        dto: DestinationAvailabilityDto,
+    ) {
+        self.dest_availability.insert(id, dto);
+    }
+
     pub(in crate::service) fn remove_dest_availability(&mut self, id: &DestinationId) {
         let seq = self.dest_availability_seq.entry(id.clone()).or_insert(0);
         *seq = seq.wrapping_add(1);
