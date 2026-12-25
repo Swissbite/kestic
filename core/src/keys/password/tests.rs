@@ -13,6 +13,8 @@ fn text(s: &str) -> SecretText {
     SecretText::from_string(s.to_owned())
 }
 
+/// AC-M6-38-1: the passphrase of the kit generator always passes the check of entered
+/// passwords, so the GUI never blocks a passphrase Kestic made itself.
 #[test]
 fn ac_m6_38_1_generated_passphrases_pass_the_password_check() {
     for i in 0..1000 {

@@ -14,14 +14,18 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "kestic-build-stamp-version-{}-{id}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create tempdir");
-        Self(path)
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "kestic-build-stamp-version-{}-{id}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("create tempdir {}: {err}", path.display()),
+            }
+        }
     }
 
     fn path(&self) -> &Path {
@@ -35,7 +39,9 @@ impl Drop for TempDir {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
+    let xdg_config = home.join(".config");
+    let _ = fs::create_dir_all(&xdg_config);
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -46,6 +52,12 @@ fn git(dir: &Path, args: &[&str]) -> String {
             "user.email=test@example.invalid",
         ])
         .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", &xdg_config)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
@@ -65,9 +77,9 @@ fn checkout(root: &Path) -> PathBuf {
     let repo = root.join("checkout");
     fs::create_dir_all(repo.join("core/src")).expect("mkdir");
     fs::write(repo.join("core/src/lib.rs"), "// v1\n").expect("write source");
-    git(&repo, &["init", "-q"]);
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-q", "-m", "init"]);
+    git(root, &repo, &["init", "-q"]);
+    git(root, &repo, &["add", "."]);
+    git(root, &repo, &["commit", "-q", "-m", "init"]);
     repo
 }
 
@@ -218,15 +230,15 @@ fn debian_versions_sort_like_releases() {
 fn build_version_follows_version_tags() {
     let root = TempDir::new();
     let repo = checkout(root.path());
-    git(&repo, &["tag", "m4-start"]);
-    let first = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+    git(root.path(), &repo, &["tag", "m4-start"]);
+    let first = git(root.path(), &repo, &["rev-parse", "--short=7", "HEAD"]);
     assert_eq!(
         build_version(&repo, None),
         Ok(format!("0.0.0~dev+g{first}")),
         "(a) no version tag"
     );
 
-    git(&repo, &["tag", "v0.4.0-m4.3"]);
+    git(root.path(), &repo, &["tag", "v0.4.0-m4.3"]);
     assert_eq!(
         build_version(&repo, None),
         Ok("0.4.0~m4.3".to_owned()),
@@ -235,9 +247,9 @@ fn build_version_follows_version_tags() {
 
     for n in 1..=2 {
         fs::write(repo.join("core/src/lib.rs"), format!("// after {n}\n")).expect("write");
-        git(&repo, &["commit", "-q", "-am", "next"]);
+        git(root.path(), &repo, &["commit", "-q", "-am", "next"]);
     }
-    let head = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+    let head = git(root.path(), &repo, &["rev-parse", "--short=7", "HEAD"]);
     assert_eq!(
         build_version(&repo, None),
         Ok(format!("0.4.0~m4.3+2.g{head}")),

@@ -104,8 +104,6 @@ fn ac_m6_02_5_c_passphrases_differ() {
     assert_eq!(used.len(), 32, "every character appears");
 }
 
-/// AC-M6-38-1: the passphrase of the kit generator always passes the check of entered
-/// passwords, so the GUI never blocks a passphrase Kestic made itself.
 fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
     kit_lines(name, kind, passphrase)
         .iter()
@@ -874,6 +872,185 @@ fn ac_m6_10_3_kit_hint_blocked_reasons() {
         KitBlock::PasswordRejected.message().msgid,
         "First update the saved password",
         "(b) the visible reason"
+    );
+}
+
+/// AC-M6-06-10 (a): a read-only destination without a recorded recovery kit suppresses the
+/// «missing recovery kit» hint in overview and tray (`KitHint::HasKit`), even when unreachable,
+/// with a locked password store, or with a rejected password.
+#[test]
+fn ac_m6_06_10_read_only_hides_kit_hint() {
+    for (reachable, locked, rejected) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        assert_eq!(
+            kit_hint(&KitHintInput {
+                recovery_kit_key_id: None,
+                read_only: true,
+                reachable,
+                secret_store_locked: locked,
+                password_rejected: rejected,
+            }),
+            KitHint::HasKit,
+            "AC-M6-06-10 (a): read-only hides missing-kit hint (reachable={reachable}, locked={locked}, rejected={rejected})"
+        );
+    }
+    assert_eq!(
+        combined_kit_hint([kit_hint(&KitHintInput {
+            recovery_kit_key_id: None,
+            read_only: true,
+            reachable: false,
+            secret_store_locked: true,
+            password_rejected: true,
+        })]),
+        KitHint::HasKit,
+        "AC-M6-06-10 (a): tray hides Create Recovery Kit when only read-only destinations exist"
+    );
+}
+
+/// AC-M7-511-4 (a): `KeyOwner::parse`, `kit_still_applies`, and `refuse_unseen_kit`.
+#[test]
+fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
+    let parsed_simple = KeyOwner::parse("alice@nas").expect("simple owner");
+    assert_eq!(parsed_simple.user(), "alice");
+    assert_eq!(parsed_simple.host(), "nas");
+    let parsed_at_user = KeyOwner::parse("a@b@host").expect("owner with @ in user");
+    assert_eq!(parsed_at_user.user(), "a@b");
+    assert_eq!(parsed_at_user.host(), "host");
+    assert!(KeyOwner::parse("no-at").is_err());
+
+    let mut original = crate::model::Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+    let mut renamed = original.clone();
+    renamed.name = "Renamed".to_string();
+    let mut moved = original.clone();
+    moved.kind = DestinationKind::Local {
+        path: PathBuf::from("/backups/b"),
+    };
+    assert!(kit_still_applies(&original, Some(&renamed)));
+    assert!(!kit_still_applies(&original, Some(&moved)));
+    assert!(!kit_still_applies(&original, None));
+
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
+    assert!(refuse_unseen_kit(&original, "").is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, k1.as_str()),
+        Err(UnseenKitError {
+            expected: k1.as_str().to_string(),
+            recorded: String::new(),
+        })
+    );
+    original.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k1.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    assert!(refuse_unseen_kit(&original, k1.as_str()).is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, ""),
+        Err(UnseenKitError {
+            expected: String::new(),
+            recorded: k1.as_str().to_string(),
+        })
+    );
+}
+
+/// AC-M7-511-4 (a): `kit_to_replace` handles no-kit, unlisted kit, pending removal, missing
+/// metadata, current-key refusal, and valid replacement `OldKit`.
+#[test]
+fn ac_511_4_kit_to_replace_rules() {
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
+    let k2 = KeyId::parse("2".repeat(64)).expect("k2");
+    let k3 = KeyId::parse("3".repeat(64)).expect("k3");
+    let owner = KeyOwner::new("alice", "laptop").expect("owner");
+    let keys = KeyList::parse(&format!(
+        r#"[{{"current":true,"id":"{k1}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}},
+            {{"current":false,"id":"{k2}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}}]"#
+    ))
+    .expect("keys");
+
+    let mut dest = crate::model::Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k3.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    let pending = PendingKeyRemoval {
+        key_id: k3,
+        owner: owner.clone(),
+        created: "2026-12-01 10:00:00".to_string(),
+    };
+    assert_eq!(
+        kit_to_replace(&dest, &keys, Some(&pending)),
+        Err(KitReplaceError::OldKitPending(pending.key_id.clone()))
+    );
+
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::MissingKitMetadata)
+    );
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: Some("2026-12-01 10:00:00".to_string()),
+            owner: Some(owner.clone()),
+        },
+        None,
+    );
+    let old = kit_to_replace(&dest, &keys, None)
+        .expect("ok")
+        .expect("old kit");
+    assert_eq!(old.id, k2);
+    assert_eq!(old.owner.user(), "alice");
+    assert_eq!(old.owner.host(), "laptop");
+    assert_eq!(old.pending().owner, owner);
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k1,
+            created: Some("2026-12-01 10:00:00".to_string()),
+            owner: Some(owner),
+        },
+        None,
+    );
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::RemovalRefused(RemovalRefusal::CurrentKey))
     );
 }
 

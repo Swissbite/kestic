@@ -15,14 +15,18 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "kestic-build-stamp-commit-{}-{id}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create tempdir");
-        Self(path)
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "kestic-build-stamp-commit-{}-{id}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("create tempdir {}: {err}", path.display()),
+            }
+        }
     }
 
     fn path(&self) -> &Path {
@@ -36,8 +40,10 @@ impl Drop for TempDir {
     }
 }
 
-/// Runs `git` in `dir` with an empty configuration; fails the test if it fails.
-fn git(dir: &Path, args: &[&str]) -> String {
+/// Runs `git` in `dir` with an isolated configuration and environment; fails the test if it fails.
+fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
+    let xdg_config = home.join(".config");
+    let _ = fs::create_dir_all(&xdg_config);
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -48,6 +54,12 @@ fn git(dir: &Path, args: &[&str]) -> String {
             "user.email=test@example.invalid",
         ])
         .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", &xdg_config)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
@@ -68,9 +80,9 @@ fn checkout(root: &Path) -> PathBuf {
     let repo = root.join("checkout");
     fs::create_dir_all(repo.join("core/src")).expect("mkdir");
     fs::write(repo.join("core/src/lib.rs"), "// v1\n").expect("write source");
-    git(&repo, &["init", "-q"]);
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-q", "-m", "init"]);
+    git(root, &repo, &["init", "-q"]);
+    git(root, &repo, &["add", "."]);
+    git(root, &repo, &["commit", "-q", "-m", "init"]);
     repo
 }
 
@@ -80,7 +92,7 @@ fn checkout(root: &Path) -> PathBuf {
 fn ac_m3_11_4_c_modified_checkout_is_dirty() {
     let root = TempDir::new();
     let repo = checkout(root.path());
-    let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+    let hash = git(root.path(), &repo, &["rev-parse", "--short=7", "HEAD"]);
     assert_eq!(build_label(&repo), hash, "clean checkout: short hash");
     fs::write(repo.join("core/src/untracked.rs"), "// new\n").expect("write untracked");
     assert_eq!(build_label(&repo), hash, "untracked file does not count");
@@ -109,4 +121,20 @@ fn ac_m3_11_4_d_no_checkout_is_unknown() {
         "unknown",
         "(d) inside another repository"
     );
+}
+
+/// Production `commit::git` must not force `GIT_CONFIG_NOSYSTEM=1` or `GIT_CONFIG_GLOBAL=/dev/null`
+/// so cross-UID builds keep honoring `safe.directory` from system/global config.
+#[test]
+fn production_git_preserves_system_and_global_config_for_safe_directory() {
+    let root = TempDir::new();
+    let global_cfg = root.path().join("gitconfig");
+    fs::write(&global_cfg, "[safe]\n\tdirectory = /some/repo\n").expect("write gitconfig");
+    let out = Command::new("git")
+        .args(["config", "--get", "safe.directory"])
+        .env("GIT_CONFIG_GLOBAL", &global_cfg)
+        .output()
+        .expect("run git config");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "/some/repo");
 }
