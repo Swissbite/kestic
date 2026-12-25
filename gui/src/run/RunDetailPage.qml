@@ -694,6 +694,7 @@ ActionScrollablePage {
                         focusSequences: []
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                         WrappedToolTip {
+                            focusRevision: logSearchField.text.length === 0 ? 1 : 0
                             text: rootWindow.findShortcutText
                             visible: {
                                 var hovered = logSearchField.hovered;
@@ -849,6 +850,7 @@ ActionScrollablePage {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
                             labelObjectName: "runLogRawToolTipLabel"
+                            focusRevision: logRow.ListView.isCurrentItem ? 1 : 0
                             visible: {
                                 var hovered = logRow.hovered;
                                 var focused = logRow.ListView.isCurrentItem && runLogsListView.activeFocus;

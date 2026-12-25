@@ -520,21 +520,19 @@ EditorPage {
                 Controls.Button {
                     id: startDatePickerButton
                     objectName: "scheduleStartDatePickerButton"
-                    property bool startDateFocusTipReady: false
-                    onVisualFocusChanged: if (!visualFocus) startDateFocusTipReady = false
                     icon.name: "view-calendar-symbolic"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
-                    Controls.ToolTip.visible: hovered || (visualFocus && startDateFocusTipReady)
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    Controls.ToolTip.text: i18n("Choose start date")
 
-                    Timer {
-                        id: startDateFocusTipTimer
-                        interval: Kirigami.Units.toolTipDelay
-                        running: startDatePickerButton.visualFocus && !startDatePickerButton.hovered
-                        onTriggered: startDatePickerButton.startDateFocusTipReady = true
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = startDatePickerButton.hovered;
+                            var focused = startDatePickerButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: Kirigami.Units.toolTipDelay
+                        text: i18n("Choose start date")
                     }
 
                     Rectangle {

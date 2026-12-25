@@ -593,13 +593,20 @@ EditorPage {
                 Controls.ToolButton {
                     id: countRulesHelpButton
                     objectName: "countRulesHelpButton"
+                    readonly property bool hasOwnFocusToolTip: true
                     icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain count rules")
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.delay: 150
-                    Controls.ToolTip.text: i18n("Only days with a backup count. Click for an example.")
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = countRulesHelpButton.hovered;
+                            var focused = countRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: 150
+                        text: i18n("Only days with a backup count. Click for an example.")
+                    }
                     onClicked: retentionExamplesDialog.open()
                 }
             }
@@ -624,13 +631,20 @@ EditorPage {
                 Controls.ToolButton {
                     id: withinRulesHelpButton
                     objectName: "withinRulesHelpButton"
+                    readonly property bool hasOwnFocusToolTip: true
                     icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain time rules")
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.delay: 150
-                    Controls.ToolTip.text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
+                    WrappedToolTip {
+                        visible: {
+                            var hovered = withinRulesHelpButton.hovered;
+                            var focused = withinRulesHelpButton.visualFocus;
+                            return hovered || focused;
+                        }
+                        delay: 150
+                        text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
+                    }
                     onClicked: retentionExamplesDialog.open()
                 }
             }

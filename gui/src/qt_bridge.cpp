@@ -13,9 +13,11 @@
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHash>
+#include <QHoverEvent>
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -302,6 +304,12 @@ public:
 
     bool eventFilter(QObject* watched, QEvent* event) override {
         const QEvent::Type et = event->type();
+        if (et == QEvent::MouseMove || et == QEvent::HoverMove || et == QEvent::Leave) {
+            if (auto* win = qobject_cast<QQuickWindow*>(watched)) {
+                forward_pointer_event(win, event);
+            }
+            return QObject::eventFilter(watched, event);
+        }
         if (et == QEvent::FocusIn) {
             if (auto* item = qobject_cast<QQuickItem*>(watched)) {
                 dialog_focus_->focus_in(item);
@@ -429,7 +437,87 @@ public:
     }
 
 private:
+    QObject* pointer_tracker_for(QQuickWindow* win) {
+        if (!win) {
+            return nullptr;
+        }
+        if (auto it = pointer_trackers_.constFind(win); it != pointer_trackers_.constEnd() && it.value()) {
+            return it.value().data();
+        }
+        QObject* tracker = nullptr;
+        if (QQuickItem* content = win->contentItem()) {
+            const QList<QQuickItem*> layers = content->childItems();
+            for (QQuickItem* layer : layers) {
+                if (!layer->inherits("QQuickOverlay")) {
+                    continue;
+                }
+                const QList<QQuickItem*> overlay_kids = layer->childItems();
+                for (QQuickItem* kid : overlay_kids) {
+                    if (kid->objectName() == QLatin1String("kesticToolTipPointerTracker")) {
+                        tracker = kid;
+                        break;
+                    }
+                }
+                if (tracker) {
+                    break;
+                }
+            }
+        }
+        if (tracker) {
+            if (!pointer_trackers_.contains(win)) {
+                connect(win, &QObject::destroyed, this, [this, win] { pointer_trackers_.remove(win); });
+            }
+            pointer_trackers_.insert(win, tracker);
+        }
+        return tracker;
+    }
+
+    void forward_pointer_event(QQuickWindow* win, QEvent* event) {
+        const QEvent::Type et = event->type();
+        if (et == QEvent::MouseMove) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            if (me->source() == Qt::MouseEventSynthesizedBySystem
+                || me->source() == Qt::MouseEventSynthesizedByQt) {
+                return;
+            }
+            notify_window_pointer_switch(win);
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                const QPointF pos = me->position();
+                QMetaObject::invokeMethod(
+                    tracker, "recordMove", Qt::DirectConnection,
+                    Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            }
+        } else if (et == QEvent::HoverMove) {
+            notify_window_pointer_switch(win);
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                auto* he = static_cast<QHoverEvent*>(event);
+                const QPointF pos = he->position();
+                QMetaObject::invokeMethod(
+                    tracker, "recordMove", Qt::DirectConnection,
+                    Q_ARG(QVariant, pos.x()), Q_ARG(QVariant, pos.y()));
+            }
+        } else if (et == QEvent::Leave) {
+            if (last_pointer_window_ == win) {
+                last_pointer_window_.clear();
+            }
+            if (QObject* tracker = pointer_tracker_for(win)) {
+                QMetaObject::invokeMethod(tracker, "recordLeave", Qt::DirectConnection);
+            }
+        }
+    }
+
+    void notify_window_pointer_switch(QQuickWindow* win) {
+        if (last_pointer_window_ && last_pointer_window_ != win) {
+            if (QObject* prev_tracker = pointer_tracker_for(last_pointer_window_)) {
+                QMetaObject::invokeMethod(prev_tracker, "recordLeave", Qt::DirectConnection);
+            }
+        }
+        last_pointer_window_ = win;
+    }
+
     DialogFocus* dialog_focus_;
+    QHash<QQuickWindow*, QPointer<QObject>> pointer_trackers_;
+    QPointer<QQuickWindow> last_pointer_window_;
 };
 
 void copy_to_clipboard(rust::Str text) {

@@ -36,26 +36,13 @@ Kirigami.Dialog {
     // Full path shown on hover when an elided path label does not fit; plain text so markup or
     // ampersands in folder names are shown literally.
     component PathToolTip: WrappedToolTip {
-        id: pathTip
         property bool wantOpen: false
-        visible: false
+        visible: wantOpen
+        delay: Kirigami.Units.toolTipDelay
         maxTipWidth: Math.max(
             Kirigami.Units.gridUnit * 10,
             Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
         )
-        Timer {
-            id: showTimer
-            interval: Kirigami.Units.toolTipDelay
-            onTriggered: if (pathTip.wantOpen) pathTip.open()
-        }
-        onWantOpenChanged: {
-            if (wantOpen) {
-                showTimer.restart();
-            } else {
-                showTimer.stop();
-                close();
-            }
-        }
     }
 
     TextMetrics {

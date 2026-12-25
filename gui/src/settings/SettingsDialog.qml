@@ -832,13 +832,21 @@ Kirigami.ApplicationWindow {
                     }
 
                     Controls.ToolButton {
+                        id: resticShowCommandButton
                         objectName: "resticShowCommandButton"
                         icon.name: "utilities-terminal-symbolic"
                         text: Texts.label("show_command")
                         display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered || visualFocus
-                        Controls.ToolTip.text: Texts.label("show_command")
                         Accessible.name: text
+                        WrappedToolTip {
+                            visible: {
+                                var hovered = resticShowCommandButton.hovered;
+                                var focused = resticShowCommandButton.visualFocus;
+                                return hovered || focused;
+                            }
+                            delay: Kirigami.Units.toolTipDelay
+                            text: resticShowCommandButton.text
+                        }
                         onClicked: {
                             settingsCommandDialog.cmdText = appBackend.getCommandText("version", "", "");
                             settingsCommandDialog.cmdTitle = "restic";
