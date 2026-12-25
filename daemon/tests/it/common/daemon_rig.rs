@@ -297,7 +297,29 @@ pub fn spawn_test_daemon(root: &Path, opts: TestDaemonOpts<'_>) -> TestDaemon {
         ..Default::default()
     };
 
-    let handle = thread::spawn(move || run_daemon(&run_cfg));
+    struct SpawnGuard {
+        bus_name: String,
+        handle: Option<thread::JoinHandle<Result<DaemonOutcome, String>>>,
+    }
+
+    impl Drop for SpawnGuard {
+        fn drop(&mut self) {
+            let Some(handle) = self.handle.take() else {
+                return;
+            };
+            if !handle.is_finished()
+                && let Ok(client) = KesticClient::connect(&self.bus_name, KESTIC_OBJECT_PATH)
+            {
+                let _ = client.confirm_quit();
+            }
+            let _ = handle.join();
+        }
+    }
+
+    let mut guard = SpawnGuard {
+        bus_name: opts.bus_name.to_string(),
+        handle: Some(thread::spawn(move || run_daemon(&run_cfg))),
+    };
     wait_for_file(&ready_file, DAEMON_READY_TIMEOUT);
 
     let client =
@@ -315,7 +337,7 @@ pub fn spawn_test_daemon(root: &Path, opts: TestDaemonOpts<'_>) -> TestDaemon {
         state_dir,
         config_path,
         bus_name: opts.bus_name.to_string(),
-        handle: Some(handle),
+        handle: guard.handle.take(),
     }
 }
 

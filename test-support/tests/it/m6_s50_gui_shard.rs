@@ -26,6 +26,7 @@ const HEAVY_MARKERS: &[&str] = &[
     "S3Server",
     "SftpServer",
     "copy_template_repo",
+    "copy_big_tree_template_repo",
     "restic_versions",
     "restic_binaries_",
     "latest_restic",
@@ -1386,6 +1387,10 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
         "#[test] fn heavy_spawn() { let _ = spawn_test_daemon(); }\n",
     );
     write(
+        "pdeathsig/tests/it/sample_big_tree.rs",
+        "#[test] fn heavy_big_tree() { let _ = copy_big_tree_template_repo(); }\n",
+    );
+    write(
         "core/tests/it/m0_s05_deb_packaging.rs",
         "#[test] fn top_level_deb() {}\n",
     );
@@ -1408,6 +1413,12 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
         "kestic-pdeathsig test calling spawn_test_daemon discovered as heavy: {tests:?}"
     );
     assert!(
+        tests.iter().any(|t| t.package == "kestic-pdeathsig"
+            && t.module == "sample_big_tree"
+            && t.is_heavy),
+        "kestic-pdeathsig test calling copy_big_tree_template_repo discovered as heavy: {tests:?}"
+    );
+    assert!(
         tests
             .iter()
             .all(|t| !t.module.starts_with("m0_s05_deb_packaging")),
@@ -1422,7 +1433,10 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
     assert_eq!(missing_gui, vec!["kestic-gui::sample_gui::gui_smoke"]);
     assert_eq!(
         missing_heavy,
-        vec!["kestic-pdeathsig::sample_heavy::heavy_spawn"]
+        vec![
+            "kestic-pdeathsig::sample_big_tree::heavy_big_tree",
+            "kestic-pdeathsig::sample_heavy::heavy_spawn",
+        ]
     );
 
     let real = discover_workspace_tests();

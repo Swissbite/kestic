@@ -22,6 +22,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Bumped whenever the template layout changes, so an old template is never reused.
@@ -186,26 +187,46 @@ pub fn copy_big_tree_template_repo(restic: &Path, dest: &Path) -> BigTreeRepo {
 }
 
 fn big_tree_template(restic: &Path) -> BigTreeTemplate {
-    static CACHE: OnceLock<Mutex<HashMap<String, BigTreeTemplate>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<(PathBuf, String), BigTreeTemplate>>> = OnceLock::new();
+    let run_dir = fixtures_run_dir();
     let version = restic_version(restic);
+    let key = (run_dir.clone(), version.clone());
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(existing) = cache.lock().expect("big_tree cache").get(&version)
+    if let Some(existing) = cache.lock().expect("big_tree cache").get(&key)
         && existing.repo_dir.join("config").is_file()
     {
         return existing.clone();
     }
-    let dir = fixtures_run_dir().join(format!("big-tree-{version}"));
+    let dir = run_dir.join(format!("big-tree-{version}"));
     let template = big_tree_template_in(&dir, restic);
     cache
         .lock()
         .expect("big_tree cache")
-        .insert(version, template.clone());
+        .insert(key, template.clone());
     template
 }
 
 fn big_tree_template_in(dir: &Path, restic: &Path) -> BigTreeTemplate {
+    big_tree_template_in_with_count(dir, restic, None)
+}
+
+fn big_tree_template_in_with_count(
+    dir: &Path,
+    restic: &Path,
+    build_count: Option<&AtomicUsize>,
+) -> BigTreeTemplate {
+    static BUILD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     if !dir.join("ready").is_file() {
-        create_big_tree_template(restic, dir);
+        let _guard = BUILD_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .expect("big_tree build lock");
+        if !dir.join("ready").is_file() {
+            if let Some(count) = build_count {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+            create_big_tree_template(restic, dir);
+        }
     }
     let password = fs::read_to_string(dir.join("password")).expect("read big_tree password");
     let snapshot_id =
@@ -239,8 +260,8 @@ fn create_big_tree_template(restic: &Path, dir: &Path) {
     // Build the 100k-file source outside `.staging-*` so the recorded snapshot path stays clean,
     // and drop it immediately after backing up so the cache directory remains small.
     let src_temp = tempfile::Builder::new()
-        .prefix("kestic-big-tree-")
-        .tempdir()
+        .prefix("kestic-big-tree-src-")
+        .tempdir_in(parent)
         .expect("create big_tree source tempdir");
     let src_path = big_tree(src_temp.path());
     let repo_arg = repo.to_str().expect("utf-8 repo path");
@@ -306,6 +327,8 @@ fn rewrite_snapshot(
     mutate: impl FnOnce(&mut Value),
 ) -> String {
     let out = Command::new(restic)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").unwrap_or_default())
         .arg("-r")
         .arg(repo)
         .args(["cat", "--no-cache", "snapshot", snapshot_id])
@@ -1149,11 +1172,12 @@ mod tests {
         let (_, restic) = restic_versions::latest().pop().expect("restic");
         let parent = tempfile::tempdir().expect("big_tree fixtures parent");
         let dir = parent.path().join("version");
+        let builds = AtomicUsize::new(0);
         let results: Vec<(String, String)> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..4)
                 .map(|_| {
                     scope.spawn(|| {
-                        let t = big_tree_template_in(&dir, &restic);
+                        let t = big_tree_template_in_with_count(&dir, &restic, Some(&builds));
                         (t.password, t.snapshot_id)
                     })
                 })
@@ -1163,6 +1187,11 @@ mod tests {
                 .map(|h| h.join().expect("big_tree template thread"))
                 .collect()
         });
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            1,
+            "concurrent cold start builds template exactly once"
+        );
         assert!(results.iter().all(|r| r == &results[0]));
         let entries: Vec<String> = fs::read_dir(parent.path())
             .expect("read parent")
