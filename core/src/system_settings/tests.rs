@@ -5,7 +5,7 @@
 //! (`AC-M6-27-1`, `AC-M6-27-2`; the GUI smoke in `daemon/tests/m6_s27_gui_smoke.rs` checks the
 //! buttons that use it).
 
-use kestic_core::system_settings::{SettingsLaunch, SettingsModule, settings_launch};
+use super::*;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

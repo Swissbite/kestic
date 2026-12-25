@@ -1426,3 +1426,6 @@ pub const KIT_DRIVE_SAVED: &str = i18n_noop(
 pub const KIT_DRIVE_SAVED_IN_SOURCE: &str = i18n_noop(
     "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive.",
 );
+
+#[cfg(test)]
+mod tests;

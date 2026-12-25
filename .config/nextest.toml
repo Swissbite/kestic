@@ -52,10 +52,7 @@ package(kestic-test-support) |
 (
     package(kestic-daemon) & binary(it) &
     !test(/_gui_smoke::/) &
-    !test(/^dbus_error_codes::/) &
-    !test(/^i18n_plural::/) &
     !test(/^m1_s16_i18n::ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon/) &
-    !test(/^m5_percent_locale::/) &
     !test(/^m6_s11_secret_store_unlock::/) &
     !test(/^m6_s33_gui_connection::/) &
     !test(/^m6_s33_gui_events::/) &
@@ -64,6 +61,7 @@ package(kestic-test-support) |
 ) |
 package(kestic-core) & binary(it) & (
     test(/^backup_progress::/) |
+    test(/^destination::/) |
     test(/^m0_s02_bootstrap::/) |
     test(/^m1_q1_isolation::/) |
     test(/^m1_s02_config::/) |
