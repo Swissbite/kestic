@@ -322,6 +322,14 @@ If backups to a USB drive fail with `read-only file system` or permission errors
 - Check for a physical write-protect switch on the drive or SD card adapter.
 - Drives formatted for Windows (`NTFS` or `exFAT`) that were unplugged without safely ejecting — or used with Windows Fast Startup — are often opened **read-only** by Linux to prevent data damage. Safely eject and check the drive for errors (for example on Windows or in KDE Partition Manager). If the drive is used only for Linux backups, consider reformatting it to Linux's native `ext4` format (after copying off any files you want to keep).
 
+<h3 id="different-drive-connected-usb-uuid-mismatch">Different drive connected (USB UUID mismatch)</h3>
+
+If Kestic reports **`<Destination>`: Different drive connected** (*The connected drive does not match the saved destination. Backups are paused until the original drive is plugged in.*):
+
+- Kestic checks the filesystem UUID of your **External Drive / USB** destination before running any backup so it never writes to a different drive mounted at the same folder.
+- Unmount the other drive and plug in the original backup drive — backups resume automatically once the expected UUID is mounted.
+- If you intentionally reformatted the drive (an empty folder at the same mount path), open **Destinations → `⋮` → Edit Connection…** to initialize a new repository; if you switched to a different drive or an existing different repository, add it via **Destinations → Add Destination…** instead.
+
 ## Diagnosing unexpected behavior
 
 If a backup or restore behaves unexpectedly, you can inspect Kestic's local state by exporting a diagnostic report for yourself — Kestic sends **no** telemetry, usage data, or automatic crash reports:

@@ -465,4 +465,6 @@ void run_m9_478_kit_reminder_scene(
     const QString& out_path,
     const QString& lang);
 
+int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang);
+
 } // namespace kestic::smoke

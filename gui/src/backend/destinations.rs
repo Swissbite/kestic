@@ -735,17 +735,7 @@ impl qobject::KesticApp {
             let snoozed = summary.destination.recovery_kit_key().is_some_and(|kid| {
                 kit_test_reminder_snoozed(snoozes, summary.destination.id.as_str(), kid, now)
             });
-            let last_tested = summary
-                .recovery_kit_last_tested_at_unix
-                .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts).ok())
-                .and_then(|ts| {
-                    let utc = ts.to_offset(time::UtcOffset::UTC);
-                    let month = i8::try_from(u8::from(utc.month())).ok()?;
-                    let day = i8::try_from(utc.day()).ok()?;
-                    kestic_core::time_text::Date::new(i16::try_from(utc.year()).ok()?, month, day)
-                        .ok()
-                })
-                .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
+            let last_tested = format_last_tested_date(summary.recovery_kit_last_tested_at_unix);
             let mut value = kit_status_json(&summary.destination);
             if let Some(obj) = value.as_object_mut() {
                 obj.insert("last_tested".to_string(), serde_json::json!(last_tested));
@@ -1418,6 +1408,13 @@ fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> se
             "message": tr(&err.message()),
         }),
     }
+}
+
+/// Formats `recovery_kit_last_tested_at_unix` as a short locale date in the local timezone
+/// (empty when untested).
+fn format_last_tested_date(unix: Option<i64>) -> String {
+    unix.and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts).ok())
+        .map_or_default(crate::time_texts::format_short_date)
 }
 
 #[cfg(test)]

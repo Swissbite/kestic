@@ -322,6 +322,14 @@ Wenn Backups auf ein USB-Laufwerk mit `read-only file system` oder Berechtigungs
 - Prüfen Sie, ob das Laufwerk oder ein SD-Karten-Adapter einen mechanischen Schreibschutzschalter hat.
 - Laufwerke für Windows (`NTFS` oder `exFAT`), die ohne sicheres Auswerfen abgezogen – oder mit Windows-Schnellstart genutzt – wurden, hängt Linux oft **nur lesbar** ein, um Datenverlust zu verhindern. Werfen Sie das Laufwerk sicher aus und prüfen Sie es auf Dateisystemfehler (etwa unter Windows oder in der KDE-Partitionsverwaltung). Wird das Laufwerk ausschließlich für Linux-Backups genutzt, empfiehlt sich das Formatieren auf das Linux-eigene Dateisystem `ext4` (nachdem Sie etwaige wichtige Dateien gesichert haben).
 
+<h3 id="different-drive-connected-usb-uuid-mismatch">Anderes Laufwerk angeschlossen (abweichende USB-Kennung)</h3>
+
+Wenn Kestic **`<Ziel>`: Anderes Laufwerk angeschlossen** meldet (*Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind pausiert, bis das ursprüngliche Laufwerk angeschlossen wird.*):
+
+- Kestic prüft vor jedem Lauf die Dateisystem-Kennung (UUID) Ihres **Externes Laufwerk / USB**-Ziels, damit niemals versehentlich auf ein anderes am selben Ordner eingehängtes Laufwerk gesichert wird.
+- Hängen Sie das andere Laufwerk aus und schließen Sie das ursprüngliche Backup-Laufwerk an – sobald die erwartete UUID eingehängt ist, laufen Backups automatisch weiter.
+- Haben Sie das Laufwerk absichtlich neu formatiert (ein leerer Ordner am selben Einhängepunkt), öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…**, um ein neues Repository anzulegen; wechseln Sie auf ein anderes Laufwerk oder ein anderes bestehendes Repository, legen Sie es stattdessen über **Ziele → Ziel hinzufügen…** neu an.
+
 <h2 id="diagnosing-unexpected-behavior">Unerwartetes Verhalten selbst eingrenzen</h2>
 
 Verhält sich ein Backup oder eine Wiederherstellung unerwartet, können Sie den lokalen Zustand von Kestic prüfen, indem Sie für sich selbst einen Diagnosebericht exportieren – Kestic sendet **keine** Telemetrie, Nutzungsdaten oder automatischen Absturzberichte:

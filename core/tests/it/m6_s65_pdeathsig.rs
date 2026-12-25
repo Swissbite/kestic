@@ -151,6 +151,84 @@ fn ac_m6_65_3_crate_and_docs_checks() {
     );
 }
 
+/// Issue #784 (3a–3d): public docs and manual-acceptance truthfulness checks (EN/DE 1:1 parity).
+#[test]
+fn issue_784_v0_10_0_docs_truthfulness() {
+    let rel_v010 = read_repo_file("docs/releases/v0.10.0.md");
+    assert!(
+        !rel_v010.contains("an optional reminder if a drive stays unplugged")
+            && rel_v010.contains("a configurable reminder (default: 14 days)"),
+        "(3b) docs/releases/v0.10.0.md must describe unplugged reminder as configurable (default: 14 days)"
+    );
+    assert!(
+        !rel_v010.contains("if a process hangs, any remaining local lock can still be unlocked")
+            && rel_v010.contains("SIGTERM")
+            && rel_v010.contains("once the process has exited"),
+        "(3a) docs/releases/v0.10.0.md must state stale local lock unlock works once the process has exited"
+    );
+
+    let readme = read_repo_file("README.md");
+    assert!(
+        !readme.contains("or a process hangs, stale local locks can be unlocked")
+            && readme.contains("once the process has exited"),
+        "(3a) README.md must not claim hanging processes can be unlocked while still running"
+    );
+
+    let kl_en = read_repo_file("site/src/content/docs/reference/known-limitations.md");
+    assert!(
+        kl_en.contains("SIGTERM") && kl_en.contains("still running"),
+        "(3a) EN known-limitations.md must explain unlock waits until a local lock-holding process has exited"
+    );
+    let kl_de = read_repo_file("site/src/content/docs/de/reference/known-limitations.md");
+    assert!(
+        kl_de.contains("SIGTERM") && kl_de.contains("verweigert Kestic das Entsperren"),
+        "(3a) DE known-limitations.md must explain unlock waits until a local lock-holding process has exited"
+    );
+
+    let en_ts = read_repo_file("site/src/i18n/en.ts");
+    assert!(
+        !en_ts.contains("clean child lock release on unexpected"),
+        "(3a) site/src/i18n/en.ts must soften unqualified crash lock-release claims"
+    );
+    let de_ts = read_repo_file("site/src/i18n/de.ts");
+    assert!(
+        !de_ts.contains("saubere Sperrfreigabe bei"),
+        "(3a) site/src/i18n/de.ts must soften unqualified crash lock-release claims"
+    );
+
+    let manual = read_repo_file("docs/spec/manual-acceptance.md");
+    assert!(
+        manual.contains("- [x] **AC-M6-65-real**")
+            && manual.contains("SIGPIPE")
+            && manual.contains("Verified live on `v0.9.3-next.20`"),
+        "(3c) manual-acceptance.md must align AC-M6-65-real with AC-M6-65-1 while preserving [x] verification note"
+    );
+
+    let dest_en = read_repo_file("site/src/content/docs/guides/destinations.md");
+    assert!(
+        !dest_en.contains("Once all work on the drive finishes")
+            && dest_en.contains("Different drive connected"),
+        "(3d) EN guides/destinations.md must clarify RemovableBackupFinished trigger and UUID mismatch protection"
+    );
+    let dest_de = read_repo_file("site/src/content/docs/de/guides/destinations.md");
+    assert!(
+        !dest_de.contains("Sobald alle Arbeiten auf dem Laufwerk abgeschlossen sind")
+            && dest_de.contains("Anderes Laufwerk angeschlossen"),
+        "(3d) DE guides/destinations.md must clarify RemovableBackupFinished trigger and UUID mismatch protection"
+    );
+
+    let ts_en = read_repo_file("site/src/content/docs/troubleshooting/index.md");
+    assert!(
+        ts_en.contains("Different drive connected"),
+        "(3d) EN troubleshooting/index.md must include USB UUID mismatch entry"
+    );
+    let ts_de = read_repo_file("site/src/content/docs/de/troubleshooting/index.md");
+    assert!(
+        ts_de.contains("Anderes Laufwerk angeschlossen"),
+        "(3d) DE troubleshooting/index.md must include USB UUID mismatch entry"
+    );
+}
+
 /// AC-M6-65-1 (a): when the parent process is killed with `SIGKILL`, a child armed with
 /// `kestic_pdeathsig::arm_sigterm` receives `SIGTERM`.
 #[test]

@@ -3,6 +3,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_layout_invariants.h"
+#include "src/smoke/smoke_m6.h"
 
 #include <QAccessible>
 #include <QJSValue>
@@ -213,11 +214,20 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
             ? QStringLiteral("restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen")
             : QStringLiteral("restic syntax, restic terms, IDs and tags, expert options")),
         "enableExpertModeDialog does not name the definition of expert mode");
-    trigger(confirm_exp);
-    // Expert mode is on once the daemon has answered.
-    wait_until([backend, expert_sec] { return backend->property("expert_mode").toBool() && expert_sec->isVisible(); }, 15000);
-    SMOKE_CHECK2("M2", 211, backend->property("expert_mode").toBool(), expert_sec->isVisible(),
-        "confirming Enable Expert Mode did not unlock excludeExpertSection");
+    QQuickItem* confirm_exp_btn = action_button(window, QStringLiteral("confirmEnableExpertModeAction"));
+    SMOKE_CHECK("M2", 28433, confirm_exp_btn != nullptr, "confirmEnableExpertModeAction button missing");
+    SMOKE_CLICK("M2", 28434, window, confirm_exp_btn, "confirmEnableExpertModeAction");
+    // Expert mode is on once the daemon has answered and the dialog has finished closing.
+    wait_until([backend, expert_sec, exp_dlg] {
+        return backend->property("expert_mode").toBool()
+            && expert_sec->isVisible()
+            && is_closed(exp_dlg);
+    }, 15000);
+    SMOKE_CHECK3("M2", 211, backend->property("expert_mode").toBool(), expert_sec->isVisible(), is_closed(exp_dlg),
+        QStringLiteral("confirming Enable Expert Mode did not unlock excludeExpertSection or close dialog (vis=%1 opened=%2 op=%3)")
+            .arg(exp_dlg->property("visible").toBool())
+            .arg(exp_dlg->property("opened").toBool())
+            .arg(exp_dlg->property("opacity").toDouble()));
 
     // AC-M2-03-1: Lint warning on `dir` + `!dir/inner` and quick-fix to `dir/*`.
     QQuickItem* excl_area = child_item(window, "excludesTextArea");
@@ -286,6 +296,11 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
         "applying quick-fix did not remove duplicate *.tmp line");
     SMOKE_CHECK("M2", 7095, wait_until([&] { return !lint_msg->isVisible(); }, 10000),
         "duplicate rule warning remained visible after applying quick-fix");
+
+    // Issue #784 (1c, 2a, 2b): active blocking line quick-fix, Trash/folder no-fix, and live lint refresh.
+    const int issue_784_rc = verify_exclude_lint_refresh_and_fixes(window, s.lang);
+    SMOKE_CHECK("M2", 28400, issue_784_rc == 0,
+        QStringLiteral("Issue #784 exclude lint refresh/fix checks failed (%1)").arg(issue_784_rc));
 
     // Restore the expected expert rules for the remaining save/draft assertions in this scene.
     excl_area->setProperty("text", QStringLiteral("*.tmp\ndir/*\n!dir/inner"));

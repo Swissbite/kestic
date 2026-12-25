@@ -358,8 +358,16 @@ ActionScrollablePage {
                     return Texts.labelArgs("exclude_lint_duplicate_rule",
                                            [w.line_number, w.rule, w.parent_rule]);
                 }
-                return Texts.labelArgs("exclude_lint_ineffective_negation",
-                                       [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+                if (w.suggested_fix) {
+                    return Texts.labelArgs("exclude_lint_ineffective_negation",
+                                           [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+                }
+                var sentinel = "\u001F";
+                var full = Texts.labelArgs("exclude_lint_ineffective_negation",
+                                           [w.line_number, w.rule, w.parent_rule, sentinel]);
+                var sentinelPos = full.indexOf(sentinel);
+                var sentenceEnd = sentinelPos > 0 ? full.lastIndexOf(". ", sentinelPos) : -1;
+                return sentenceEnd > 0 ? full.slice(0, sentenceEnd + 1) : full.replace(sentinel, "");
             }
             actions: [
                 Kirigami.Action {

@@ -219,6 +219,7 @@ EditorPage {
         if (merged) {
             missingFoldersMap = ({});
             folders = merged;
+            refreshLint();
             refreshMissingScan();
         }
     }
@@ -229,6 +230,7 @@ EditorPage {
             appBackend.removeExcludeFolderAt(JSON.stringify(folders), idx),
             folders
         );
+        refreshLint();
         refreshMissingScan();
     }
 
@@ -240,13 +242,11 @@ EditorPage {
         refreshMissingScan();
     }
 
-    function hasExpertLine(rule) {
-        if (!rule) return false;
+    function hasExpertLineAt(lineNumber, rule) {
+        if (!rule || !(Number(lineNumber) > 0)) return false;
         var lines = excludesText.split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) {
-            if (lines[i].trim() === rule) return true;
-        }
-        return false;
+        var idx = Number(lineNumber) - 1;
+        return idx >= 0 && idx < lines.length && lines[idx].trim() === rule;
     }
 
     function lintWarningText(w) {
@@ -259,8 +259,16 @@ EditorPage {
             return Texts.labelArgs("exclude_lint_duplicate_rule",
                                    [w.line_number, w.rule, w.parent_rule]);
         }
-        return Texts.labelArgs("exclude_lint_ineffective_negation",
-                               [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+        if (w.suggested_fix) {
+            return Texts.labelArgs("exclude_lint_ineffective_negation",
+                                   [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+        }
+        var sentinel = "\u001F";
+        var full = Texts.labelArgs("exclude_lint_ineffective_negation",
+                                   [w.line_number, w.rule, w.parent_rule, sentinel]);
+        var sentinelPos = full.indexOf(sentinel);
+        var sentenceEnd = sentinelPos > 0 ? full.lastIndexOf(". ", sentinelPos) : -1;
+        return sentenceEnd > 0 ? full.slice(0, sentenceEnd + 1) : full.replace(sentinel, "");
     }
 
     function lintActionText(w) {
@@ -274,7 +282,9 @@ EditorPage {
     function canApplyLintFix(w) {
         if (!w) return false;
         if (w.kind === "missing_env_prefix" || w.kind === "duplicate_rule") return true;
-        return page.hasExpertLine(w.parent_rule);
+        return Boolean(w.suggested_fix)
+            && page.hasExpertLineAt(w.line_number, w.rule)
+            && page.hasExpertLineAt(w.parent_line_number, w.parent_rule);
     }
 
     function elidedActionParam(raw) {
@@ -693,6 +703,7 @@ EditorPage {
             onToggled: {
                 page.excludeTrash = checked;
                 excludeTrashCheckbox.forceActiveFocus(Qt.TabFocusReason);
+                page.refreshLint();
             }
             Accessible.name: Texts.label("exclude_trash")
         }
@@ -975,6 +986,7 @@ EditorPage {
                 onToggled: {
                     page.ignoreCase = checked;
                     ignoreCaseCheckbox.forceActiveFocus(Qt.TabFocusReason);
+                    page.refreshLint();
                     page.refreshMissingScan();
                 }
                 Accessible.name: i18n("Ignore upper and lower case")
