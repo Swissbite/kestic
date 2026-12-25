@@ -14,7 +14,6 @@ use common::m3::{
     wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
-use common::state_wait::{CapturedKesticSignal, KesticSignalCollector};
 use kestic_core::clock::Clock;
 use kestic_core::config::parse_config_str;
 use kestic_core::model::{
@@ -22,9 +21,7 @@ use kestic_core::model::{
     TimeOfDay,
 };
 use kestic_core::schedule::scheduler::PauseDuration;
-use kestic_daemon::dbus_api::{
-    BackendSecrets, DaemonStateDto, DestinationSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH,
-};
+use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, DestinationSummaryDto};
 use kestic_i18n::codes::{DestinationUpdateOutcome, PendingReasonCode};
 use kestic_test_support::password::strong_password;
 use std::fs;
@@ -1384,17 +1381,20 @@ fn ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run() {
 
             // Unplug USB drive while asleep, then wake up.
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unplugged while asleep");
-            let wake_signals = KesticSignalCollector::start(
-                &rig.daemon.bus_name,
-                KESTIC_OBJECT_PATH,
-                KESTIC_INTERFACE_V1,
-            );
-            wake_signals.clear();
+            let unplug_checked_at = dest_summary(
+                &rig.daemon.client.get_state().expect("GetState before wake"),
+                &dest_id,
+            )
+            .availability
+            .checked_at_unix;
+            rig.clock.advance(Duration::from_secs(1));
             logind.emit_prepare_for_sleep(false);
-            wake_signals.wait_until(Duration::from_secs(10), |s| {
-                s.iter()
-                    .any(|ev| matches!(ev, CapturedKesticSignal::StatusChanged(_)))
-            });
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "wake availability refresh completed",
+                |s| dest_summary(s, &dest_id).availability.checked_at_unix > unplug_checked_at,
+            );
             rig.clock.wait_ticks(10);
 
             let state = rig.daemon.client.get_state().expect("GetState after wake");

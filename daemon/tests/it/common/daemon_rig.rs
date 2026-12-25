@@ -307,12 +307,15 @@ pub fn spawn_test_daemon(root: &Path, opts: TestDaemonOpts<'_>) -> TestDaemon {
             let Some(handle) = self.handle.take() else {
                 return;
             };
-            if !handle.is_finished()
-                && let Ok(client) = KesticClient::connect(&self.bus_name, KESTIC_OBJECT_PATH)
-            {
-                let _ = client.confirm_quit();
+            if handle.is_finished() {
+                let _ = handle.join();
+                return;
             }
-            let _ = handle.join();
+            if let Ok(client) = KesticClient::connect(&self.bus_name, KESTIC_OBJECT_PATH)
+                && client.confirm_quit().is_ok()
+            {
+                let _ = handle.join();
+            }
         }
     }
 

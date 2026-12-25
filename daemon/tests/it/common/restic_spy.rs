@@ -185,6 +185,7 @@ exit $code
     /// Makes every subsequent call of restic subcommand `sub` block until [`Self::release`]
     /// (a held `backup` additionally reports 25 % progress after the search for files).
     pub fn hold(&self, sub: &str) {
+        let _ = fs::remove_file(self.hold_armed_marker(sub));
         fs::write(self.hold_marker(sub), b"1").expect("create hold marker");
     }
 
