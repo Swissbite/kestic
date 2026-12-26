@@ -52,6 +52,13 @@ fn core_with_local_dest() -> (
         config_path: Some(dir.path().join("config.toml")),
         state_dir: Some(dir.path().join("state")),
         secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        monitor_bus: crate::monitors::MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
+            ..Default::default()
+        },
+        enable_system_monitors: false,
+        enable_scheduler: false,
         ..Default::default()
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
@@ -92,7 +99,7 @@ fn ac_m6_36_9_c_verify_only_update_is_non_exclusive_and_tracks_active_work() {
                 .exclusive_claiming_destinations
                 .contains(&dest.id)
         );
-        assert_eq!(guard.claims.verify_in_flight, 1);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
         assert!(
             guard
                 .claims
@@ -107,7 +114,8 @@ fn ac_m6_36_9_c_verify_only_update_is_non_exclusive_and_tracks_active_work() {
 
     drop(prepared);
     let guard = shared.lock_unpoisoned();
-    assert_eq!(guard.claims.verify_in_flight, 0);
+    assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 0);
+    assert!(guard.claims.verify_in_flight.is_empty());
     assert!(!guard.claims.has_any_active_work());
     assert!(!guard.claims.has_in_flight_runs_or_claims());
 }
@@ -116,13 +124,13 @@ fn ac_m6_36_9_c_verify_only_update_is_non_exclusive_and_tracks_active_work() {
 /// `release_locked` + `Drop` and unwinds cleanly on panic while another verify guard is held.
 #[test]
 fn ac_m3_11_2_verify_guard_single_decrement_and_panic_unwind() {
-    let (_dir, shared, _dest, _rev) = core_with_local_dest();
+    let (_dir, shared, dest, _rev) = core_with_local_dest();
 
     let (mut g1, g2) = {
         let mut guard = shared.lock_unpoisoned();
-        let g1 = DestinationVerifyGuard::acquire(&mut guard, &shared);
-        let g2 = DestinationVerifyGuard::acquire(&mut guard, &shared);
-        assert_eq!(guard.claims.verify_in_flight, 2);
+        let g1 = DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone());
+        let g2 = DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone());
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 2);
         assert!(guard.claims.has_any_active_work());
         assert!(guard.claims.has_in_flight_runs_or_claims());
         (g1, g2)
@@ -131,12 +139,12 @@ fn ac_m3_11_2_verify_guard_single_decrement_and_panic_unwind() {
     {
         let mut guard = shared.lock_unpoisoned();
         g1.release_locked(&mut guard);
-        assert_eq!(guard.claims.verify_in_flight, 1);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
     }
     drop(g1);
     {
         let guard = shared.lock_unpoisoned();
-        assert_eq!(guard.claims.verify_in_flight, 1);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
         assert!(guard.claims.has_any_active_work());
         assert!(guard.claims.has_in_flight_runs_or_claims());
     }
@@ -144,8 +152,8 @@ fn ac_m3_11_2_verify_guard_single_decrement_and_panic_unwind() {
     let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _g3 = {
             let mut guard = shared.lock_unpoisoned();
-            let g3 = DestinationVerifyGuard::acquire(&mut guard, &shared);
-            assert_eq!(guard.claims.verify_in_flight, 2);
+            let g3 = DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone());
+            assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 2);
             g3
         };
         panic!("simulated unwind");
@@ -154,7 +162,7 @@ fn ac_m3_11_2_verify_guard_single_decrement_and_panic_unwind() {
 
     {
         let guard = shared.lock_unpoisoned();
-        assert_eq!(guard.claims.verify_in_flight, 1);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
         assert!(guard.claims.has_any_active_work());
         assert!(guard.claims.has_in_flight_runs_or_claims());
         assert!(guard.claims.exclusive_claiming_destinations.is_empty());
@@ -162,7 +170,8 @@ fn ac_m3_11_2_verify_guard_single_decrement_and_panic_unwind() {
 
     drop(g2);
     let guard = shared.lock_unpoisoned();
-    assert_eq!(guard.claims.verify_in_flight, 0);
+    assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 0);
+    assert!(guard.claims.verify_in_flight.is_empty());
     assert!(!guard.claims.has_any_active_work());
     assert!(!guard.claims.has_in_flight_runs_or_claims());
 }
@@ -196,7 +205,7 @@ fn ac_m6_36_9_verify_guard_preserves_existing_exclusive_claim() {
                 .exclusive_claiming_destinations
                 .contains(&dest.id)
         );
-        assert_eq!(guard.claims.verify_in_flight, 1);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
     }
 
     drop(prepared);
@@ -209,7 +218,7 @@ fn ac_m6_36_9_verify_guard_preserves_existing_exclusive_claim() {
                 .contains(&dest.id),
             "dropping verify guard must not strip existing exclusive claim"
         );
-        assert_eq!(guard.claims.verify_in_flight, 0);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 0);
         assert!(guard.claims.has_any_active_work());
         assert!(guard.claims.has_in_flight_runs_or_claims());
 
@@ -297,7 +306,7 @@ fn ac_m6_36_9_edits_connection_acquires_exclusive_claim_and_refuses_remove() {
                 .exclusive_claiming_destinations
                 .contains(&dest.id)
         );
-        assert_eq!(guard.claims.verify_in_flight, 0);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 0);
         assert!(guard.claims.has_any_active_work());
         assert!(guard.claims.has_in_flight_runs_or_claims());
         assert!(guard.claims.has_exclusive_run(&dest.id));
@@ -404,4 +413,121 @@ fn ac_m6_36_9_c_unlocked_check_error_maps_to_not_found_or_conflict() {
         map_unlocked_check_err(&shared, &dest.id, &rev, secondary),
         KesticServiceErr::NotFound(_)
     ));
+}
+
+/// AC-M6-36-9: verify-only `UpdateDestination` and `EjectDestination` isolate removable drives
+/// from each other, and `save_update` never overwrites a concurrent disconnect with stale
+/// pre-check removable metadata.
+#[test]
+fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
+    use crate::removable_drives::DetectedRemovableMetadata;
+    use crate::service::removable::eject_destination;
+    use time::macros::datetime;
+
+    let (dir, shared, mut dest, _rev) = core_with_local_dest();
+    let other_repo = dir.path().join("other-repo");
+    std::fs::create_dir_all(&other_repo).expect("mkdir other repo");
+    let other =
+        Destination::new("Other", DestinationKind::Local { path: other_repo }).expect("other");
+    dest.is_removable = true;
+    dest.fs_uuid = Some("uuid-verify-eject".to_string());
+    let rev = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut next = guard.config.clone();
+        next.destinations[0] = dest.clone();
+        next.add_destination(other.clone()).expect("add other");
+        guard.persist_config(next).expect("persist config");
+        revision_of(&dest)
+    };
+    let mut renamed = dest.clone();
+    renamed.name = "Vault renamed".to_string();
+
+    // (a) While ejecting, prepare_destination_update refuses with AlreadyRunning.
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.ejecting_destinations.insert(dest.id.clone());
+    }
+    let refused = prepare_destination_update(
+        &shared,
+        &renamed,
+        &BackendCredentials::none(),
+        DestinationSetupMode::ConnectExisting,
+        true,
+        &rev,
+    );
+    assert!(matches!(refused, Err(KesticServiceErr::AlreadyRunning(_))));
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.ejecting_destinations.remove(&dest.id);
+    }
+
+    // (b) While verify-only update runs on removable dest, EjectDestination returns AlreadyRunning
+    // and only dest is marked active; save_update must not clobber a concurrent disconnect.
+    let prepared = prepare_destination_update(
+        &shared,
+        &renamed,
+        &BackendCredentials::none(),
+        DestinationSetupMode::ConnectExisting,
+        true,
+        &rev,
+    )
+    .expect("prepare verify-only update");
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(guard.claims.has_any_activity(&dest.id));
+        assert!(!guard.claims.has_any_activity(&other.id));
+    }
+    let eject_err = eject_destination(&shared, dest.id.as_str())
+        .expect_err("eject must refuse while verify-only update runs");
+    assert!(matches!(eject_err, KesticServiceErr::AlreadyRunning(_)));
+
+    // (c) Concurrent disconnect before save_update preserves disconnected state and reminder time.
+    let reminded_at = datetime!(2026-12-20 08:00 UTC);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), false);
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        ds.last_unplugged_reminded_at = Some(reminded_at);
+        guard
+            .store_destination_maintenance_state(&dest.id, &ds)
+            .expect("store maintenance state");
+        save_update(
+            &mut guard,
+            &dest,
+            renamed,
+            Accepted {
+                credentials: BackendCredentials::none(),
+                credentials_entered: false,
+                repository_id: None,
+                new_repository: false,
+            },
+            &rev,
+            Some(DetectedRemovableMetadata {
+                is_removable: true,
+                fs_uuid: Some("uuid-verify-eject".to_string()),
+                drive_label: Some("USB".to_string()),
+                mount_relative_path: None,
+            }),
+        )
+        .expect("save rename");
+        assert_eq!(
+            guard.probes.removable_connected.get(&dest.id),
+            Some(&false),
+            "stale pre-check removable metadata must not mark a disconnected drive connected"
+        );
+        let ds_after = guard.load_destination_maintenance_state(&dest.id);
+        assert_eq!(
+            ds_after.last_unplugged_reminded_at,
+            Some(reminded_at),
+            "stale pre-check removable metadata must not clear last_unplugged_reminded_at"
+        );
+    }
+
+    drop(prepared);
+    let mut guard = shared.lock_unpoisoned();
+    assert!(!guard.claims.has_any_activity(&dest.id));
+    assert!(guard.remove_destination(dest.id.as_str()).is_ok());
 }

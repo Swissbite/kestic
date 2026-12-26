@@ -446,19 +446,22 @@ fn ac_771_1_1_claims_include_exclusive_claiming_and_sftp_setups() {
     assert!(!claims.has_any_active_work());
 }
 
-/// AC-M6-36-9 (c) and AC-M3-11-2: `verify_in_flight` is refcounted, keeps both
-/// `has_in_flight_runs_or_claims()` and `has_any_active_work()` `true` while positive, and never
-/// marks a destination busy or blocks operations.
+/// AC-M6-36-9 (c) and AC-M3-11-2: `verify_in_flight` is refcounted per destination, keeps
+/// `has_in_flight_runs_or_claims()`, `has_any_active_work()`, and `has_any_activity(dest_id)`
+/// `true` while positive (blocking `EjectDestination` and safe-to-remove notices), leaves other
+/// destinations idle, and never blocks `RemoveDestination`, backups, restores, mounts, or meta.
 #[test]
 fn ac_m6_36_9_verify_in_flight_refcounted_and_non_exclusive() {
     let dest = sample_dest();
+    let other = sample_dest();
     let mut claims = DestinationClaims::default();
     assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&dest.id));
 
-    claims.begin_verify();
-    claims.begin_verify();
-    assert_eq!(claims.verify_in_flight, 2);
+    claims.begin_verify(dest.id.clone());
+    claims.begin_verify(dest.id.clone());
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 2);
     assert!(
         claims.has_in_flight_runs_or_claims(),
         "AC-M3-11-2: verify_in_flight defers shutdown/in-flight check"
@@ -467,23 +470,37 @@ fn ac_m6_36_9_verify_in_flight_refcounted_and_non_exclusive() {
         claims.has_any_active_work(),
         "AC-M3-11-2: verify_in_flight defers re-exec active-work check"
     );
+    assert!(
+        claims.has_any_activity(&dest.id),
+        "verify_in_flight marks the target destination active for EjectDestination and safe notices"
+    );
+    assert!(!claims.has_any_activity(&other.id));
     assert!(!claims.is_destination_busy(&dest.id));
     assert!(!claims.has_exclusive_run(&dest.id));
     assert!(!claims.meta_destination_busy(&dest.id));
     assert!(!claims.is_busy_for_mount(&dest.id));
     assert!(!claims.destination_in_use(&dest.id));
-    assert!(!claims.has_any_activity(&dest.id));
     assert!(claims.refuse_while_destination_active(&dest.id).is_ok());
 
-    claims.end_verify();
-    assert_eq!(claims.verify_in_flight, 1);
+    claims.end_verify(&dest.id);
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 1);
     assert!(claims.has_in_flight_runs_or_claims());
     assert!(claims.has_any_active_work());
+    assert!(claims.has_any_activity(&dest.id));
 
-    claims.end_verify();
-    assert_eq!(claims.verify_in_flight, 0);
+    claims.end_verify(&dest.id);
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 0);
     assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&dest.id));
+    assert!(claims.verify_in_flight.is_empty());
+
+    claims.ejecting_destinations.insert(dest.id.clone());
+    assert!(matches!(
+        claims.refuse_while_ejecting(&dest.id),
+        Err(KesticServiceErr::AlreadyRunning(_))
+    ));
+    assert!(claims.refuse_while_ejecting(&other.id).is_ok());
 }
 
 /// AC-M6-36-9: an entry in `exclusive_claiming_destinations` alone (without

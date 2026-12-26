@@ -20,7 +20,8 @@ pub(in crate::service) struct DestinationClaims {
     pub(in crate::service) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(in crate::service) claiming_destinations: HashSet<DestinationId>,
     pub(in crate::service) exclusive_claiming_destinations: HashSet<DestinationId>,
-    pub(in crate::service) verify_in_flight: usize,
+    pub(in crate::service) verify_in_flight: HashMap<DestinationId, usize>,
+    pub(in crate::service) ejecting_destinations: HashSet<DestinationId>,
     pub(in crate::service) key_flow_destinations: HashSet<DestinationId>,
     pub(in crate::service) kit_testing_destinations: HashSet<DestinationId>,
     pub(in crate::service) connecting_dest_ids: HashSet<DestinationId>,
@@ -121,7 +122,8 @@ impl DestinationClaims {
     }
 
     /// Whether any active run, preflight claim, metadata dispatch/recheck, restore claim,
-    /// key flow, kit test, or scheduled dispatch holds `dest_id` (feeds `DestinationSummaryDto.busy`).
+    /// key flow, kit test, scheduled dispatch, or read-only connection verification holds
+    /// `dest_id` (feeds `DestinationSummaryDto.busy` and eject guards).
     pub(in crate::service) fn has_any_activity(&self, dest_id: &DestinationId) -> bool {
         self.destination_in_use(dest_id)
             || self
@@ -131,6 +133,7 @@ impl DestinationClaims {
             || self.key_flow_destinations.contains(dest_id)
             || self.kit_testing_destinations.contains(dest_id)
             || self.scheduled_dispatch.contains_key(dest_id)
+            || self.has_verify_in_flight(dest_id)
     }
 
     /// Marks run `run_id` as holding the exclusive lock unless a restore, meta, mount, key flow,
@@ -225,15 +228,45 @@ impl DestinationClaims {
         any
     }
 
-    /// Records the start of a read-only connection verification.
-    pub(in crate::service) fn begin_verify(&mut self) {
-        self.verify_in_flight += 1;
+    /// Records the start of a read-only connection verification for `dest_id`.
+    pub(in crate::service) fn begin_verify(&mut self, dest_id: DestinationId) {
+        *self.verify_in_flight.entry(dest_id).or_insert(0) += 1;
     }
 
-    /// Records the end of a read-only connection verification.
-    pub(in crate::service) fn end_verify(&mut self) {
-        debug_assert!(self.verify_in_flight > 0);
-        self.verify_in_flight = self.verify_in_flight.saturating_sub(1);
+    /// Records the end of a read-only connection verification for `dest_id`.
+    pub(in crate::service) fn end_verify(&mut self, dest_id: &DestinationId) {
+        let count = self.verify_in_flight.get_mut(dest_id);
+        debug_assert!(count.as_ref().is_some_and(|n| **n > 0));
+        if let Some(n) = count {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.verify_in_flight.remove(dest_id);
+            }
+        }
+    }
+
+    /// Whether a read-only connection verification is currently running for `dest_id`.
+    pub(in crate::service) fn has_verify_in_flight(&self, dest_id: &DestinationId) -> bool {
+        self.verify_in_flight.get(dest_id).is_some_and(|&n| n > 0)
+    }
+
+    /// Number of read-only connection verifications currently running for `dest_id`.
+    #[cfg(test)]
+    pub(in crate::service) fn verify_in_flight_count(&self, dest_id: &DestinationId) -> usize {
+        self.verify_in_flight.get(dest_id).copied().unwrap_or(0)
+    }
+
+    /// Refuses while `dest_id` (or its backing removable drive) is being ejected.
+    pub(in crate::service) fn refuse_while_ejecting(
+        &self,
+        dest_id: &DestinationId,
+    ) -> Result<(), KesticServiceErr> {
+        if self.ejecting_destinations.contains(dest_id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "destination {dest_id} is currently being ejected"
+            )));
+        }
+        Ok(())
     }
 
     /// Whether any active run or destination claim is still in flight (shutdown wait check).
@@ -241,7 +274,7 @@ impl DestinationClaims {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
             || !self.exclusive_claiming_destinations.is_empty()
-            || self.verify_in_flight > 0
+            || !self.verify_in_flight.is_empty()
             || !self.mounting_destinations.is_empty()
             || !self.sftp_setups.is_empty()
     }
@@ -252,7 +285,7 @@ impl DestinationClaims {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
             || !self.exclusive_claiming_destinations.is_empty()
-            || self.verify_in_flight > 0
+            || !self.verify_in_flight.is_empty()
             || !self.key_flow_destinations.is_empty()
             || !self.kit_testing_destinations.is_empty()
             || !self.meta_dispatching.is_empty()

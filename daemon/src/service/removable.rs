@@ -645,6 +645,48 @@ fn disconnect_ejected_destination(
     disarm_on_disconnect(guard, sid);
 }
 
+struct EjectingDestinationsGuard {
+    shared: Arc<Mutex<DaemonCore>>,
+    dest_ids: Vec<DestinationId>,
+    released: bool,
+}
+
+impl EjectingDestinationsGuard {
+    fn acquire(
+        guard: &mut DaemonCore,
+        shared: &Arc<Mutex<DaemonCore>>,
+        dest_ids: Vec<DestinationId>,
+    ) -> Self {
+        for id in &dest_ids {
+            guard.claims.ejecting_destinations.insert(id.clone());
+        }
+        Self {
+            shared: Arc::clone(shared),
+            dest_ids,
+            released: false,
+        }
+    }
+
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        if !self.released {
+            for id in &self.dest_ids {
+                guard.claims.ejecting_destinations.remove(id);
+            }
+            self.released = true;
+        }
+    }
+}
+
+impl Drop for EjectingDestinationsGuard {
+    fn drop(&mut self) {
+        if !self.released {
+            let shared = Arc::clone(&self.shared);
+            let mut guard = shared.lock_unpoisoned();
+            self.release_locked(&mut guard);
+        }
+    }
+}
+
 /// Safely unmounts and powers off / ejects a removable destination via UDisks2, guarding and
 /// updating all sibling destinations sharing the same filesystem or backing drive.
 pub(crate) fn eject_destination(
@@ -681,7 +723,7 @@ pub(crate) fn eject_destination(
         .then(|| legacy_mount_point_for(&initial_dest, mount_inspector.as_ref()))
         .flatten();
 
-    let (dest, same_fs_ids, same_drive_ids, mut claim_guards) = {
+    let (dest, same_fs_ids, same_drive_ids, mut claim_guards, mut eject_guard) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -719,7 +761,9 @@ pub(crate) fn eject_destination(
             }
         }
         let claim_guards = guard.claim_exclusive_destinations_batch(shared, &same_drive_ids)?;
-        (dest, same_fs_ids, same_drive_ids, claim_guards)
+        let eject_guard =
+            EjectingDestinationsGuard::acquire(&mut guard, shared, same_drive_ids.clone());
+        (dest, same_fs_ids, same_drive_ids, claim_guards, eject_guard)
     };
 
     let attempt = eject_removable_destination(&dest, &monitor_bus);
@@ -732,6 +776,7 @@ pub(crate) fn eject_destination(
     // Release all sibling claims and disconnect affected siblings atomically in one lock.
     let (status_update, disconnected_ids) = {
         let mut guard = shared.lock_unpoisoned();
+        eject_guard.release_locked(&mut guard);
         for (sid, cg) in same_drive_ids.iter().zip(claim_guards.iter_mut()) {
             guard.release_claim(sid, cg);
         }

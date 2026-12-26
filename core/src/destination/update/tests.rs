@@ -155,6 +155,7 @@ fn ac_511_1_repository_id_decisions_and_detail() {
     assert!(should_remember_repository_id(None, &id_a));
     assert!(!should_remember_repository_id(Some(&id_a), &id_a));
     assert!(should_remember_repository_id(Some(&id_a), &id_a_v2));
+    assert!(!should_remember_repository_id(Some(&id_a_v2), &id_a));
     assert!(!should_remember_repository_id(Some(&id_a), &id_b));
 }
 

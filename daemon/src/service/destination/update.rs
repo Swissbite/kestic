@@ -223,6 +223,7 @@ fn prepare_destination_update<'a>(
     guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
     guard.claims.refuse_while_kit_testing(&updated.id)?;
+    guard.claims.refuse_while_ejecting(&updated.id)?;
     guard.refuse_duplicate(updated)?;
     let changed = connection_changed(&saved.kind, &updated.kind);
     let edits_connection = update_edits_connection(&saved, updated, entered, setup_mode);
@@ -243,7 +244,7 @@ fn prepare_destination_update<'a>(
         ))
     } else if verify_connection {
         Some(DestinationUpdateGuard::Verify(
-            DestinationVerifyGuard::acquire(&mut guard, shared),
+            DestinationVerifyGuard::acquire(&mut guard, shared, updated.id.clone()),
         ))
     } else {
         None
@@ -629,21 +630,23 @@ impl DestinationUpdateGuard {
 
 struct DestinationVerifyGuard {
     shared: Arc<Mutex<DaemonCore>>,
+    id: DestinationId,
     released: bool,
 }
 
 impl DestinationVerifyGuard {
-    fn acquire(guard: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>) -> Self {
-        guard.claims.begin_verify();
+    fn acquire(guard: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: DestinationId) -> Self {
+        guard.claims.begin_verify(id.clone());
         Self {
             shared: Arc::clone(shared),
+            id,
             released: false,
         }
     }
 
     fn release_locked(&mut self, guard: &mut DaemonCore) {
         if !self.released {
-            guard.claims.end_verify();
+            guard.claims.end_verify(&self.id);
             self.released = true;
         }
     }
@@ -652,9 +655,18 @@ impl DestinationVerifyGuard {
 impl Drop for DestinationVerifyGuard {
     fn drop(&mut self) {
         if !self.released {
-            let shared = Arc::clone(&self.shared);
-            let mut guard = shared.lock_unpoisoned();
-            self.release_locked(&mut guard);
+            let pending_safe_notice = {
+                let shared = Arc::clone(&self.shared);
+                let mut guard = shared.lock_unpoisoned();
+                self.release_locked(&mut guard);
+                guard
+                    .ephemeral
+                    .pending_removable_safe_notice
+                    .contains(&self.id)
+            };
+            if pending_safe_notice {
+                maybe_emit_removable_safe_notice(&self.shared, &self.id);
+            }
         }
     }
 }
@@ -780,6 +792,7 @@ fn save_update(
     guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
     guard.claims.refuse_while_kit_testing(&updated.id)?;
+    guard.claims.refuse_while_ejecting(&updated.id)?;
     if connection_changed(&saved.kind, &updated.kind)
         || accepted.credentials_entered
         || accepted.new_repository
@@ -809,19 +822,24 @@ fn save_update(
     }
     if let Some(meta) = detected_removable {
         if meta.is_removable {
-            let now = guard.clock.now_utc();
-            let mut ds = guard.load_destination_maintenance_state(&updated.id);
-            ds.last_connected_at = Some(now);
-            ds.last_unplugged_reminded_at = None;
-            let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
-            guard
-                .probes
-                .removable_connected
-                .insert(updated.id.clone(), true);
+            let disconnected_meanwhile =
+                !path_changed && guard.probes.removable_connected.get(&updated.id) == Some(&false);
+            if !disconnected_meanwhile {
+                let now = guard.clock.now_utc();
+                let mut ds = guard.load_destination_maintenance_state(&updated.id);
+                ds.last_connected_at = Some(now);
+                ds.last_unplugged_reminded_at = None;
+                let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
+                guard
+                    .probes
+                    .removable_connected
+                    .insert(updated.id.clone(), true);
+                guard.probes.dest_uuid_mismatch.remove(&updated.id);
+            }
         } else {
             guard.probes.removable_connected.remove(&updated.id);
+            guard.probes.dest_uuid_mismatch.remove(&updated.id);
         }
-        guard.probes.dest_uuid_mismatch.remove(&updated.id);
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the
