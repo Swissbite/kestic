@@ -9,16 +9,16 @@ use super::excludes_and_dry_run::{
     wait_for_run_finished_signal,
 };
 use crate::common::daemon_rig::{DaemonRig, TestDaemonOpts, daemon_paths, spawn_test_daemon};
-use crate::common::fakes::{StdFakes, start_fake_notifications};
+use crate::common::fakes::{FakeJobViewHandle, StdFakes, start_fake_notifications};
 use crate::common::fixtures::{add_folder_backup, add_local_destination, connect_local_repo};
 use crate::common::isolation::{
     VersionDependent, latest_variant, restic_binaries_all, restic_binaries_latest,
-    restic_variants_latest, run_isolated_test,
+    restic_variants_all, restic_variants_latest, run_isolated_test,
 };
 use crate::common::restic_spy::ResticWrapper;
 use crate::common::state_wait::{
-    KesticSignalCollector, assert_dbus_error_name, backup_revision, wait_for_run_finished,
-    wait_for_state,
+    CapturedKesticSignal, KesticSignalCollector, assert_dbus_error_name, backup_revision,
+    wait_for_run_finished, wait_for_state,
 };
 use kestic_core::backup::exclude_file_path;
 use kestic_core::model::{
@@ -1318,6 +1318,130 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                 "maintenance run must record untagged --group-by host,paths forget command"
             );
             rig.daemon.stop();
+        },
+    );
+}
+
+struct ChmodRestoreGuard(Vec<PathBuf>);
+
+impl Drop for ChmodRestoreGuard {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o644));
+        }
+    }
+}
+
+/// AC-M9-155-2 (TG-02): Real `restic` (0.18.0 and latest) with unreadable (`chmod 0o000`) source
+/// files emits live JSON `error` lines on stderr, increments `RunProgress.errors`, updates
+/// `JobViewV3` with the error count, and finishes with `RunStatus::Warning` (exit 3) and
+/// `unreadable_files` populated.
+#[test]
+fn ac_m9_155_2_real_restic_unreadable_file_live_errors_dual_restic() {
+    if is_running_as_root() {
+        eprintln!("skipping chmod 000 TG-02 test because running as root (euid == 0)");
+        return;
+    }
+
+    run_isolated_test(
+        "ac_m9_155_2_real_restic_unreadable_file_live_errors_dual_restic",
+        "KESTIC_M9_155_2_REAL_RESTIC_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let job_view = FakeJobViewHandle::start("org.kde.JobViewServer");
+            let t0 = time::macros::datetime!(2026-12-01 12:00:00 UTC);
+
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M9-155-2"))
+            {
+                let sub = variant.sub("TG02");
+                let bus = variant.bus_name("TG02");
+                let rig = DaemonRig::start_on(root, &variant, &sub, &bus, t0, |o| {
+                    o.enable_job_view = true;
+                });
+                let client = &rig.daemon.client;
+                let signals =
+                    KesticSignalCollector::start(&bus, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
+
+                let repo_dir = root.join(&sub).join("repo");
+                let src_dir = root.join(&sub).join("src");
+                fs::create_dir_all(&repo_dir).expect("mkdir repo");
+                fs::create_dir_all(&src_dir).expect("mkdir src");
+                fs::write(src_dir.join("readable.txt"), b"readable content\n")
+                    .expect("write readable");
+                let u1 = src_dir.join("unreadable_a.txt");
+                let u2 = src_dir.join("unreadable_b.txt");
+                fs::write(&u1, b"secret a\n").expect("write u1");
+                fs::write(&u2, b"secret b\n").expect("write u2");
+                fs::set_permissions(&u1, fs::Permissions::from_mode(0o000)).expect("chmod u1");
+                fs::set_permissions(&u2, fs::Permissions::from_mode(0o000)).expect("chmod u2");
+                let _chmod_guard = ChmodRestoreGuard(vec![u1, u2]);
+
+                let dest = Destination::new(
+                    format!("TG02 Repo ({})", variant.label),
+                    DestinationKind::Local { path: repo_dir },
+                )
+                .expect("dest");
+                connect_local_repo(client, &variant.bin, &dest);
+
+                let backup = Backup::new(
+                    format!("TG02 Docs ({})", variant.label),
+                    Source::folder(&src_dir),
+                    dest.id,
+                )
+                .expect("backup");
+                let backup_id = client.add_backup(&backup).expect("AddBackup");
+
+                job_view.recorder.updates.lock().expect("lock").clear();
+                let run_id = client.start_backup(&backup_id).expect("StartBackup");
+                let fin = wait_for_run_finished_signal(&signals, &run_id, Duration::from_secs(30));
+
+                assert_eq!(fin.status(), RunStatus::Warning, "[{}]", variant.label);
+                assert_eq!(fin.exit_code(), Some(3), "[{}]", variant.label);
+
+                let progress_errors: Vec<u64> = signals
+                    .snapshot()
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        CapturedKesticSignal::RunProgress(p) if p.run_id == run_id => {
+                            Some(p.errors)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(
+                    progress_errors.contains(&1) && progress_errors.contains(&2),
+                    "[{}] expected live RunProgress errors 1 and 2, got {progress_errors:?}",
+                    variant.label
+                );
+
+                wait_until_within(Duration::from_secs(5), "JobView shows 2 errors", || {
+                    job_view
+                        .recorder
+                        .updates
+                        .lock()
+                        .expect("lock")
+                        .iter()
+                        .any(|(_, msg)| msg.contains("2 errors"))
+                });
+
+                let detail = client.get_run_detail(&run_id).expect("GetRunDetail");
+                assert!(
+                    detail
+                        .unreadable_files
+                        .iter()
+                        .any(|p| p.ends_with("unreadable_a.txt"))
+                        && detail
+                            .unreadable_files
+                            .iter()
+                            .any(|p| p.ends_with("unreadable_b.txt")),
+                    "[{}] expected both unreadable files in {:?}",
+                    variant.label,
+                    detail.unreadable_files
+                );
+
+                drop(_chmod_guard);
+                rig.daemon.stop();
+            }
         },
     );
 }

@@ -15,7 +15,8 @@ use kestic_daemon::dbus_api::{
 use kestic_test_support::wait::{
     try_poll_every, try_poll_within, wait_for_value, wait_until_within,
 };
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -482,5 +483,174 @@ impl UpdateNow for KesticClient {
             verify_connection,
             &revision,
         )
+    }
+}
+
+/// Returns `true` if the current process holds an open file descriptor pointing to `dir`.
+pub fn has_open_fd_for(dir: &Path) -> bool {
+    let Ok(canonical) = fs::canonicalize(dir) else {
+        return false;
+    };
+    let Ok(entries) = fs::read_dir("/proc/self/fd") else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        fs::read_link(entry.path())
+            .ok()
+            .and_then(|target| fs::canonicalize(target).ok())
+            .is_some_and(|target| target == canonical)
+    })
+}
+
+/// Records `(dest_busy, has_open_fd)` on every `StatusChanged` signal for strict
+/// `RemovableDirGuard` drop-ordering assertions.
+pub struct StatusChangedFdProbe {
+    events: Arc<Mutex<Vec<(bool, bool)>>>,
+    stop: Arc<AtomicBool>,
+    stop_waker: Arc<Mutex<Option<std::task::Waker>>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl StatusChangedFdProbe {
+    pub fn start(
+        bus_name: &str,
+        object_path: &str,
+        interface_name: &str,
+        dest_id: DestinationId,
+        watch_dir: PathBuf,
+    ) -> Self {
+        use zbus::export::ordered_stream::OrderedStreamExt;
+
+        let bus_owned = bus_name.to_string();
+        let path_owned = object_path.to_string();
+        let iface_owned = interface_name.to_string();
+        let (tx_ready, rx_ready) = mpsc::channel::<()>();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let events_bg = Arc::clone(&events);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let stop_waker: Arc<Mutex<Option<std::task::Waker>>> = Arc::new(Mutex::new(None));
+        let stop_waker_bg = Arc::clone(&stop_waker);
+
+        let handle = thread::spawn(move || {
+            block_on(async move {
+                let conn = Connection::session().await.expect("fd probe session conn");
+                let proxy = zbus::Proxy::new(
+                    &conn,
+                    bus_owned.as_str(),
+                    path_owned.as_str(),
+                    iface_owned.as_str(),
+                )
+                .await
+                .expect("fd probe proxy");
+                let mut stream = proxy
+                    .receive_all_signals()
+                    .await
+                    .expect("subscribe receive_all_signals");
+                let _ = tx_ready.send(());
+
+                while !stop_bg.load(Ordering::SeqCst) {
+                    let next_msg = {
+                        let mut fut = std::pin::pin!(stream.next());
+                        std::future::poll_fn(|cx| {
+                            if stop_bg.load(Ordering::SeqCst) {
+                                return std::task::Poll::Ready(None);
+                            }
+                            *stop_waker_bg.lock().expect("lock stop waker") =
+                                Some(cx.waker().clone());
+                            if stop_bg.load(Ordering::SeqCst) {
+                                return std::task::Poll::Ready(None);
+                            }
+                            fut.as_mut().poll(cx)
+                        })
+                        .await
+                    };
+                    let Some(msg) = next_msg else {
+                        break;
+                    };
+                    let header = msg.header();
+                    if header.member().map_or("", |m| m.as_str()) != "StatusChanged" {
+                        continue;
+                    }
+                    let busy = proxy
+                        .call::<_, _, String>("GetState", &())
+                        .await
+                        .ok()
+                        .and_then(|json| serde_json::from_str::<DaemonStateDto>(&json).ok())
+                        .and_then(|dto| {
+                            dto.destinations
+                                .iter()
+                                .find(|d| d.destination.id == dest_id)
+                                .map(|d| d.busy)
+                        });
+                    let has_fd = has_open_fd_for(&watch_dir);
+                    if let Some(busy) = busy {
+                        events_bg
+                            .lock()
+                            .expect("lock fd events")
+                            .push((busy, has_fd));
+                    }
+                }
+            });
+        });
+
+        rx_ready
+            .recv_timeout(Duration::from_secs(5))
+            .expect("fd probe ready");
+        Self {
+            events,
+            stop,
+            stop_waker,
+            handle: Some(handle),
+        }
+    }
+
+    pub fn clear(&self) {
+        self.events.lock().expect("lock fd events").clear();
+    }
+
+    /// Waits until `StatusChanged` has been observed with `busy == true`.
+    pub fn wait_for_busy(&self, timeout: Duration, label: &str) {
+        try_poll_within(timeout, || {
+            let guard = self.events.lock().expect("lock fd events");
+            guard.iter().any(|(busy, _)| *busy).then_some(())
+        })
+        .unwrap_or_else(|| {
+            let ev = self.events.lock().expect("lock fd events").clone();
+            panic!("[{label}] timed out waiting for busy StatusChanged; events: {ev:?}");
+        });
+    }
+
+    /// Waits for `busy == true` followed by `busy == false` and asserts that the first
+    /// `StatusChanged(busy == false)` already observed `has_open_fd == false`.
+    pub fn assert_first_idle_has_no_fd(&self, timeout: Duration, label: &str) {
+        let first_idle = try_poll_within(timeout, || {
+            let guard = self.events.lock().expect("lock fd events");
+            let seen_busy = guard.iter().position(|(busy, _)| *busy)?;
+            guard[seen_busy + 1..]
+                .iter()
+                .find(|(busy, _)| !*busy)
+                .copied()
+        })
+        .unwrap_or_else(|| {
+            let ev = self.events.lock().expect("lock fd events").clone();
+            panic!("[{label}] timed out waiting for busy->idle StatusChanged; events: {ev:?}");
+        });
+        assert!(
+            !first_idle.1,
+            "[{label}] RemovableDirGuard FD was still open on first StatusChanged(busy == false)"
+        );
+    }
+}
+
+impl Drop for StatusChangedFdProbe {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(waker) = self.stop_waker.lock().expect("lock stop waker").take() {
+            waker.wake();
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
     }
 }

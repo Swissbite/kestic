@@ -9,7 +9,7 @@ use super::isolation::{
     ResticVariant, find_kestic_binary, isolated_secret_store, restic_variants_latest,
 };
 use super::restic_spy::{ResticWrapper, restic_cmd};
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{
@@ -54,6 +54,18 @@ pub fn seed_local_destination(
     name: &str,
     repo_dir: &Path,
 ) -> (Destination, String) {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+    seed_local_destination_with_clock(root, restic_bin, name, repo_dir, &clock)
+}
+
+/// Like [`seed_local_destination`], using an injected [`Clock`].
+pub fn seed_local_destination_with_clock(
+    root: &Path,
+    restic_bin: &Path,
+    name: &str,
+    repo_dir: &Path,
+    clock: &dyn Clock,
+) -> (Destination, String) {
     let repo = copy_template_repo(restic_bin, repo_dir);
     let dest = Destination::new(
         name,
@@ -66,12 +78,11 @@ pub fn seed_local_destination(
     let store = isolated_secret_store();
     let kestic = find_kestic_binary();
     let cache = root.join("seed-restic-cache");
-    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
     let runtime = ResticRuntime {
         resolved: &resolved,
         kestic_binary: &kestic,
         secret_store: &store,
-        clock: &clock,
+        clock,
         cache_dir: Some(&cache),
         runtime_dir: Some(private_runtime_dir()),
         ssh_config: None,
