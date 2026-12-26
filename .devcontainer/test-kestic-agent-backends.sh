@@ -540,6 +540,7 @@ RUN
 chmod +x "$review_inner_tmp/run.sh"
 REVIEW_TEST_LOG="$review_inner_tmp" HOME="$review_inner_tmp/home" \
     PATH="$review_inner_tmp/bin:$PATH" \
+    WT_TARGET=/sentinel/leak \
     KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
     KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
     "$review_inner_tmp/run.sh" "$here/kestic-agent-inner.sh" >/dev/null \
@@ -558,6 +559,88 @@ grep -q 'kestic-agent thread <issue> 42' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing kestic-agent thread <issue> <pr> args"
 grep -q '{{PASS}}' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt should reference {{PASS}}"
+grep -q 'git fetch origin' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing git fetch origin"
+grep -q 'refs/heads/next-release:refs/remotes/origin/next-release' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit base fetch refspec"
+grep -q 'baseRefName' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing baseRefName check"
+grep -q 'origin/next-release:scripts/review-dossier.sh' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing origin/next-release review-dossier.sh resolution"
+grep -q 'origin/next-release:.agents/skills/kestic-milestone-autonomy/prompts/' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing origin/next-release prompts resolution"
+grep -q 'CARGO_TARGET_DIR=/home/kesticci/kestic/target' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing warm CARGO_TARGET_DIR reuse"
+grep -q 'if \[\[ -n "\${WT_TARGET:-}" && "\$WT_TARGET" == /tmp/\* \]\]; then rm -rf -- "\$WT_TARGET"; fi' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing guarded \$WT_TARGET cleanup"
+if grep -q '/sentinel/leak' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: caller WT_TARGET leaked into unescaped heredoc"
+fi
+if grep -qF 'rm -rf "$WT_TARGET"' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must not unconditionally rm -rf \$WT_TARGET"
+fi
+if grep -qF 'rm -rf /home/kesticci/kestic/target' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must never delete /home/kesticci/kestic/target"
+fi
+
+# Verify dynamic $base substitution for default `main` and slash branch `release/1.0`
+for base_case in main release/1.0; do
+    base_dir="$review_inner_tmp/case-${base_case//\//-}"
+    mkdir -p "$base_dir/home/.kestic-agent"
+    if [[ "$base_case" == main ]]; then
+        base_args=(review 42)
+    else
+        base_args=(review 42 "$base_case")
+    fi
+    REVIEW_TEST_LOG="$base_dir" HOME="$base_dir/home" \
+        PATH="$review_inner_tmp/bin:$PATH" \
+        KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+        KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+        bash -c 'body="$(sed "s/^        setup$/        :/" "$1")"; shift; bash -c "$body" -- "$@"' \
+        _ "$here/kestic-agent-inner.sh" "${base_args[@]}" >/dev/null \
+        || fail "kestic-agent-inner.sh ${base_args[*]} failed"
+    grep -qF "origin/${base_case}:scripts/review-dossier.sh" "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing origin/${base_case}:scripts/review-dossier.sh"
+    grep -qF "origin/${base_case}:.agents/skills/kestic-milestone-autonomy/prompts/" "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing origin/${base_case} prompts resolution"
+    if grep -qF 'origin/next-release:' "$base_dir/tmux.log"; then
+        fail "kestic-agent-inner.sh ${base_args[*]}: hardcoded origin/next-release: leaked into $base_case prompt"
+    fi
+done
+
+# Verify base_branch rejects invalid ref tokens while accepting release/1.0
+for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock'; do
+    if REVIEW_TEST_LOG="$review_inner_tmp/bad" HOME="$review_inner_tmp/home" \
+        PATH="$review_inner_tmp/bin:$PATH" \
+        KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+        KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+        bash -c 'body="$(sed "s/^        setup$/        :/" "$1")"; shift; bash -c "$body" -- "$@"' \
+        _ "$here/kestic-agent-inner.sh" review 42 "$bad_base" 2>/dev/null; then
+        fail "kestic-agent-inner.sh review: accepted invalid base branch '$bad_base'"
+    fi
+done
+
+# Verify guarded trap logic under bash -euo pipefail (unset, warm target sentinel, /tmp target)
+trap_check_line="$(grep -oE "trap 'git worktree remove.*' EXIT" "$review_inner_tmp/tmux.log" | head -n 1 || true)"
+if [[ -z "$trap_check_line" ]]; then
+    fail "kestic-agent-inner.sh review: could not extract trap line for execution check"
+else
+    sentinel_warm="$(mktemp -d -p /var/tmp)"
+    tmp_wt_target="$(mktemp -d)"
+    tmp_dossier="$(mktemp /tmp/review-dossier.XXXXXX.sh)"
+    trap 'rm -rf "$tmp" "$sentinel_warm" "$tmp_wt_target" "$tmp_dossier"' EXIT
+    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; unset WT_TARGET DOSSIER_SCRIPT; $trap_check_line" \
+        || fail "review trap: failed with unset WT_TARGET/DOSSIER_SCRIPT"
+    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$sentinel_warm'; DOSSIER_SCRIPT=''; $trap_check_line" \
+        || fail "review trap: failed with non-/tmp WT_TARGET"
+    [[ -d "$sentinel_warm" ]] || fail "review trap: deleted non-/tmp sentinel target dir"
+    rm -rf -- "$sentinel_warm"
+    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$tmp_wt_target'; DOSSIER_SCRIPT='$tmp_dossier'; $trap_check_line" \
+        || fail "review trap: failed with /tmp WT_TARGET and DOSSIER_SCRIPT"
+    [[ ! -e "$tmp_wt_target" ]] || fail "review trap: did not remove /tmp WT_TARGET"
+    [[ ! -e "$tmp_dossier" ]] || fail "review trap: did not remove /tmp DOSSIER_SCRIPT"
+    trap 'rm -rf "$tmp"' EXIT
+fi
 
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2

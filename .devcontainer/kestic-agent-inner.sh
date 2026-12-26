@@ -115,6 +115,8 @@ setup() {
 base_branch() {
     local base="${1:-main}"
     [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "invalid base branch: $base"
+    [[ "$base" != *..* && "$base" != *//* && "$base" != */ && "$base" != *.lock ]] \
+        || die "invalid base branch: $base"
     printf '%s' "$base"
 }
 
@@ -159,11 +161,17 @@ review_prompt() {
     cat <<EOF
 You are the Kestic read-only review agent (\`KESTIC_AGENT_READONLY=1\`). Your assignment is a full 2-cycle 4-stage review of pull request #$pr against base branch \`$base\` in $REPO_SLUG.
 
-1. Verify PR #$pr is not from a fork via \`gh pr view $pr --json number,baseRefName,headRefName,headRefOid,isCrossRepository\`. If \`isCrossRepository\` is true, stop and report it.
-2. Never edit the main checkout, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
-3. Fetch \`origin/$base\` and the PR head commit (\`git fetch origin "pull/$pr/head:refs/remotes/origin/pr/$pr"\`) into a detached disposable worktree under \`/tmp\` (\`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; rm -rf "\$WT_TARGET"' EXIT\`). Run \`scripts/review-dossier.sh origin/$base...\$HEAD_OID\` and \`--json\`.
-4. Execute the 4-stage fresh sub-session pipeline from \`.agents/skills/kestic-milestone-autonomy/prompts/README.md\`:
-   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion).
+1. Verify PR #$pr is not from a fork and targets \`$base\` via \`gh pr view $pr --json number,baseRefName,headRefName,headRefOid,isCrossRepository\`. If \`isCrossRepository\` is true or \`baseRefName\` is not \`$base\`, stop and report it.
+2. Never edit tracked files in \`~/kestic\`, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
+3. Run \`git fetch origin\` (explicitly refreshing \`refs/heads/$base:refs/remotes/origin/$base\` and \`pull/$pr/head:refs/remotes/origin/pr/$pr\`), pin \`BASE_OID="\$(git rev-parse "origin/$base")"\`, and check out \`\$HEAD_OID\` in a detached disposable worktree under \`/tmp\`. Set up guarded cleanup so the warm target directory is never deleted:
+   \`WT="\$(mktemp -d)"\`
+   \`WT_TARGET=""\` (set \`WT_TARGET="\$(mktemp -d)"\` only when concurrent builds/subagents would contend or when isolating mutation artifacts)
+   \`DOSSIER_SCRIPT="\$(mktemp /tmp/review-dossier.XXXXXX.sh)"\`
+   \`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; if [[ -n "\${WT_TARGET:-}" && "\$WT_TARGET" == /tmp/* ]]; then rm -rf -- "\$WT_TARGET"; fi; if [[ -n "\${DOSSIER_SCRIPT:-}" && "\$DOSSIER_SCRIPT" == /tmp/* ]]; then rm -f -- "\$DOSSIER_SCRIPT"; fi' EXIT\`
+   In this standalone container read-only review pod (no concurrent \`just verify\` in \`~/kestic/target\`), reuse \`CARGO_TARGET_DIR=/home/kesticci/kestic/target\` (exporting \`CARGO_TARGET_DIR="\${WT_TARGET:-/home/kesticci/kestic/target}"\`; never delete \`/home/kesticci/kestic/target\` on exit).
+   Read tooling from \`origin/$base\` without mutating \`~/kestic\` (which may remain on an older branch): extract \`git show "origin/$base:scripts/review-dossier.sh" > "\$DOSSIER_SCRIPT"\` and run \`bash "\$DOSSIER_SCRIPT" --repo "\$WT" "origin/$base...\$HEAD_OID"\` (and \`--json\`, using \`"\$BASE_OID...\$HEAD_OID"\`). If \`scripts/review-dossier.sh\` or the required prompt files do not exist on \`origin/$base\`, stop and report it rather than falling back to the PR head or \`~/kestic\`.
+4. Read the 4-stage fresh sub-session prompts from \`origin/$base\` via \`git show "origin/$base:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"\` (starting with \`origin/$base:.agents/skills/kestic-milestone-autonomy/prompts/README.md\`), and execute the pipeline:
+   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion, and restore mutated source files after each check).
    - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (fill \`{{PASS}}\` with \`2\`).
    - Pass 3 (Targeted Re-Review): \`review-re-review.md\` (Blind-Spot Map + concurrency/locking races, deleted assertions, mutation checks / repro tests).
    - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (fill \`{{PASS}}\` with \`4\`) checking the PR body from \`kestic-agent thread <issue> $pr\` (look up the linked issue number first; note \`github-thread.sh\` truncates items past \`ITEM_MAX=6000\`, so cross-check truncated claims directly against the diff and dossier) sentence by sentence against the dossier and repository facts.

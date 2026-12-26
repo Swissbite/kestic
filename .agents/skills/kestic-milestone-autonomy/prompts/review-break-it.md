@@ -76,14 +76,20 @@ detached `/tmp` worktree (`no commit/push`):
 
 ```bash
 WT="$(mktemp -d)"
-WT_TARGET="$(mktemp -d)"
-trap 'git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune; rm -rf "$WT_TARGET"' EXIT
+WT_TARGET="" # set WT_TARGET="$(mktemp -d)" only when concurrent builds/subagents, parallel `just verify`, or host-side worktrees contend
+trap 'git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune; if [[ -n "${WT_TARGET:-}" && "$WT_TARGET" == /tmp/* ]]; then rm -rf -- "$WT_TARGET"; fi' EXIT
 git worktree add --detach "$WT" HEAD
+export CARGO_TARGET_DIR="${WT_TARGET:-/home/kesticci/kestic/target}"
 ```
 
-Use a separate `CARGO_TARGET_DIR="$WT_TARGET"` when another build or `just verify` may run
-concurrently, and confirm the main checkout's `git status --porcelain` and `git worktree list`
-are unchanged before and after.
+In a standalone container read-only review pod (no concurrent `just verify` in `~/kestic/target`),
+reuse the warm `CARGO_TARGET_DIR=/home/kesticci/kestic/target` (only gitignored `target/` is
+touched; never delete `/home/kesticci/kestic/target` on exit). Set `WT_TARGET="$(mktemp -d)"` so
+`CARGO_TARGET_DIR="$WT_TARGET"` **only** when concurrent builds/subagents or parallel `just verify`
+in a coding pod would contend, when running on a host-side worktree without
+`/home/kesticci/kestic/target`, or when a mutation check must not risk leaving mutated artifacts in
+the shared target directory. Confirm the main checkout's `git status --porcelain` and
+`git worktree list` are unchanged before and after.
 
 1. **Mutation check for new/refactored tests:** temporarily break the protected production line(s)
    in `$WT` and run the targeted `cargo test` / `cargo nextest run` (for plain `cargo test --lib`,
