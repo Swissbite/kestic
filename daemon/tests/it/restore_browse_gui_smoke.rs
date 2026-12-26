@@ -746,7 +746,7 @@ fn ac_m4_01_7_b_and_01_4_b_snapshot_list_and_search_field_in_view() {
     );
 }
 
-/// Issue #573: unifying snapshot lists (Option A).
+/// Issue #573: unifying snapshot lists.
 #[test]
 fn m7_s573_unify_snapshots_smoke() {
     run_isolated_test(

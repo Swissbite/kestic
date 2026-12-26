@@ -897,8 +897,8 @@ pub(in crate::service) fn drain_after_claim_release(
     maybe_emit_removable_safe_notice(shared, dest_id);
 }
 
-/// Releases `claim_guard` on `dest_id`, pushes the updated daemon state, and drains pending
-/// restores and queued backups.
+/// Releases `claim_guard` on `dest_id`, pushes the updated daemon state, drains pending
+/// restores and queued backups, and triggers any deferred removable reprobe.
 pub(in crate::service) fn release_claim_and_drain(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &DestinationId,
@@ -910,6 +910,7 @@ pub(in crate::service) fn release_claim_and_drain(
         guard.push_state();
     }
     drain_after_claim_release(shared, dest_id);
+    trigger_pending_removable_reprobe(shared, dest_id);
 }
 
 #[cfg(test)]

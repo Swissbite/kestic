@@ -7,6 +7,23 @@ use super::daemon_call::Lane;
 use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
+#[cfg(test)]
+use kestic_core::excludes::form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
+use kestic_core::excludes::form::{
+    FolderListingError, FolderPickerEntry, classify_exclude_status_with_pending,
+    dir_escapes_via_symlink, is_within_picker_root as core_is_within_picker_root,
+    list_subfolders_one_level as core_list_subfolders_one_level, resolve_picker_root,
+    toggle_pending_exclude_rule,
+};
+use kestic_core::excludes::{has_excluded_descendant, merge_exclude_folders};
+use kestic_core::mount::{current_home_dir, normalize_lexical_path};
+use kestic_core::sync::LockUnpoisoned;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Mutex;
+
 impl crate::gui_helpers::GuiHelpersRust {
     /// Toggles `rule` in `pending_json`, pruning nested children when a parent is selected.
     pub(crate) fn toggle_pending_exclude_rule(
@@ -59,23 +76,6 @@ impl crate::gui_helpers::GuiHelpersRust {
         has_excluded_descendant(&rule.to_string(), &existing, &pending, home.as_deref())
     }
 }
-
-#[cfg(test)]
-use kestic_core::excludes::form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
-use kestic_core::excludes::form::{
-    FolderListingError, FolderPickerEntry, classify_exclude_status_with_pending,
-    dir_escapes_via_symlink, is_within_picker_root as core_is_within_picker_root,
-    list_subfolders_one_level as core_list_subfolders_one_level, resolve_picker_root,
-    toggle_pending_exclude_rule,
-};
-use kestic_core::excludes::{has_excluded_descendant, merge_exclude_folders};
-use kestic_core::mount::{current_home_dir, normalize_lexical_path};
-use kestic_core::sync::LockUnpoisoned;
-use serde::Serialize;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::Mutex;
 
 /// JSON payload delivered to QML for a folder-listing request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
