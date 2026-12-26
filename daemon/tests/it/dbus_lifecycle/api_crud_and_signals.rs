@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! D-Bus API CRUD, validation, signals (`AC-M1-09-1` .. `-7`, `AC-M1-19-*`, `AC-M1-20-*`),
+//! Secret Service unlock, shutdown reply draining, and symlink duplicate rejection (`AC-M7-470-4`).
+
 use crate::common;
 
+use common::daemon_rig::{TestDaemonOpts, TickClock, spawn_test_daemon};
+use common::fakes::{LockableSecretStore, wait_for_notifications};
+use common::fixtures::connect_local_repo;
 use common::revision::UpdateNow;
-
-use common::m3::{
-    LockableSecretStore, M3DaemonOpts, assert_dbus_error_name, connect_local_repo, settle,
-    spawn_m3_daemon, wait_for_notifications,
-};
+use common::state_wait::assert_dbus_error_name;
 use common::{
     CapturedKesticSignal, KesticSignalCollector, connect_default_client, find_kestic_binary,
     isolated_secret_store, restic_binaries_latest, run_isolated_test, sandbox_run_config,
@@ -18,9 +20,8 @@ use kestic_core::model::{
     Backup, Destination, DestinationId, DestinationKind, ResticProvider, Run, RunStatus, Source,
 };
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
-use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_daemon::dbus_api::{
-    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto,
+    BackendSecrets, KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto,
 };
 use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
 use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
@@ -36,6 +37,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
+use time::macros::datetime;
 
 #[test]
 fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
@@ -44,9 +46,9 @@ fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
         "KESTIC_M1_S09_SINGLE",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
 
@@ -59,7 +61,6 @@ fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
             let second_outcome = run_daemon(&second_cfg).expect("second daemon run");
             assert_eq!(second_outcome, DaemonOutcome::AlreadyRunning);
 
-            // Also verify CLI `kestic daemon` exits 0 cleanly while first daemon holds the name.
             let cli_out = Command::new(find_kestic_binary())
                 .args(["daemon", "--duration-ms", "2000"])
                 .output()
@@ -87,9 +88,9 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
         "KESTIC_M1_S09_CRUD",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
             let signals = KesticSignalCollector::start(
@@ -105,7 +106,6 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             fs::create_dir_all(&source_dir).expect("mkdir src");
             fs::write(source_dir.join("hello.txt"), b"kestic backup data\n").expect("write file");
 
-            // AC-M1-09-3: Add destination + backup purely over D-Bus; daemon writes config.toml.
             let dest =
                 Destination::new("Local Test Repo", DestinationKind::Local { path: repo_dir })
                     .expect("valid dest");
@@ -129,7 +129,6 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             let raw_toml = fs::read_to_string(&cfg_path).expect("read raw config.toml");
             assert_no_secret(&raw_toml, &repo_password, "config.toml");
 
-            // AC-M1-09-2: Invalid AddBackup & UpdateBackup return InvalidInput, config.toml unchanged.
             let before_bytes = fs::read(&cfg_path).expect("read config bytes before invalid call");
 
             let mut invalid_add = backup.clone();
@@ -148,7 +147,6 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             assert_dbus_error_name(&upd_err, "net.daester.Kestic.Error.InvalidInput");
             assert_eq!(fs::read(&cfg_path).expect("read config"), before_bytes);
 
-            // AC-M1-09-4: StartBackup emits RunUpdated + StatusChanged signals.
             signals.clear();
             let run_id = client.start_backup(&backup_id).expect("StartBackup");
 
@@ -175,7 +173,6 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
                 }
             }));
 
-            // Verify backup CRUD update + remove + destination remove.
             let mut updated_backup = backup;
             updated_backup.excludes.lines = vec!["*.tmp".to_string()];
             client
@@ -206,13 +203,14 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
             let (_notif_conn, notif_capture) = start_fake_notifications();
             let (_, real_restic) = restic_binaries_latest().pop().expect("restic binary");
 
-            // Spy wrapper that records if any non-`version` restic invocation happens.
             let (spy_script, spy_marker) = install_marker_spy(root, "restic-spy", &real_restic);
 
-            let daemon = spawn_m3_daemon(
-                root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &real_restic),
-            );
+            let clock = Arc::new(TickClock::new(datetime!(2026-12-01 10:00:00 UTC)));
+            let mut opts =
+                TestDaemonOpts::new("", KESTIC_BUS_NAME, &real_restic, Arc::clone(&clock) as _);
+            opts.enable_monitors = false;
+            opts.scheduler_tick_counter = Some(clock.tick_counter());
+            let daemon = spawn_test_daemon(root, opts);
             let client = &daemon.client;
             let signals = KesticSignalCollector::start(
                 KESTIC_BUS_NAME,
@@ -233,15 +231,12 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
                 Backup::new("Photos", Source::folder(&source_dir), dest.id).expect("backup");
             let backup_id = client.add_backup(&backup).expect("add backup");
 
-            // Install spy provider AFTER init so only StartBackup would hit it.
             client
                 .set_restic_provider(&ResticProvider::Custom { path: spy_script })
                 .expect("install restic spy");
 
-            // Remove source directory so preflight fails before launching restic.
             fs::remove_dir_all(&source_dir).expect("remove source dir");
 
-            // 1. With the window open -> ManualRunBlocked error + signal for the GUI.
             client
                 .window_active(true, "overview")
                 .expect("WindowActive(true)");
@@ -276,7 +271,6 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
                 Duration::from_secs(5),
             );
 
-            // 2. Without a window (start from the tray) -> ManualRunBlocked AND a notification.
             client
                 .window_active(false, "")
                 .expect("WindowActive(false)");
@@ -310,7 +304,7 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
                 1,
                 Duration::from_secs(5),
             );
-            settle();
+            clock.wait_ticks(2);
             let notifs = notif_capture.snapshot();
             assert_eq!(notifs.len(), 1, "expected 1 ManualRunBlocked notification");
             assert_eq!(
@@ -331,14 +325,14 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
         "KESTIC_M1_S09_RENAME",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
 
             let cfg_path = root.join("cfg").join("kestic").join("config.toml");
-            let secret_store = common::isolated_secret_store();
+            let secret_store = isolated_secret_store();
 
             let repo_dir = root.join("repo-mut");
             let src_dir = root.join("src-mut");
@@ -354,7 +348,6 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
                 .expect("backup");
             let backup_id = client.add_backup(&backup).expect("AddBackup");
 
-            // AC-M1-19-1: RenameBackup changes name while keeping BackupId immutable.
             client
                 .rename_backup(&backup_id, "Renamed Documents")
                 .expect("RenameBackup");
@@ -364,7 +357,6 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
             let cfg_after_rename = load_config(&cfg_path).expect("load config");
             assert_eq!(cfg_after_rename.backups[0].name, "Renamed Documents");
 
-            // AC-M1-19-4: RemoveDestination rejected with Error.InUse while backup references it.
             let cfg_before_in_use = fs::read(&cfg_path).expect("read config");
             let in_use_err = client
                 .remove_destination(&dest_id)
@@ -372,8 +364,6 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
             assert_dbus_error_name(&in_use_err, "net.daester.Kestic.Error.InUse");
             assert_eq!(fs::read(&cfg_path).expect("read config"), cfg_before_in_use);
 
-            // AC-M1-19-6: UpdateDestination with verify_connection = true fails on unreachable endpoint,
-            // leaving config.toml and stored password untouched.
             let mut bad_dest = dest;
             bad_dest.name = "Broken Endpoint".to_string();
             bad_dest.kind = DestinationKind::Rest {
@@ -416,12 +406,12 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
         "KESTIC_M1_S09_PASSWORD",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
-            let secret_store = common::isolated_secret_store();
+            let secret_store = isolated_secret_store();
 
             let repo_dir = root.join("repo-pw");
             fs::create_dir_all(&repo_dir).expect("mkdir repo");
@@ -436,7 +426,6 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
             let dest_id = dest.id.as_str().to_string();
             let rotated_password = strong_password();
 
-            // AC-M1-20-2: UpdateDestinationPassword with wrong password fails & leaves stored secret intact.
             let restic_cache = root.join("restic-cache");
             let keys_before = Command::new(&restic_bin)
                 .args(["-r", &repo_dir.to_string_lossy(), "key", "list", "--json"])
@@ -458,7 +447,6 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
                 "stored repo password"
             );
 
-            // Rotate repository password externally using `restic key passwd`.
             let new_pw_file = root.join("new-pw.txt");
             fs::write(&new_pw_file, format!("{rotated_password}\n")).expect("write new pw file");
             let passwd_out = Command::new(&restic_bin)
@@ -488,7 +476,6 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
                 .expect("restic key list after external change");
             assert!(keys_after_external.status.success());
 
-            // AC-M1-20-1 & AC-M1-20-3: UpdateDestinationPassword verifies new password without running `restic key`.
             client
                 .update_destination_password(&dest_id, &rotated_password)
                 .expect("UpdateDestinationPassword with valid new pw must succeed");
@@ -528,11 +515,11 @@ fn unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed() {
                 .next()
                 .expect("restic binary");
             let store = Arc::new(LockableSecretStore::new(true));
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts {
+                TestDaemonOpts {
                     secret_store: Some(store),
-                    ..M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin)
+                    ..TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin)
                 },
             );
             let client = &daemon.client;
@@ -576,8 +563,6 @@ fn unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed() {
     );
 }
 
-/// The test keyring, except that an interactive unlock waits until the test opens the gate, so
-/// an `UnlockSecretStore` call is still under way while the daemon stops.
 struct GatedUnlockStore {
     inner: common::TestSecretStore,
     entered: Mutex<mpsc::Sender<()>>,
@@ -625,8 +610,7 @@ impl SecretStore for GatedUnlockStore {
 }
 
 /// A method call still under way when `ConfirmQuit` stops the daemon gets its reply instead of
-/// `NoReply`: the daemon waits with closing its D-Bus connection until the replies under way,
-/// such as the one to `ConfirmQuit` itself, have been written, and no longer.
+/// `NoReply`.
 #[test]
 fn reply_under_way_at_shutdown_reaches_its_caller() {
     run_isolated_test(
@@ -644,11 +628,11 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
                 entered: Mutex::new(entered_tx),
                 gate: Mutex::new(gate_rx),
             });
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts {
+                TestDaemonOpts {
                     secret_store: Some(store),
-                    ..M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin)
+                    ..TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin)
                 },
             );
 
@@ -691,8 +675,7 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
     );
 }
 
-/// AC-M7-470-4 (c): symlinked local repositories and symlinked parents are rejected as duplicates
-/// by TestDestinationConnection, AddDestination, ConnectDestination, and UpdateDestination.
+/// AC-M7-470-4 (c): symlinked local repositories and symlinked parents are rejected as duplicates.
 #[test]
 fn ac_m7_470_4_symlink_duplicate_destination_rejected() {
     run_isolated_test(
@@ -700,9 +683,9 @@ fn ac_m7_470_4_symlink_duplicate_destination_rejected() {
         "KESTIC_M7_S470_SYM_DUP",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
 
@@ -804,9 +787,9 @@ fn ac_m7_470_4_dangling_symlink_and_non_utf8_targets() {
         "KESTIC_M7_S470_DANGLING_UTF8",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_m3_daemon(
+            let daemon = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+                TestDaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
             );
             let client = &daemon.client;
 
@@ -824,7 +807,6 @@ fn ac_m7_470_4_dangling_symlink_and_non_utf8_targets() {
             .expect("dest1");
             let pw = connect_local_repo(client, &restic_bin, &dest1);
 
-            // Simulate unmounting while preserving mountpoint so `dangling_link` becomes dangling.
             fs::remove_dir_all(&mounted_repo).expect("unmount repo");
             let unmounted_dest = Destination::new(
                 "Direct Unmounted Path",

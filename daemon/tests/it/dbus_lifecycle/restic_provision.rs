@@ -1,51 +1,57 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! Integration tests for M5-S06b: installing the restic managed by Kestic through the daemon
-//! (`StartResticInstall`, `GetResticInstallStatus`, `CancelResticInstall`) from a local release
-//! mock signed with a test key (feature `test-trust-anchor` of `kestic-core`).
+//! Restic installation (`AC-M5-06-6`, `-8`, `-12`), restic source switching (`AC-M5-07-5`,
+//! `-6`, #151), and refused delete error code (`AC-M6-20-1`).
 
 use crate::common;
 
-use common::m3::{
-    M3Rig, assert_dbus_error_name, latest_variant, restic_variants_latest, wait_for_state,
+use common::daemon_rig::{DaemonRig, daemon_paths, start_on_request_rig};
+use common::isolation::{
+    SYSTEM_PROGRAMS_DIR, latest_variant, restic_variants_latest, run_isolated_test,
+    run_isolated_test_with_system_programs,
 };
 use common::release::{serve, trust};
-use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
+use common::state_wait::{assert_dbus_error_name, backup_summary, wait_for_state};
+use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
-    MaintenanceEntrySchedule, ResticProvider, RunStatus, Schedule, TimeOfDay,
+    DestinationId, MaintenanceEntrySchedule, ResticProvider, RunStatus, Schedule, TimeOfDay,
 };
 use kestic_core::restic::install::{TEMP_PREFIX, app_managed_binary, kestic_data_dir};
+use kestic_core::restic::release::{TrustAnchor, set_test_anchor};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{
-    KESTIC_OBJECT_PATH, KesticClient, ResticInstallStatusDto, RestoreOverwrite, RestoreRequest,
-    RestoreTarget,
+    KESTIC_OBJECT_PATH, KesticClient, KesticDbusError, ResticBinaryDto, ResticInstallStatusDto,
+    ResticStatusDto, RestoreOverwrite, RestoreRequest, RestoreTarget,
 };
-use kestic_i18n::codes::ResticSourceCode;
 use kestic_i18n::codes::{
-    ResticInstallCode, ResticInstallOutcome, ResticInstallPhase, ServiceErrorCode,
+    BlockingKind, ResticInstallCode, ResticInstallOutcome, ResticInstallPhase, ResticSourceCode,
+    ResticStatusCode, ServiceErrorCode,
 };
 use kestic_test_support::config::load_config;
 use kestic_test_support::release_mock::{
-    LATEST_PATH, ReleaseFiles, Route, TestSigningKey, asset_path, restic_stand_in_archive,
+    LATEST_PATH, ReleaseFiles, ReleaseMock, Route, TestSigningKey, asset_path,
+    replace_restic_0_16_4_stand_in, replace_restic_stand_in, restic_stand_in_archive,
+    write_restic_0_16_4_stand_in, write_restic_stand_in,
 };
-use kestic_test_support::tools::free_loopback_port;
-use kestic_test_support::wait::{wait_for_value, wait_until};
+use kestic_test_support::tools::{free_loopback_port, write_executable};
+use kestic_test_support::wait::{wait_for_value, wait_until, wait_until_within};
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
 const START: OffsetDateTime = datetime!(2026-12-01 10:00:00 UTC);
-/// Newer than every real restic the tests run, so it is never older than the installed one.
 const RELEASE: &str = "0.99.0";
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(30);
+const IN_USE: &str = "net.daester.Kestic.Error.InUse";
 
-/// Kestic's data folder of this isolated test (`$XDG_DATA_HOME/kestic`).
 fn data_dir() -> PathBuf {
     kestic_data_dir(
         std::env::var_os("HOME").as_deref(),
@@ -54,12 +60,20 @@ fn data_dir() -> PathBuf {
     .expect("data dir")
 }
 
-/// Puts a restic stand-in reporting `version` in place as the app-managed binary; returns its
-/// bytes and inode.
+fn app_binary() -> PathBuf {
+    let dir = data_dir();
+    fs::create_dir_all(&dir).expect("data dir");
+    app_managed_binary(&dir)
+}
+
+fn system_restic(root: &Path) -> PathBuf {
+    root.join(SYSTEM_PROGRAMS_DIR).join("restic")
+}
+
 fn app_managed_stand_in(version: &str) -> (Vec<u8>, u64) {
     let binary = app_managed_binary(&data_dir());
     let _ = fs::remove_file(&binary);
-    kestic_test_support::release_mock::write_restic_stand_in(&binary, version);
+    write_restic_stand_in(&binary, version);
     binary_identity(&binary)
 }
 
@@ -79,7 +93,6 @@ fn reported_version(binary: &Path) -> String {
     json["version"].as_str().expect("version").to_string()
 }
 
-/// Names in the data folder left by an installation.
 fn leftovers() -> Vec<String> {
     let Ok(entries) = fs::read_dir(data_dir()) else {
         return Vec::new();
@@ -96,7 +109,6 @@ fn status(client: &KesticClient, id: &str) -> ResticInstallStatusDto {
         .expect("GetResticInstallStatus")
 }
 
-/// Polls `GetResticInstallStatus` until `pred` holds.
 fn wait_install(
     client: &KesticClient,
     id: &str,
@@ -113,12 +125,22 @@ fn wait_finished(client: &KesticClient, id: &str) -> ResticInstallStatusDto {
     })
 }
 
-/// A daemon with the wrapper of the latest restic as its restic source, no scheduler.
-fn quiet_rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(root, &latest_variant(), base, START, |o| {
-        o.enable_monitors = false;
-        o.enable_scheduler = false;
+fn quiet_rig(root: &Path, base: &str) -> DaemonRig {
+    start_on_request_rig(root, &latest_variant(), base, |_| {})
+}
+
+fn source_rig(root: &Path, base: &str) -> DaemonRig {
+    start_on_request_rig(root, &latest_variant(), base, |o| {
+        o.set_restic_provider = false;
     })
+}
+
+fn restic_status(client: &KesticClient) -> ResticStatusDto {
+    client.get_state().expect("GetState").restic_status
+}
+
+fn path_str(path: &Path) -> Option<String> {
+    Some(path.to_string_lossy().into_owned())
 }
 
 /// AC-M5-06-6: without a reachable release server the installation ends with an
@@ -140,7 +162,6 @@ fn ac_m5_06_6_unreachable_release_server_keeps_setting_and_binary() {
             let id = client.start_restic_install().expect("StartResticInstall");
             let end = wait_finished(client, &id);
 
-            // (a) an error with the code for a failed download and its text
             assert_eq!(end.state, "error");
             assert_eq!(end.error_kind, Some(ResticInstallCode::Network));
             assert!(
@@ -151,14 +172,12 @@ fn ac_m5_06_6_unreachable_release_server_keeps_setting_and_binary() {
                 ResticInstallCode::Network.message().english(),
                 "Could not download restic. Check the internet connection and try again."
             );
-            // (b) the restic source is unchanged
             let config_after = load_config(&rig.daemon.config_path).expect("config");
             assert_eq!(config_after.restic_provider, config_before.restic_provider);
             assert_eq!(
                 client.get_state().expect("state").restic_status,
                 restic_before
             );
-            // (c) the app-managed binary is unchanged and nothing is left behind
             let binary = app_managed_binary(&data_dir());
             assert_eq!(binary_identity(&binary), old);
             assert_eq!(leftovers(), Vec::<String>::new());
@@ -178,13 +197,12 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
             let key = TestSigningKey::generate("kestic-test-release");
             let files = ReleaseFiles::signed(RELEASE, &key);
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(root, &variant, "S06B8", START, |o| {
+                let rig = DaemonRig::start(root, &variant, "S06B8", START, |o| {
                     o.enable_monitors = false;
                     o.enable_scheduler = false;
                 });
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("Alpha", |_| {});
-                // The wrapper (it logs and can hold restic calls) is the app-managed restic.
                 let dir = data_dir();
                 fs::create_dir_all(&dir).expect("data dir");
                 let binary = app_managed_binary(&dir);
@@ -207,7 +225,6 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                     wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                         st.phase == ResticInstallPhase::WaitingForRuns || st.state != "running"
                     });
-                // (a) downloaded and checked while the backup runs
                 assert_eq!(waiting.state, "running", "{}: {waiting:?}", variant.label);
                 assert_eq!(waiting.phase, ResticInstallPhase::WaitingForRuns);
                 assert_eq!(waiting.version.as_deref(), Some(RELEASE));
@@ -224,9 +241,8 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                         variant.label
                     );
                 }
-                // (b) not replaced while the backup runs
                 // quiet window: the install keeps waiting for the run
-                std::thread::sleep(Duration::from_millis(800));
+                thread::sleep(Duration::from_millis(800));
                 assert_eq!(
                     status(client, &id).phase,
                     ResticInstallPhase::WaitingForRuns
@@ -234,16 +250,13 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                 assert_eq!(fs::metadata(&binary).expect("binary").ino(), old_inode);
                 assert_eq!(rig.wrapper.of('E', "backup").len(), 0);
 
-                // (b) nor between the restic processes of that run: the backup ends, the
-                // run's `forget` follows and is held
                 rig.wrapper.hold("forget");
                 rig.wrapper.release("backup");
                 rig.wrapper
                     .wait_for('S', "forget", 1, Duration::from_secs(20));
                 assert_eq!(rig.wrapper.of('E', "backup").len(), 1);
                 // quiet window: the install keeps waiting between the restic processes
-                // quiet window: the install keeps waiting while maintenance holds prune
-                std::thread::sleep(Duration::from_millis(500));
+                thread::sleep(Duration::from_millis(500));
                 assert_eq!(
                     status(client, &id).phase,
                     ResticInstallPhase::WaitingForRuns
@@ -254,7 +267,6 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                 let end = wait_finished(client, &id);
                 assert_eq!(end.state, "done", "{}: {end:?}", variant.label);
                 assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
-                // (b) replaced only after the whole run had ended
                 let state = client.get_state().expect("state");
                 let summary = state
                     .backups
@@ -272,8 +284,7 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
     );
 }
 
-/// AC-M5-06-8: an installation that waits for a running backup can still be cancelled; the
-/// binary stays unchanged, also after the backup has ended.
+/// AC-M5-06-8: an installation that waits for a running backup can still be cancelled.
 #[test]
 fn ac_m5_06_8_cancel_while_waiting_for_runs_keeps_binary() {
     run_isolated_test(
@@ -303,12 +314,10 @@ fn ac_m5_06_8_cancel_while_waiting_for_runs_keeps_binary() {
             client
                 .cancel_restic_install(&id)
                 .expect("CancelResticInstall");
-            // (a) cancelled at once, while the backup still runs
             let end = wait_install(client, &id, Duration::from_secs(2), "cancelled", |st| {
                 st.state == "cancelled"
             });
             assert_eq!(end.state, "cancelled");
-            // (b) the temporary file goes, the binary stays
             wait_until("temporary file removed", || leftovers().is_empty());
             let binary = app_managed_binary(&data_dir());
             assert_eq!(binary_identity(&binary), old);
@@ -318,17 +327,15 @@ fn ac_m5_06_8_cancel_while_waiting_for_runs_keeps_binary() {
                 s.backups.iter().all(|b| b.active_run.is_none())
             });
             // quiet window: nothing replaces the binary after the run either
-            std::thread::sleep(Duration::from_millis(300));
-            // (c) still unchanged after the run
+            thread::sleep(Duration::from_millis(300));
             assert_eq!(binary_identity(&binary), old);
             rig.daemon.stop();
         },
     );
 }
 
-/// AC-M5-06-12 (a), (c): with the source «Automatisch» and a system restic 0.16.4 (too old), the
-/// daemon starts and reports without asking the release server; only `StartResticInstall`
-/// does.
+/// AC-M5-06-12 (a), (c): with the source «Automatic» and a too-old system restic, the daemon
+/// starts without asking the release server; only `StartResticInstall` does.
 #[test]
 fn ac_m5_06_12_no_release_access_before_start() {
     run_isolated_test_with_system_programs(
@@ -337,20 +344,18 @@ fn ac_m5_06_12_no_release_access_before_start() {
         |root| {
             let key = TestSigningKey::generate("kestic-test-release");
             let mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
-            kestic_test_support::release_mock::write_restic_0_16_4_stand_in(
-                &root.join(SYSTEM_PROGRAMS_DIR).join("restic"),
-            );
+            write_restic_0_16_4_stand_in(&system_restic(root));
             let variant = latest_variant();
             let sub = variant.sub("S06B12");
-            let (config_path, _) = common::m3::daemon_paths(root, &sub);
-            let config = kestic_core::config::AppConfig {
+            let (config_path, _) = daemon_paths(root, &sub);
+            let config = AppConfig {
                 restic_provider: ResticProvider::Automatic,
                 ..Default::default()
             };
             fs::create_dir_all(config_path.parent().expect("cfg dir")).expect("cfg dir");
-            kestic_core::config::save_config(&config_path, &config).expect("save config");
+            save_config(&config_path, &config).expect("save config");
 
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &variant,
                 &sub,
@@ -368,11 +373,9 @@ fn ac_m5_06_12_no_release_access_before_start() {
             assert_eq!(state.restic_status.found_version.as_deref(), Some("0.16.4"));
             assert_eq!(state.restic_status.source, ResticSourceCode::Automatic);
             // quiet window: the daemon asks the release server nothing by itself
-            std::thread::sleep(Duration::from_secs(2));
-            // (a) nothing was asked before the start
+            thread::sleep(Duration::from_secs(2));
             assert_eq!(mock.requests(), Vec::<String>::new());
 
-            // (c) the start downloads
             let id = client.start_restic_install().expect("StartResticInstall");
             let end = wait_finished(client, &id);
             assert_eq!(end.state, "done", "{end:?}");
@@ -387,9 +390,6 @@ fn ac_m5_06_12_no_release_access_before_start() {
     );
 }
 
-/// M5-S06: one installation at a time; a cancel during a stalled download ends the installation at once
-/// (its worker can no longer replace the binary); finished installations stay readable for ten
-/// minutes after their end; unknown ids are `NotFound`.
 #[test]
 fn restic_install_cancel_already_running_and_expiry() {
     run_isolated_test(
@@ -410,7 +410,6 @@ fn restic_install_cancel_already_running_and_expiry() {
             let not_found = client
                 .get_restic_install_status("unknown")
                 .expect_err("unknown id");
-            // Only the code is compared and printed: an error may carry secret details.
             assert_eq!(not_found.code(), ServiceErrorCode::NotFound);
             let err = client
                 .cancel_restic_install("unknown")
@@ -421,7 +420,6 @@ fn restic_install_cancel_already_running_and_expiry() {
             wait_until("archive requested", || mock.requests().contains(&archive));
             let downloading = status(client, &first);
             assert_eq!(downloading.phase, ResticInstallPhase::Downloading);
-            // a second start while one runs
             let err = client.start_restic_install().expect_err("second start");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.AlreadyRunning");
 
@@ -433,14 +431,12 @@ fn restic_install_cancel_already_running_and_expiry() {
             assert_eq!(leftovers(), Vec::<String>::new());
             assert!(!app_managed_binary(&data_dir()).exists());
 
-            // a new installation may start once the first has ended
             let second = client.start_restic_install().expect("start after cancel");
             assert_ne!(second, first);
             client
                 .cancel_restic_install(&second)
                 .expect("cancel second");
 
-            // kept ten minutes after its end, then gone
             rig.clock.advance(Duration::from_secs(599));
             assert_eq!(status(client, &first).state, "cancelled");
             rig.clock.advance(Duration::from_secs(2));
@@ -453,8 +449,6 @@ fn restic_install_cancel_already_running_and_expiry() {
     );
 }
 
-/// M5-S06: `already_current` and the errors after a download (another version, an older release) keep
-/// the binary and leave nothing behind.
 #[test]
 fn restic_install_outcomes_and_errors_after_download() {
     run_isolated_test(
@@ -466,7 +460,6 @@ fn restic_install_outcomes_and_errors_after_download() {
             let key = TestSigningKey::generate("kestic-test-release");
             let binary = app_managed_binary(&data_dir());
 
-            // the same version is installed: nothing but the release information is fetched
             let current = app_managed_stand_in(RELEASE);
             let mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let id = client.start_restic_install().expect("start");
@@ -476,7 +469,6 @@ fn restic_install_outcomes_and_errors_after_download() {
             assert_eq!(mock.requests(), vec![LATEST_PATH.to_string()]);
             assert_eq!(binary_identity(&binary), current);
 
-            // the archive holds another version than its release
             let old = app_managed_stand_in("0.18.0");
             let mut files = ReleaseFiles::signed(RELEASE, &key);
             for arch in ["amd64", "arm64"] {
@@ -493,7 +485,6 @@ fn restic_install_outcomes_and_errors_after_download() {
             assert_eq!(binary_identity(&binary), old);
             assert_eq!(leftovers(), Vec::<String>::new());
 
-            // the release is older than the installed restic
             let newer = app_managed_stand_in("1.0.0");
             let _older = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let id = client.start_restic_install().expect("start");
@@ -509,8 +500,6 @@ fn restic_install_outcomes_and_errors_after_download() {
     );
 }
 
-/// M5-S06: what an interrupted installation left in the data folder is removed when the daemon
-/// starts; everything else stays.
 #[test]
 fn leftovers_removed_at_daemon_start() {
     run_isolated_test(
@@ -525,9 +514,7 @@ fn leftovers_removed_at_daemon_start() {
             fs::write(dir.join("known_hosts"), b"hosts").expect("known_hosts");
 
             let rig = quiet_rig(root, "S06BC");
-            // (a) the leftovers are gone
             assert_eq!(leftovers(), Vec::<String>::new());
-            // (b) the binary and other files stay
             assert_eq!(binary_identity(&app_managed_binary(&dir)), old);
             assert!(dir.join("known_hosts").is_file());
             rig.daemon.stop();
@@ -551,10 +538,9 @@ fn ac_m5_06_8_install_waits_for_running_preview() {
 
             rig.wrapper.hold("version");
             rig.wrapper.hold("backup");
-            // The start waits for the preview's version check, so it runs on its own connection.
             let bus = latest_variant().bus_name("S06B8P");
             let backup_id = fx.backup_id_str;
-            let starter = std::thread::spawn(move || {
+            let starter = thread::spawn(move || {
                 KesticClient::connect(&bus, KESTIC_OBJECT_PATH)
                     .expect("connect")
                     .start_backup_dry_run(&backup_id, None)
@@ -567,14 +553,12 @@ fn ac_m5_06_8_install_waits_for_running_preview() {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
 
-            // between the preview's version check and its dry run the binary stays
             rig.wrapper.release("version");
             let preview = starter.join().expect("dry run started");
             rig.wrapper
                 .wait_for('S', "backup", 1, Duration::from_secs(20));
             // quiet window: the install keeps waiting for the dry run
-            // quiet window: the install keeps waiting while maintenance holds prune
-            std::thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
                 ResticInstallPhase::WaitingForRuns
@@ -595,9 +579,6 @@ fn ac_m5_06_8_install_waits_for_running_preview() {
     );
 }
 
-/// M5-S06: after an installation the daemon checks restic again: with the app-managed restic as the
-/// source and its binary missing, (a) the state first reports restic unusable and (b) after the
-/// installation reports the installed version, without a run or another call in between.
 #[test]
 fn restic_install_refreshes_the_restic_status() {
     run_isolated_test(
@@ -608,14 +589,14 @@ fn restic_install_refreshes_the_restic_status() {
             let _mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let variant = latest_variant();
             let sub = variant.sub("S06CR");
-            let (config_path, _) = common::m3::daemon_paths(root, &sub);
-            let config = kestic_core::config::AppConfig {
+            let (config_path, _) = daemon_paths(root, &sub);
+            let config = AppConfig {
                 restic_provider: ResticProvider::AppManaged,
                 ..Default::default()
             };
             fs::create_dir_all(config_path.parent().expect("cfg dir")).expect("cfg dir");
-            kestic_core::config::save_config(&config_path, &config).expect("save config");
-            let rig = M3Rig::start_on(
+            save_config(&config_path, &config).expect("save config");
+            let rig = DaemonRig::start_on(
                 root,
                 &variant,
                 &sub,
@@ -628,7 +609,6 @@ fn restic_install_refreshes_the_restic_status() {
                 },
             );
             let client = &rig.daemon.client;
-            // (a)
             assert!(!client.get_state().expect("state").restic_status.valid);
 
             let id = client.start_restic_install().expect("StartResticInstall");
@@ -638,7 +618,6 @@ fn restic_install_refreshes_the_restic_status() {
                 Some(ResticInstallOutcome::Installed),
                 "{end:?}"
             );
-            // (b)
             let status = wait_for_state(client, Duration::from_secs(10), "restic valid", |state| {
                 state.restic_status.valid
             })
@@ -649,9 +628,8 @@ fn restic_install_refreshes_the_restic_status() {
     );
 }
 
-/// AC-M5-06-8 (b): maintenance, restore, and metadata (snapshot listing) each hold a read lease on
-/// the app-managed restic binary so an installation downloads and verifies, then waits until the
-/// operation finishes before replacing the binary.
+/// AC-M5-06-8 (b): maintenance, restore, and metadata each hold a read lease on the app-managed
+/// restic binary.
 #[test]
 fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
     run_isolated_test(
@@ -661,7 +639,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             let key = TestSigningKey::generate("kestic-test-release");
             let files = ReleaseFiles::signed(RELEASE, &key);
             let variant = latest_variant();
-            let rig = M3Rig::start(root, &variant, "S06B8O", START, |o| {
+            let rig = DaemonRig::start(root, &variant, "S06B8O", START, |o| {
                 o.enable_monitors = false;
                 o.enable_scheduler = true;
             });
@@ -692,10 +670,9 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             assert!(source.valid, "{source:?}");
             let _mock = serve(&files, &key, Vec::new());
 
-            // Seed one snapshot so restore and snapshot listing have real work.
             let seed_run = client.start_backup(&fx.backup_id_str).expect("seed backup");
             wait_for_state(client, Duration::from_secs(30), "seed backup ok", |s| {
-                common::m3::backup_summary(s, &fx.backup.id)
+                backup_summary(s, &fx.backup.id)
                     .last_run
                     .as_ref()
                     .is_some_and(|r| r.id().as_str() == seed_run && r.status() == RunStatus::Ok)
@@ -709,7 +686,6 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
                 .id
                 .clone();
 
-            // 1. Scheduled maintenance (`prune`) holds the binary lease.
             let prune_before = rig.wrapper.of('S', "prune").len();
             rig.wrapper.hold("prune");
             rig.clock.set(datetime!(2026-12-01 13:05:00 UTC));
@@ -720,7 +696,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
             // quiet window: the install keeps waiting while maintenance holds prune
-            std::thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
                 ResticInstallPhase::WaitingForRuns,
@@ -732,7 +708,6 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
             assert_eq!(reported_version(&binary), RELEASE);
 
-            // 2. Restore holds the binary lease.
             let old_inode = reset_to_wrapper();
             let restore_dir = root.join("restore-target");
             fs::create_dir_all(&restore_dir).expect("mkdir restore target");
@@ -758,8 +733,8 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
-            // quiet window: the install keeps waiting while maintenance holds prune
-            std::thread::sleep(Duration::from_millis(500));
+            // quiet window: the install keeps waiting while restore runs
+            thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
                 ResticInstallPhase::WaitingForRuns,
@@ -771,13 +746,12 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
             assert_eq!(reported_version(&binary), RELEASE);
 
-            // 3. Metadata (snapshot listing) holds the binary lease.
             let old_inode = reset_to_wrapper();
             let snapshots_before = rig.wrapper.of('S', "snapshots").len();
             rig.wrapper.hold("snapshots");
             let bus = variant.bus_name("S06B8O");
             let dest_id = fx.dest.id.as_str().to_string();
-            let lister = std::thread::spawn(move || {
+            let lister = thread::spawn(move || {
                 KesticClient::connect(&bus, KESTIC_OBJECT_PATH)
                     .expect("connect")
                     .list_destination_snapshots(&dest_id)
@@ -795,8 +769,8 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
-            // quiet window: the install keeps waiting while maintenance holds prune
-            std::thread::sleep(Duration::from_millis(500));
+            // quiet window: the install keeps waiting while snapshot listing runs
+            thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
                 ResticInstallPhase::WaitingForRuns,
@@ -808,6 +782,441 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             let end = wait_finished(client, &id);
             assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
             assert_eq!(reported_version(&binary), RELEASE);
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M5-07-5 (a)–(d), daemon side: the offer to switch once the system restic is recent
+/// enough, the switch to «Automatic», and removing the app-managed restic.
+#[test]
+fn ac_m5_07_5_switch_to_automatic_and_remove_app_managed() {
+    run_isolated_test_with_system_programs(
+        "ac_m5_07_5_switch_to_automatic_and_remove_app_managed",
+        "KESTIC_M5_07_5A_INNER",
+        |root| {
+            let system = system_restic(root);
+            replace_restic_0_16_4_stand_in(&system);
+            let app = app_binary();
+            write_restic_stand_in(&app, "0.19.1");
+            let rig = source_rig(root, "S07A5");
+            let client = &rig.daemon.client;
+
+            let st = restic_status(client);
+            assert_eq!(st.source, ResticSourceCode::Automatic);
+            assert_eq!(st.binary_path, path_str(&app));
+            let err = client.remove_app_managed_restic().expect_err("in use");
+            assert_dbus_error_name(&err, IN_USE);
+            let st = client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect("app-managed");
+            assert!(!st.offer_switch_to_system, "0.16.4 is not enough");
+            let err = client.remove_app_managed_restic().expect_err("in use");
+            assert_dbus_error_name(&err, IN_USE);
+            assert!(app.exists());
+
+            client.check_availability(true).expect("CheckAvailability");
+            replace_restic_stand_in(&system, "0.18.1");
+            client.check_availability(false).expect("CheckAvailability");
+            assert!(!restic_status(client).offer_switch_to_system);
+            rig.clock.advance(Duration::from_secs(61));
+            client.check_availability(false).expect("CheckAvailability");
+            let st = restic_status(client);
+            assert!(st.offer_switch_to_system, "{st:?}");
+            assert_eq!(st.binary_path, path_str(&app), "still the chosen one");
+
+            let st = client
+                .set_restic_provider(&ResticProvider::Automatic)
+                .expect("automatic");
+            assert_eq!(st.binary_path, path_str(&system));
+            assert!(!st.offer_switch_to_system);
+
+            let st = restic_status(client);
+            assert_eq!(st.source, ResticSourceCode::Automatic);
+            assert!(st.valid);
+            assert!(!st.offer_switch_to_system);
+            assert_eq!(
+                st.system,
+                Some(ResticBinaryDto {
+                    path: system.to_string_lossy().into_owned(),
+                    version: Some("0.18.1".to_string()),
+                    too_old: false,
+                })
+            );
+            assert_eq!(
+                st.app_managed.as_ref().map(|a| a.version.clone()),
+                Some(Some("0.19.1".to_string()))
+            );
+            assert_eq!(st.install_id, None, "no installation runs");
+
+            client.remove_app_managed_restic().expect("removed");
+            assert!(!app.exists());
+            let st = restic_status(client);
+            assert_eq!(st.app_managed, None);
+            assert_eq!(st.binary_path, path_str(&system));
+            client
+                .remove_app_managed_restic()
+                .expect("nothing to remove");
+            let err = client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect_err("not installed");
+            assert_eq!(err.code(), ServiceErrorCode::InvalidInput);
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M5-07-5 (c): a backup that runs on the app-managed restic keeps it from being removed.
+#[test]
+fn ac_m5_07_5_remove_refused_while_a_run_uses_app_managed() {
+    run_isolated_test_with_system_programs(
+        "ac_m5_07_5_remove_refused_while_a_run_uses_app_managed",
+        "KESTIC_M5_07_5B_INNER",
+        |root| {
+            replace_restic_stand_in(&system_restic(root), "0.18.1");
+            let rig = source_rig(root, "S07A5R");
+            let client = &rig.daemon.client;
+            let app = app_binary();
+            write_executable(
+                &app,
+                &format!("#!/bin/sh\nexec '{}' \"$@\"\n", rig.wrapper.path.display()),
+            );
+            let st = client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect("app-managed");
+            assert_eq!(st.binary_path, path_str(&app));
+            let fx = rig.add_backup("app", |_| {});
+
+            rig.wrapper.hold("backup");
+            let run_id = client.start_backup(&fx.backup_id_str).expect("start");
+            wait_until("restic backup started", || {
+                rig.wrapper
+                    .entries()
+                    .iter()
+                    .any(|e| e.kind == 'S' && e.sub == "backup")
+            });
+            client
+                .set_restic_provider(&ResticProvider::Automatic)
+                .expect("automatic");
+            let err = client
+                .remove_app_managed_restic()
+                .expect_err("the run uses it");
+            assert_dbus_error_name(&err, IN_USE);
+            assert!(app.exists());
+
+            rig.wrapper.release("backup");
+            wait_until_within(Duration::from_secs(60), "the run ended", || {
+                let run = client.get_run_detail(&run_id).expect("GetRunDetail").run;
+                !matches!(run.status(), RunStatus::Pending | RunStatus::Running)
+            });
+            wait_until("removed after the run", || {
+                client.remove_app_managed_restic().is_ok()
+            });
+            assert!(!app.exists());
+            rig.daemon.stop();
+        },
+    );
+}
+
+#[test]
+fn restic_status_names_the_running_installation() {
+    run_isolated_test_with_system_programs(
+        "restic_status_names_the_running_installation",
+        "KESTIC_M5_07_INSTALL_INNER",
+        |root| {
+            replace_restic_stand_in(&system_restic(root), "0.18.1");
+            let rig = source_rig(root, "S07AI");
+            let client = &rig.daemon.client;
+            let key = TestSigningKey::generate("kestic-test-release");
+            let files = ReleaseFiles::signed("0.99.0", &key);
+            let archive = asset_path("0.99.0", &files.archive_name("amd64"));
+            let mock =
+                ReleaseMock::start_with(&files, vec![(archive.clone(), Route::StallAfterHeaders)]);
+            let key_path = key.public_key_file().to_string_lossy().into_owned();
+            let fpr = key.fingerprint().to_string();
+            let base_url = mock.base_url();
+            set_test_anchor(Some(
+                TrustAnchor::from_lookup(|name| match name {
+                    "KESTIC_TEST_RELEASE_URL" => Some(base_url.clone()),
+                    "KESTIC_TEST_SIGNING_KEY" => Some(key_path.clone()),
+                    "KESTIC_TEST_SIGNING_FPR" => Some(fpr.clone()),
+                    _ => None,
+                })
+                .expect("test anchor"),
+            ));
+
+            assert_eq!(restic_status(client).install_id, None);
+            let id = client.start_restic_install().expect("StartResticInstall");
+            wait_until("archive requested", || mock.requests().contains(&archive));
+            assert_eq!(restic_status(client).install_id, Some(id.clone()));
+            client.cancel_restic_install(&id).expect("cancel");
+            wait_until("installation ended", || {
+                client.get_restic_install_status(&id).expect("status").state != "running"
+            });
+            assert_eq!(restic_status(client).install_id, None);
+            rig.daemon.stop();
+        },
+    );
+}
+
+struct RemovingStore {
+    binary: PathBuf,
+    armed: Arc<AtomicBool>,
+}
+
+impl SecretStore for RemovingStore {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        _: &SecretValue,
+    ) -> Result<(), SecretError> {
+        Ok(())
+    }
+
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        Ok(None)
+    }
+
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
+        Ok(())
+    }
+
+    fn check_availability(&self) -> Result<(), SecretError> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            fs::remove_file(&self.binary).map_err(|err| SecretError::Io(err.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+/// AC-M5-07-5 (c): the app-managed restic removed after `SetResticProvider` checked the chosen
+/// path never becomes the source.
+#[test]
+fn ac_m5_07_5_source_never_points_at_a_removed_binary() {
+    run_isolated_test_with_system_programs(
+        "ac_m5_07_5_source_never_points_at_a_removed_binary",
+        "KESTIC_M5_07_5R_INNER",
+        |root| {
+            for through_link in [false, true] {
+                let app = app_binary();
+                write_restic_stand_in(&app, "0.19.1");
+                let chosen = if through_link {
+                    let link = root.join("custom-link/restic");
+                    fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");
+                    symlink(&app, &link).expect("symlink");
+                    link
+                } else {
+                    app.clone()
+                };
+                let armed = Arc::new(AtomicBool::new(false));
+                let store = RemovingStore {
+                    binary: app.clone(),
+                    armed: Arc::clone(&armed),
+                };
+                let base = if through_link { "S07R5L" } else { "S07R5D" };
+                let rig = DaemonRig::start(root, &latest_variant(), base, START, |o| {
+                    o.enable_monitors = false;
+                    o.enable_scheduler = false;
+                    o.set_restic_provider = false;
+                    o.secret_store = Some(Arc::new(store));
+                });
+                let client = &rig.daemon.client;
+                let config_before = fs::read(&rig.daemon.config_path).ok();
+
+                armed.store(true, Ordering::SeqCst);
+                let err = client
+                    .set_restic_provider(&ResticProvider::Custom { path: chosen })
+                    .expect_err("SetResticProvider on a removed restic");
+
+                assert!(!app.exists(), "link: {through_link}");
+                assert_eq!(
+                    err.code(),
+                    ServiceErrorCode::ResticUnavailable,
+                    "link: {through_link}"
+                );
+                assert_eq!(
+                    restic_status(client).source,
+                    ResticSourceCode::Automatic,
+                    "link: {through_link}"
+                );
+                assert_eq!(
+                    fs::read(&rig.daemon.config_path).ok(),
+                    config_before,
+                    "link: {through_link}"
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M5-07-6 (a): «System» chosen explicitly with a system restic 0.16.4 refuses `StartBackup`.
+#[test]
+fn ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails() {
+    run_isolated_test_with_system_programs(
+        "ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails",
+        "KESTIC_M5_07_6A_INNER",
+        |root| {
+            let system = system_restic(root);
+            replace_restic_stand_in(&system, "0.18.1");
+            let rig = source_rig(root, "S07A6");
+            let client = &rig.daemon.client;
+            client
+                .set_restic_provider(&ResticProvider::System)
+                .expect("SetResticProvider System");
+            let fx = rig.add_backup("Alpha", |_| {});
+            let runs_before = client.get_state().expect("GetState").recent_runs.len();
+
+            replace_restic_0_16_4_stand_in(&system);
+            rig.clock.advance(Duration::from_secs(61));
+            client.check_availability(false).expect("CheckAvailability");
+            let st = restic_status(client);
+            assert!(!st.valid, "0.16.4 must be unusable: {st:?}");
+            assert_eq!(st.error_kind, Some(ResticStatusCode::TooOld));
+            assert_eq!(st.found_version.as_deref(), Some("0.16.4"));
+            assert_eq!(
+                st.error_message().map(|m| m.english()).as_deref(),
+                Some("restic 0.16.4 is too old; Kestic needs at least 0.18.0")
+            );
+
+            let err = client
+                .start_backup(&fx.backup_id_str)
+                .expect_err("StartBackup with too-old explicit system restic");
+            assert_dbus_error_name(&err, "net.daester.Kestic.Error.ResticUnavailable");
+            let state = client.get_state().expect("GetState");
+            assert_eq!(
+                state.blocking.as_ref().map(|b| b.kind),
+                Some(BlockingKind::ResticUnavailable)
+            );
+            let summary = backup_summary(&state, &fx.backup.id);
+            assert_eq!(summary.active_run, None, "no run started");
+            assert_eq!(state.recent_runs.len(), runs_before, "no run recorded");
+            rig.daemon.stop();
+        },
+    );
+}
+
+#[test]
+fn m5_07_choose_automatic_while_install_runs_keeps_automatic() {
+    run_isolated_test_with_system_programs(
+        "m5_07_choose_automatic_while_install_runs_keeps_automatic",
+        "KESTIC_M5_07_151_INNER",
+        |root| {
+            let system = system_restic(root);
+            replace_restic_stand_in(&system, "0.18.1");
+            let app = app_binary();
+            write_restic_stand_in(&app, "0.18.0");
+            let rig = source_rig(root, "S07D1");
+            let client = &rig.daemon.client;
+            client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect("SetResticProvider AppManaged");
+
+            let key = TestSigningKey::generate("kestic-test-release");
+            let files = ReleaseFiles::signed("0.99.0", &key);
+            let archive_name = files.archive_name("amd64");
+            let archive = asset_path("0.99.0", &archive_name);
+            let archive_bytes = files.assets[&archive_name].clone();
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let mock = ReleaseMock::start_with(
+                &files,
+                vec![(
+                    archive.clone(),
+                    Route::WaitThenBody(archive_bytes, Arc::clone(&gate)),
+                )],
+            );
+            let key_path = key.public_key_file().to_string_lossy().into_owned();
+            let fpr = key.fingerprint().to_string();
+            let base_url = mock.base_url();
+            set_test_anchor(Some(
+                TrustAnchor::from_lookup(|name| match name {
+                    "KESTIC_TEST_RELEASE_URL" => Some(base_url.clone()),
+                    "KESTIC_TEST_SIGNING_KEY" => Some(key_path.clone()),
+                    "KESTIC_TEST_SIGNING_FPR" => Some(fpr.clone()),
+                    _ => None,
+                })
+                .expect("test anchor"),
+            ));
+
+            let id = client.start_restic_install().expect("StartResticInstall");
+            wait_until("archive requested", || mock.requests().contains(&archive));
+            let st = client
+                .set_restic_provider(&ResticProvider::Automatic)
+                .expect("SetResticProvider Automatic while install runs");
+            assert_eq!(st.source, ResticSourceCode::Automatic);
+            assert_eq!(st.binary_path, path_str(&system));
+
+            {
+                let (lock, cvar) = &*gate;
+                *lock.lock().expect("lock gate") = true;
+                cvar.notify_all();
+            }
+            wait_until_within(Duration::from_secs(30), "install finished", || {
+                client.get_restic_install_status(&id).expect("status").state != "running"
+            });
+            let end = client.get_restic_install_status(&id).expect("end status");
+            assert_eq!(end.state, "done", "{end:?}");
+
+            let st = restic_status(client);
+            assert_eq!(
+                st.source,
+                ResticSourceCode::Automatic,
+                "source must stay Automatic after install completes"
+            );
+            assert_eq!(st.binary_path, path_str(&system));
+            assert_eq!(
+                st.app_managed.as_ref().and_then(|a| a.version.as_deref()),
+                Some("0.99.0")
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-20-1 (a): `RemoveAppManagedRestic` on a read-only folder answers with `NotWritable`.
+#[test]
+fn ac_m6_20_1_refused_delete_has_its_own_error() {
+    run_isolated_test(
+        "ac_m6_20_1_refused_delete_has_its_own_error",
+        "KESTIC_M6_20_1_INNER",
+        |root| {
+            let dir = data_dir();
+            let app = app_managed_binary(&dir);
+            write_restic_stand_in(&app, "0.19.1");
+            let rig = quiet_rig(root, "M6S20A");
+            for mode in [0o555u32, 0o444u32] {
+                fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
+
+                let refused = rig.daemon.client.remove_app_managed_restic();
+                fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod 0755");
+                let err = refused.expect_err("the folder is not writable");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotWritable");
+                let err = KesticDbusError::from(err);
+                assert_eq!(
+                    err.code(),
+                    ServiceErrorCode::NotWritable,
+                    "(a) mode {mode:#o}: its own code"
+                );
+                assert_ne!(
+                    err.code(),
+                    ServiceErrorCode::Internal,
+                    "(a) mode {mode:#o}: not Internal"
+                );
+                let KesticDbusError::NotWritable(detail) = &err else {
+                    panic!("expected NotWritable, got {:?}", err.code());
+                };
+                assert_eq!(
+                    detail,
+                    dir.to_string_lossy().as_ref(),
+                    "(a) mode {mode:#o}: the folder is the detail"
+                );
+                assert!(app.exists(), "mode {mode:#o}: the binary is still there");
+            }
             rig.daemon.stop();
         },
     );

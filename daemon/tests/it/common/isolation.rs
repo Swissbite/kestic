@@ -4,6 +4,7 @@
 //! Process, XDG, D-Bus, keyring, and restic version isolation helpers for `daemon/tests/it/`.
 
 pub use kestic_test_support::bus::PrivateDbusGuard;
+pub use kestic_test_support::process::output_within;
 pub use kestic_test_support::restic_rig::{
     ResticRig, TempResticEnv, execute_backup, restic_cache_dir,
 };
@@ -15,13 +16,10 @@ use kestic_test_support::bus::test_bus_name;
 use kestic_test_support::gui;
 use kestic_test_support::restic_rig::write_secret_get_helper;
 use kestic_test_support::tools::{dev_tools_bin_dir, rest_server_binary};
-use kestic_test_support::wait::try_poll_every;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 /// Wrapped latest restic binary with `HOME`/`XDG_*` isolated under `CARGO_TARGET_TMPDIR`.
@@ -281,98 +279,6 @@ fn run_isolated(
 /// Longest time the child of [`run_isolated_test`] may run. It lies below the limit of nextest
 /// (`.config/nextest.toml`), so a hang fails with the child's output instead of a bare timeout.
 pub const ISOLATED_TEST_LIMIT: Duration = Duration::from_mins(9);
-
-/// Output of a child run by [`output_within`].
-pub struct LimitedOutput {
-    pub status: std::process::ExitStatus,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-    pub timed_out: bool,
-}
-
-/// Runs `cmd` and collects its output; after `limit` the child and every process it started
-/// (daemons, restic, test servers) are killed. The child stays in the test's process group, so
-/// an interrupt or a timeout of nextest still reaches it.
-pub fn output_within(mut cmd: Command, limit: Duration) -> LimitedOutput {
-    use std::io::Read;
-    use std::process::Stdio;
-
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().expect("run isolated test child");
-    let read_all = |mut pipe: Box<dyn Read + Send>| {
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut buf = Vec::new();
-            // A read error only shortens the output shown in the failure message.
-            pipe.read_to_end(&mut buf).ok();
-            tx.send(buf).ok();
-        });
-        rx
-    };
-    let stdout_rx = read_all(Box::new(child.stdout.take().expect("child stdout")));
-    let stderr_rx = read_all(Box::new(child.stderr.take().expect("child stderr")));
-
-    let ended = try_poll_every(limit, Duration::from_millis(50), || {
-        child.try_wait().expect("poll isolated test child")
-    });
-    let timed_out = ended.is_none();
-    let status = ended.unwrap_or_else(|| {
-        kill_descendants(child.id());
-        // The child may have ended right now; `wait` reports its status either way.
-        child.kill().ok();
-        child.wait().expect("wait for killed isolated test child")
-    });
-    // A process the killed child started may still hold a pipe open; it is not waited for.
-    let collect =
-        |rx: mpsc::Receiver<Vec<u8>>| rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
-    LimitedOutput {
-        status,
-        stdout: collect(stdout_rx),
-        stderr: collect(stderr_rx),
-        timed_out,
-    }
-}
-
-/// Kills every process below `root` (its children, their children, …) with `SIGKILL`.
-fn kill_descendants(root: u32) {
-    let parents: Vec<(u32, u32)> = std::fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-            // `pid (comm) state ppid …`; `comm` may contain spaces and parentheses.
-            let ppid = stat
-                .rsplit_once(')')?
-                .1
-                .split_whitespace()
-                .nth(1)?
-                .parse()
-                .ok()?;
-            Some((pid, ppid))
-        })
-        .collect();
-    let mut found = vec![root];
-    let mut idx = 0;
-    while idx < found.len() {
-        let parent = found[idx];
-        found.extend(
-            parents
-                .iter()
-                .filter(|(_, pp)| *pp == parent)
-                .map(|(pid, _)| *pid),
-        );
-        idx += 1;
-    }
-    let pids: Vec<String> = found[1..].iter().map(u32::to_string).collect();
-    if !pids.is_empty() {
-        // A process that ended in the meantime makes `kill` fail for that pid only.
-        Command::new("kill").arg("-KILL").args(&pids).status().ok();
-    }
-}
 
 /// Secret store used by an isolated daemon test: Secret Service when started with
 /// [`run_isolated_test_with_keyring`], otherwise a per-test [`FileSecretStore`].

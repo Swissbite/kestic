@@ -3,15 +3,15 @@
 
 //! M6-S36 revision against lost updates: `GetState` reports a revision per backup and
 //! destination; `UpdateBackup` and `UpdateDestination` save only with the current one and answer
-//! `Conflict` otherwise (AC-M6-36-7 to AC-M6-36-9).
+//! `Conflict` otherwise (`AC-M6-36-7` to `AC-M6-36-9`).
 
 use crate::common;
 
-use common::isolated_secret_store;
-use common::m3::{
-    M3DaemonOpts, M3Rig, assert_dbus_error_name, connect_rest_repo, latest_variant, spawn_m3_daemon,
-};
+use common::daemon_rig::{DaemonRig, TestDaemonOpts, spawn_test_daemon, start_on_request_rig};
+use common::fixtures::connect_rest_repo;
+use common::isolation::{isolated_secret_store, latest_variant, run_isolated_test};
 use common::revision::{backup_revision, destination_revision};
+use common::state_wait::assert_dbus_error_name;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule, TimeOfDay,
 };
@@ -28,15 +28,15 @@ use std::time::Duration;
 
 const CONFLICT: &str = "net.daester.Kestic.Error.Conflict";
 
-fn rig(root: &Path, base: &str) -> M3Rig {
-    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
+fn rig(root: &Path, base: &str) -> DaemonRig {
+    start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
-fn second_client(rig: &M3Rig, base: &str) -> KesticClient {
+fn second_client(rig: &DaemonRig, base: &str) -> KesticClient {
     KesticClient::connect(&rig.variant.bus_name(base), KESTIC_OBJECT_PATH).expect("second client")
 }
 
-fn saved_backup(rig: &M3Rig, backup: &Backup) -> Backup {
+fn saved_backup(rig: &DaemonRig, backup: &Backup) -> Backup {
     load_config(&rig.daemon.config_path)
         .expect("load config")
         .backups
@@ -45,7 +45,7 @@ fn saved_backup(rig: &M3Rig, backup: &Backup) -> Backup {
         .expect("saved backup")
 }
 
-fn saved_destination(rig: &M3Rig, dest: &Destination) -> Destination {
+fn saved_destination(rig: &DaemonRig, dest: &Destination) -> Destination {
     load_config(&rig.daemon.config_path)
         .expect("load config")
         .destinations
@@ -60,17 +60,15 @@ fn renamed<T: Clone>(value: &T, rename: impl FnOnce(&mut T)) -> T {
     copy
 }
 
-/// Restic processes the daemon started that touch a repository, so far.
-fn restic_starts(rig: &M3Rig) -> usize {
+fn restic_starts(rig: &DaemonRig) -> usize {
     rig.wrapper.started_repo_count()
 }
 
 /// AC-M6-36-7 (a)–(e): every backup and destination has a revision; it follows each saved change,
-/// whatever method made it, stays the same for the same content also over a restart, is not in
-/// `config.toml`, and secrets do not change it.
+/// stays the same over a restart, is not in `config.toml`, and secrets do not change it.
 #[test]
 fn ac_m6_36_7_revision_in_get_state() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_7_revision_in_get_state",
         "KESTIC_M6_36_7_INNER",
         |root| {
@@ -81,7 +79,6 @@ fn ac_m6_36_7_revision_in_get_state() {
             let rev = || backup_revision(client, &fx.backup);
             let dest_rev = || destination_revision(client, &fx.dest);
 
-            // (a)
             for value in [rev(), dest_rev()] {
                 assert_eq!(
                     value.len(),
@@ -93,7 +90,6 @@ fn ac_m6_36_7_revision_in_get_state() {
                     "AC-M6-36-7 (a)"
                 );
             }
-            // (b) each method that saves a change moves the revision on.
             let before = rev();
             client
                 .rename_backup(fx.backup_id_str.as_str(), "Docs 2")
@@ -134,7 +130,6 @@ fn ac_m6_36_7_revision_in_get_state() {
                 dest_after, dest_before,
                 "AC-M6-36-7 (b): UpdateDestinationMaintenance"
             );
-            // (e) a password alone does not change the destination's revision.
             client
                 .update_destination_password(fx.dest.id.as_str(), &fx.password)
                 .expect("update stored password");
@@ -143,20 +138,18 @@ fn ac_m6_36_7_revision_in_get_state() {
                 dest_after,
                 "AC-M6-36-7 (e): secrets are not part of it"
             );
-            // (d) not in config.toml.
             let config = fs::read_to_string(&rig.daemon.config_path).expect("read config");
             assert!(
                 !config.contains(&after_reassign) && !config.contains(&dest_after),
                 "AC-M6-36-7 (d): the revision is not stored"
             );
-            // (c) the same after a restart.
-            let M3Rig {
+            let DaemonRig {
                 daemon, wrapper, ..
             } = rig;
             daemon.stop();
-            let restarted = spawn_m3_daemon(
+            let restarted = spawn_test_daemon(
                 root,
-                M3DaemonOpts::on_request(
+                TestDaemonOpts::on_request(
                     &latest_variant().sub("S36R7"),
                     &latest_variant().bus_name("S36R7"),
                     &wrapper.path,
@@ -180,7 +173,7 @@ fn ac_m6_36_7_revision_in_get_state() {
 /// AC-M6-36-8 (a)–(f): `UpdateBackup` saves only with the current revision.
 #[test]
 fn ac_m6_36_8_update_backup_needs_the_current_revision() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_8_update_backup_needs_the_current_revision",
         "KESTIC_M6_36_8_INNER",
         |root| {
@@ -190,7 +183,6 @@ fn ac_m6_36_8_update_backup_needs_the_current_revision() {
             let fx = rig.add_backup("Docs", |_| {});
             let read = backup_revision(first, &fx.backup);
 
-            // (a)
             let mine = renamed(&fx.backup, |b| b.name = "First".to_string());
             let new_rev = first.update_backup(&mine, &read).expect("first save");
             assert_ne!(new_rev, read, "AC-M6-36-8 (a): a new revision comes back");
@@ -199,19 +191,16 @@ fn ac_m6_36_8_update_backup_needs_the_current_revision() {
                 backup_revision(first, &fx.backup),
                 "AC-M6-36-8 (a)"
             );
-            // (b)
             let theirs = renamed(&fx.backup, |b| b.name = "Second".to_string());
             let err = second
                 .update_backup(&theirs, &read)
                 .expect_err("stale save");
             assert_dbus_error_name(&err, CONFLICT);
-            // (c)
             assert_eq!(
                 saved_backup(&rig, &fx.backup).name,
                 "First",
                 "AC-M6-36-8 (c)"
             );
-            // (d)
             second
                 .update_backup(&theirs, &new_rev)
                 .expect("AC-M6-36-8 (d): saves with the new revision");
@@ -220,7 +209,6 @@ fn ac_m6_36_8_update_backup_needs_the_current_revision() {
                 "Second",
                 "AC-M6-36-8 (d)"
             );
-            // (e) eight at once with one revision: exactly one saves.
             let current = backup_revision(first, &fx.backup);
             let results: Vec<bool> = thread::scope(|scope| {
                 let handles: Vec<_> = (0..8)
@@ -245,7 +233,6 @@ fn ac_m6_36_8_update_backup_needs_the_current_revision() {
                 1,
                 "AC-M6-36-8 (e): exactly one of eight saves: {results:?}"
             );
-            // (f) an empty or unknown revision saves nothing.
             let before = saved_backup(&rig, &fx.backup);
             for revision in ["", "zz", &current] {
                 let attempt = renamed(&fx.backup, |b| b.name = "Never".to_string());
@@ -268,7 +255,7 @@ fn ac_m6_36_8_update_backup_needs_the_current_revision() {
 /// refuses a stale one before any restic call.
 #[test]
 fn ac_m6_36_9_update_destination_needs_the_current_revision() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_9_update_destination_needs_the_current_revision",
         "KESTIC_M6_36_9_INNER",
         |root| {
@@ -279,7 +266,6 @@ fn ac_m6_36_9_update_destination_needs_the_current_revision() {
             let none = BackendSecrets::default();
             let read = destination_revision(first, &dest);
 
-            // (a)
             let mine = renamed(&dest, |d| d.name = "Vault A".to_string());
             let saved = first
                 .update_destination(&mine, "connect", "", &none, false, &read)
@@ -298,7 +284,6 @@ fn ac_m6_36_9_update_destination_needs_the_current_revision() {
                 destination_revision(first, &dest),
                 "AC-M6-36-9 (a)"
             );
-            // (b) refused before restic: also a save that would check the connection.
             let starts = restic_starts(&rig);
             let theirs = renamed(&dest, |d| d.name = "Vault B".to_string());
             let err = second
@@ -315,7 +300,6 @@ fn ac_m6_36_9_update_destination_needs_the_current_revision() {
                 "Vault A",
                 "AC-M6-36-9 (b)"
             );
-            // (e) eight at once: exactly one saves.
             let current = destination_revision(first, &dest);
             let results: Vec<bool> = thread::scope(|scope| {
                 let handles: Vec<_> = (0..8)
@@ -349,7 +333,6 @@ fn ac_m6_36_9_update_destination_needs_the_current_revision() {
                 1,
                 "AC-M6-36-9 (e): exactly one of eight saves: {results:?}"
             );
-            // (f) an empty or unknown revision: refused, no restic, nothing saved.
             let before = saved_destination(&rig, &dest);
             let starts = restic_starts(&rig);
             for revision in ["", "zz"] {
@@ -374,7 +357,7 @@ fn ac_m6_36_9_update_destination_needs_the_current_revision() {
 /// with `Conflict`, a removal with `NotFound`; neither writes `config.toml` or a secret.
 #[test]
 fn ac_m6_36_9_c_d_change_during_the_connection_check() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_9_c_d_change_during_the_connection_check",
         "KESTIC_M6_36_9C_INNER",
         |root| {
@@ -425,8 +408,6 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                         .update_destination_maintenance(target.id.as_str(), &maintenance)
                         .expect("change during the check");
                 } else if change == "rename" {
-                    // A save without a connection check needs no restic, so it goes through
-                    // while the first one is held.
                     let current = saved_destination(&rig, target);
                     let elsewhere = renamed(&current, |d| d.name = "Renamed elsewhere".to_string());
                     client
@@ -465,9 +446,10 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     "AC-M6-36-9 (d): the refused save wrote no name ({change}): {:?}",
                     names(&after)
                 );
-                assert!(
-                    change == "remove" || names(&after).len() == names(&before).len(),
-                    "precondition: only the removal removes a destination"
+                assert_eq!(
+                    names(&after).len(),
+                    names(&before).len() - usize::from(change == "remove"),
+                    "AC-M6-36-9 (d): only the removal removes a destination ({change})"
                 );
                 rig.wrapper
                     .wait_for('E', "cat", round + 1, Duration::from_secs(10));
@@ -488,7 +470,7 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
 /// AC-M6-36-9 (g): `init` with a stale revision runs no `restic init` and leaves no repository.
 #[test]
 fn ac_m6_36_9_g_init_with_a_stale_revision_creates_nothing() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_9_g_init_with_a_stale_revision_creates_nothing",
         "KESTIC_M6_36_9G_INNER",
         |root| {
@@ -508,7 +490,6 @@ fn ac_m6_36_9_g_init_with_a_stale_revision_creates_nothing() {
                     },
                 )
                 .expect("change elsewhere");
-            // The repository there was deleted: `init` would create it anew.
             fs::remove_dir_all(&repo_dir).expect("delete repository");
             fs::create_dir_all(&repo_dir).expect("empty folder");
             let new_password = strong_password();
@@ -541,7 +522,7 @@ fn ac_m6_36_9_g_init_with_a_stale_revision_creates_nothing() {
 /// and a save refused with `Conflict` writes none of the credentials it brought.
 #[test]
 fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_7_e_9_d_credentials_of_a_rest_destination",
         "KESTIC_M6_36_7E_INNER",
         |root| {
@@ -568,7 +549,6 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                     .map(|s| s.as_str().expect("utf-8").to_string())
             };
 
-            // AC-M6-36-7 (e): the same destination with credentials entered again.
             let before = destination_revision(client, &dest);
             let result = client
                 .update_destination(
@@ -595,7 +575,6 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                 "AC-M6-36-7 (e)"
             );
 
-            // AC-M6-36-9 (d): a refused save writes none of its credentials.
             rig.wrapper.hold("cat");
             let bus = rig.variant.bus_name("S36R7E");
             let attempt = saved;
@@ -637,11 +616,10 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
 }
 
 /// AC-M6-36-9 (d), exception: a repository `init` already created when the destination changed
-/// keeps the password it was created with; the config stays unchanged, and the next save with the
-/// current revision recognises that repository.
+/// keeps the password it was created with.
 #[test]
 fn ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository() {
-    common::run_isolated_test(
+    run_isolated_test(
         "ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository",
         "KESTIC_M6_36_9DI_INNER",
         |root| {

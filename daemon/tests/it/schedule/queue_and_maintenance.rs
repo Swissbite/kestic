@@ -1,30 +1,38 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M3-S05 per-destination queue and maintenance runs (`AC-M3-05-1`, `-3`, `-4`, `-5`, `-6`) and
-//! the recorded result of a maintenance run (including `issue-42-AC2`, `-AC4`).
+//! Per-destination queue, maintenance runs (`AC-M3-05-1`, `-3`, `-4`, `-5`, `-6`, `-8`),
+//! maintenance result recording, and queue drain regressions.
 
 use crate::common;
 use common::VersionDependent;
 
-use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, connect_local_repo,
-    dest_summary, hold_repo_lock, latest_variant, restic_repo_cmd, restic_variants_all,
-    restic_variants_latest, settle, wait_for_state,
+use common::daemon_rig::DaemonRig;
+use common::fakes::{
+    DesktopFakes, StdFakes, click_dbusmenu_item, fetch_dbusmenu_items, wait_for_sni_service,
 };
-use common::run_isolated_test;
+use common::fixtures::{LocalBackupFixture, connect_local_repo};
+use common::isolation::{
+    ResticVariant, latest_variant, restic_variants_all, restic_variants_latest, run_isolated_test,
+};
+use common::restic_spy::{hold_repo_lock, restic_repo_cmd};
+use common::state_wait::{backup_summary, dest_summary, wait_for_state};
 use kestic_core::maintenance::PRUNE_JSON_MIN_VERSION;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, MaintenanceForget, RunKind,
-    RunStatus, Schedule, Source, TimeOfDay,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, MaintenanceForget,
+    NotificationSettings, RunKind, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::provider::check_binary_version;
 use kestic_core::retention::{KeepCount, RetentionPolicy};
-use kestic_daemon::dbus_api::DaemonStateDto;
+use kestic_daemon::dbus_api::{DaemonStateDto, KESTIC_OBJECT_PATH, KesticClient};
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::{try_poll_every, wait_until_within};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -40,7 +48,7 @@ const TUESDAY_1200: OffsetDateTime = datetime!(2026-12-01 11:00:05 UTC);
 
 /// Adds a backup (given schedule) to an existing destination through the daemon API.
 fn add_backup_on(
-    rig: &M3Rig,
+    rig: &DaemonRig,
     root: &Path,
     dest_id: &DestinationId,
     name: &str,
@@ -56,7 +64,7 @@ fn add_backup_on(
 }
 
 /// Adds an empty local destination (maintenance only) and waits one tick for its baseline.
-fn add_local_dest(rig: &M3Rig, root: &Path, name: &str) -> Destination {
+fn add_local_dest(rig: &DaemonRig, root: &Path, name: &str) -> Destination {
     let repo = root.join(rig.variant.sub("repo")).join(name);
     fs::create_dir_all(&repo).expect("mkdir repo");
     let dest = Destination::new(name, DestinationKind::Local { path: repo }).expect("dest");
@@ -80,7 +88,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(
+                let rig = DaemonRig::start(
                     root,
                     &variant,
                     "M3Q1",
@@ -130,7 +138,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
                     "{}: (b) second backup has not started",
                     variant.label
                 );
-                settle();
+                rig.clock.wait_ticks(2);
                 assert_eq!(
                     rig.wrapper.of('S', "backup").len(),
                     1,
@@ -176,7 +184,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(
+                let rig = DaemonRig::start(
                     root,
                     &variant,
                     "M3Q3",
@@ -205,7 +213,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                 wait_for_state(client, Duration::from_secs(15), "alpha running", |s| {
                     backup_summary(s, &alpha.backup.id).active_run.is_some()
                 });
-                settle();
+                rig.clock.wait_ticks(2);
                 // (a) no maintenance process while the backup runs.
                 assert_eq!(
                     rig.wrapper.of('S', "prune").len() + rig.wrapper.of('S', "check").len(),
@@ -252,7 +260,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                         .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("queue")
                 });
-                settle();
+                rig.clock.wait_ticks(2);
                 let during_maintenance = client.get_state().expect("GetState");
                 assert!(
                     dest_summary(&during_maintenance, &dest_id).maintenance_running,
@@ -308,7 +316,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
 /// its backup exits 0 and its `forget` exits 11. The foreign backup then ends cleanly and removes
 /// its lock (no stale lock).
 fn backup_with_open_forget(
-    rig: &M3Rig,
+    rig: &DaemonRig,
     root: &Path,
     configure: impl FnOnce(&mut Backup),
 ) -> LocalBackupFixture {
@@ -372,7 +380,7 @@ fn ac_m3_05_4_maintenance_runs_open_forget_before_prune() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(root, &variant, "M3Q4", FRIDAY, |_| {});
+                let rig = DaemonRig::start(root, &variant, "M3Q4", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 // Keeping only the last snapshot gives the retention one to remove, so its
                 // `forget <id>` needs the exclusive lock the foreign backup holds.
@@ -475,7 +483,7 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_all(VersionDependent::Prune) {
-                let rig = M3Rig::start(root, &variant, "F1", FRIDAY, |_| {});
+                let rig = DaemonRig::start(root, &variant, "F1", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let alpha = backup_with_open_forget(&rig, root, |b| {
                     b.retention = RetentionPolicy {
@@ -592,7 +600,7 @@ exec "$real" "$@"
                 label: "restic-latest, unreadable prune result",
                 bin: wrapper,
             };
-            let rig = M3Rig::start(root, &variant, "I42", FRIDAY, |_| {});
+            let rig = DaemonRig::start(root, &variant, "I42", FRIDAY, |_| {});
             let alpha = rig.add_backup("Alpha", |b| b.schedule = Schedule::ManualOnly);
             rig.clock.set(SUNDAY_1200);
             let done = wait_for_state(
@@ -626,14 +634,14 @@ fn ac_m3_05_5_maintenance_deferred_on_battery_or_metered_connection() {
             for variant in restic_variants_latest() {
                 fakes.upower.set_on_battery(true, 80.0);
                 fakes.nm.update(true, false, Some("Heim"));
-                let rig = M3Rig::start(root, &variant, "M3Q5", FRIDAY, |_| {});
+                let rig = DaemonRig::start(root, &variant, "M3Q5", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let dest = add_local_dest(&rig, root, "Z");
                 let repo_calls_before = rig.wrapper.started_repo_count();
 
                 // On battery: the due maintenance does not start.
                 rig.clock.set(SUNDAY_1200);
-                settle();
+                rig.clock.wait_ticks(2);
                 let on_battery = client.get_state().expect("GetState");
                 let d = dest_summary(&on_battery, &dest.id);
                 assert!(
@@ -664,7 +672,7 @@ fn ac_m3_05_5_maintenance_deferred_on_battery_or_metered_connection() {
                 // AC power but metered connection: still deferred.
                 fakes.upower.set_on_battery(false, 100.0);
                 fakes.nm.update(true, true, Some("Heim"));
-                settle();
+                rig.clock.wait_ticks(2);
                 let metered = client.get_state().expect("GetState");
                 let d = dest_summary(&metered, &dest.id);
                 assert!(
@@ -728,7 +736,7 @@ fn ac_m3_05_6_check_without_read_data_is_recorded_as_maintenance_run() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(root, &variant, "M3Q6", FRIDAY, |_| {});
+                let rig = DaemonRig::start(root, &variant, "M3Q6", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let dest = add_local_dest(&rig, root, "Z");
 
@@ -774,7 +782,7 @@ fn ac_m3_05_8_prune_preview_under_non_exclusive_lock_uses_no_lock() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(root, &variant, "M3Q8", FRIDAY, |_| {});
+                let rig = DaemonRig::start(root, &variant, "M3Q8", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("Docs", |_| {});
                 client.start_backup(&fx.backup_id_str).expect("seed run");
@@ -814,6 +822,199 @@ fn ac_m3_05_8_prune_preview_under_non_exclusive_lock_uses_no_lock() {
                 holder.wait().expect("foreign backup finishes");
                 rig.daemon.stop();
             }
+        },
+    );
+}
+
+#[test]
+fn m3_start_all_queues_same_destination_and_notifies_when_warning_disabled() {
+    run_isolated_test(
+        "m3_start_all_queues_same_destination_and_notifies_when_warning_disabled",
+        "KESTIC_M3_REG_STARTALL_INNER",
+        |root| {
+            let fakes = DesktopFakes::start();
+            let rig = DaemonRig::start(
+                root,
+                &latest_variant(),
+                "M3RegStartAll",
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_monitors = false,
+            );
+            let client = &rig.daemon.client;
+            let conn = client.connection().clone();
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+
+            // Disable warning notifications explicitly (`on_warning: false`).
+            client
+                .update_settings(
+                    2,
+                    7,
+                    &NotificationSettings {
+                        on_warning: false,
+                        ..Default::default()
+                    },
+                )
+                .expect("update settings");
+
+            let manual = |b: &mut Backup| b.schedule = Schedule::ManualOnly;
+            let first = rig.add_backup("FirstBk", manual);
+            let second = rig.add_backup_to(&first.dest, "SecondBk", manual);
+            let src_missing = root.join(&rig.sub).join("does_not_exist");
+            let missing = rig.add_backup_to(&first.dest, "MissingBk", |b| {
+                b.schedule = Schedule::ManualOnly;
+                b.source = Source::folder(&src_missing);
+            });
+            let id1 = first.backup.id;
+            let id2 = second.id;
+            let id2_str = id2.as_str().to_string();
+            let id_miss_str = missing.id.as_str().to_string();
+
+            rig.wrapper.hold("backup");
+            let res = client.start_all_backups().expect("StartAllBackups");
+            assert_eq!(
+                res.started_run_ids.len(),
+                1,
+                "FirstBk must start immediately: {res:?}"
+            );
+            assert_eq!(
+                res.queued_backup_ids,
+                vec![id2_str],
+                "SecondBk on same destination must be queued, not skipped: {res:?}"
+            );
+            assert_eq!(res.skipped.len(), 1, "Only MissingBk should skip: {res:?}");
+            assert_eq!(res.skipped[0].backup_id, id_miss_str);
+
+            rig.wrapper.release("backup");
+            wait_for_state(
+                client,
+                Duration::from_secs(20),
+                "both queued backups ok",
+                |s| {
+                    backup_summary(s, &id1)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                        && backup_summary(s, &id2)
+                            .last_run
+                            .as_ref()
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+
+            // Trigger tray StartAllBackups with `on_warning = false` -> `ManualRunBlocked` notification STILL fires!
+            fakes.notif.clear();
+            let menu = fetch_dbusmenu_items(&conn, &sni_service);
+            let start_all_item = menu
+                .iter()
+                .find(|m| m.label == "All Backups")
+                .expect("tray Back Up All item");
+            click_dbusmenu_item(&conn, &sni_service, start_all_item.id);
+            wait_until_within(
+                Duration::from_secs(5),
+                "ManualRunBlocked notification",
+                || {
+                    fakes
+                        .notif
+                        .snapshot()
+                        .iter()
+                        .any(|n| n.event_id.as_deref() == Some("ManualRunBlocked"))
+                },
+            );
+            let blocked_notifs: Vec<_> = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .filter(|n| n.event_id.as_deref() == Some("ManualRunBlocked"))
+                .collect();
+            assert_eq!(
+                blocked_notifs.len(),
+                1,
+                "ManualRunBlocked notification must not be suppressed when on_warning == false"
+            );
+            assert!(
+                blocked_notifs[0].body.contains("MissingBk"),
+                "Skipped notification must name MissingBk: {:?}",
+                blocked_notifs[0]
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Concurrent queue drains racing for the same destination must not drop a
+/// queued backup when its start loses the race (`AlreadyRunning`): every queued backup runs.
+#[test]
+fn m3_concurrent_drains_keep_queued_backups() {
+    run_isolated_test(
+        "m3_concurrent_drains_keep_queued_backups",
+        "KESTIC_M3_REG_DRAIN_INNER",
+        |root| {
+            let _fakes = DesktopFakes::start();
+            let rig = DaemonRig::start(
+                root,
+                &latest_variant(),
+                "M3RegDrain",
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| {
+                    o.enable_monitors = false;
+                },
+            );
+            let bus_name = rig.variant.bus_name("M3RegDrain");
+            let client = &rig.daemon.client;
+            let dest = rig.add_destination("DrainDest", |_| {});
+            let ids: Vec<BackupId> = (0..8)
+                .map(|idx| {
+                    rig.add_backup_to(&dest, &format!("DrainBk{idx}"), |b| {
+                        b.schedule = Schedule::ManualOnly;
+                    })
+                    .id
+                })
+                .collect();
+
+            rig.wrapper.hold("backup");
+            let res = client.start_all_backups().expect("StartAllBackups");
+            assert_eq!(res.started_run_ids.len(), 1, "{res:?}");
+            assert_eq!(res.queued_backup_ids.len(), 7, "{res:?}");
+
+            // Hammer extra queue drains (ResumeGlobal drains the queue) while runs hand over.
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut hammers = Vec::new();
+            for _ in 0..12 {
+                let stop_h = Arc::clone(&stop);
+                let bus = bus_name.clone();
+                hammers.push(thread::spawn(move || {
+                    let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("hammer client");
+                    while !stop_h.load(Ordering::SeqCst) {
+                        c.resume_global().expect("ResumeGlobal");
+                    }
+                }));
+            }
+            rig.wrapper.release("backup");
+
+            let all_ok =
+                try_poll_every(Duration::from_secs(45), Duration::from_millis(100), || {
+                    let s = client.get_state().expect("GetState");
+                    ids.iter()
+                        .all(|id| {
+                            backup_summary(&s, id)
+                                .last_run
+                                .as_ref()
+                                .is_some_and(|r| r.status() == RunStatus::Ok)
+                        })
+                        .then_some(())
+                })
+                .is_some();
+            stop.store(true, Ordering::SeqCst);
+            for h in hammers {
+                h.join().expect("join hammer");
+            }
+            assert!(
+                all_ok,
+                "every queued backup must eventually run (none dropped by a drain race)"
+            );
+
+            rig.daemon.stop();
         },
     );
 }

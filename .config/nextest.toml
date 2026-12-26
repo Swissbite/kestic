@@ -36,7 +36,7 @@ package(kestic-daemon) & binary(it) & (
     test(/^m6_s11_secret_store_unlock::/) |
     test(/^m6_s33_gui_connection::/) |
     test(/^m6_s33_gui_events::/) |
-    test(/^m6_s37_cli::/) |
+    (test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) |
     test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 )
 '''
@@ -56,7 +56,7 @@ package(kestic-test-support) |
     !test(/^m6_s11_secret_store_unlock::/) &
     !test(/^m6_s33_gui_connection::/) &
     !test(/^m6_s33_gui_events::/) &
-    !test(/^m6_s37_cli::/) &
+    !(test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) &
     !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 ) |
 package(kestic-core) & binary(it) & (
@@ -66,8 +66,29 @@ package(kestic-core) & binary(it) & (
 '''
 test-group = "heavy-integration"
 
-# Long-test priority override temporarily removed during test consolidation; #797 restores it
-# after Waves 3A-3C so parallel daemon consolidation PRs stay free of protected paths.
+# Modules with the longest integration tests start first, so that no single long
+# test runs alone at the end of a shard.
+[[profile.default.overrides]]
+filter = '''
+test(/^dbus_lifecycle::sigterm_and_cancel::/) |
+test(/^dbus_lifecycle::autostart_watch_pdeathsig::/) |
+test(/^schedule::pause_sleep_catchup::/) |
+test(/^schedule::locks_and_exit_codes::/) |
+test(/^schedule::queue_and_maintenance::/) |
+test(/^destination::availability_and_backoff::/) |
+test(/^destination::sftp_setup_and_writable::/) |
+test(/^destination::edit_remote_backends::/) |
+test(/^destination::usb_plugin::/) |
+test(/^destination::usb_safe_removal::/) |
+test(/^keys::new_computer_connect::/) |
+test(/^keys::read_only_and_whitespace::/) |
+test(/^keys::change_password::/) |
+test(/^keys::recovery_kit_test::/) |
+test(/^keys::old_daily_offer_and_guards::/) |
+test(/^restore::concurrency_and_cancel::/) |
+test(/^restore::mount::/)
+'''
+priority = 50
 
 # The CI runs the tests from an archive in separate jobs (verify.yml). Besides
 # the test binaries they need the test-harness `kestic` and the compiled German

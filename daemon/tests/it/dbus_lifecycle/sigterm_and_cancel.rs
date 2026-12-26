@@ -1,30 +1,31 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M6-S36 `SIGTERM`: the daemon stops every restic it started, gives each the chance to release
-//! its lock, records its runs as interrupted and ends (AC-M6-36-1 to AC-M6-36-4).
-//!
-//! The binary tests send the signal to a `kestic daemon` process. The in-process tests install
-//! the same handler in the (isolated) test process and send the signal to it, so the wrapper
-//! around restic can record what every restic process received.
+//! `SIGTERM` handling (`AC-M6-36-1` to `AC-M6-36-4`), `CancelRun` (`AC-M1-10-1`, `AC-M1-10-3`),
+//! `ConfirmQuit` stop reason (#482), and SFTP cancel/`SIGTERM` lock cleanup (#485-1c).
 
 use crate::common;
 use common::VersionDependent;
 
-use common::revision::UpdateNow;
-
-use common::m3::{
-    LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
-    add_folder_backup, add_local_backup, daemon_paths, latest_variant, notifications_for,
-    restic_cmd, restic_variants_all, restic_variants_latest, runtime_state, seed_local_destination,
-    send_signal, spawn_m3_daemon, write_incompressible_dataset,
+use common::daemon_rig::{TestDaemon, TestDaemonOpts, daemon_paths, spawn_test_daemon};
+use common::fakes::{StdFakes, notifications_for};
+use common::fixtures::{
+    LocalBackupFixture, RawSnapshot, add_folder_backup, add_local_backup, backup_dir,
+    connect_local_repo, seed_local_destination, write_incompressible_dataset,
 };
-use common::m4::{RawSnapshot, backup_dir};
+use common::isolation::{
+    ResticVariant, latest_variant, restic_binaries_latest, restic_variants_all,
+    restic_variants_latest, run_isolated_test, run_isolated_test_with_keyring,
+};
 use common::release::serve;
+use common::restic_spy::{ResticWrapper, restic_cmd, send_signal};
+use common::revision::UpdateNow;
+use common::state_wait::runtime_state;
 use common::{
-    find_kestic_binary, run_isolated_test_with_keyring, start_fake_notifications,
+    CapturedKesticSignal, KesticSignalCollector, find_kestic_binary, start_fake_notifications,
     start_fake_sni_watcher, wait_for_file,
 };
+use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{
@@ -35,33 +36,30 @@ use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restore::RestoreTarget;
 use kestic_core::run::history::{BackupRuntimeState, RunHistory};
 use kestic_daemon::dbus_api::{
-    BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, RestoreRequest, SnapshotQueryRequest,
+    BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient, RestoreRequest,
+    SnapshotQueryRequest,
 };
 use kestic_daemon::service::{DaemonOutcome, install_stop_signal};
 use kestic_test_support::process::{KillOnDrop, catches_sigterm, is_process_alive};
 use kestic_test_support::release_mock::{ReleaseFiles, Route, TestSigningKey, asset_path};
 use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::sftp_server::SftpServerGuard;
+use kestic_test_support::tools::find_lock_file;
 use kestic_test_support::wait::{try_poll_every, wait_until, wait_until_within};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use time::macros::datetime;
 
 /// 09:00 in Zurich: the daily 12:00 slots of the backups are three hours away.
 const NOW: time::OffsetDateTime = datetime!(2026-12-01 08:00:00 UTC);
-
-/// Wall-clock milliseconds, as the restic wrapper logs them.
-fn now_ms() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time after the epoch")
-        .as_millis()
-}
+const NOW_RFC3339: &str = "2026-12-01T08:00:00Z";
+static STDERR_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 /// Processes whose command line mentions `needle` (restic working on a repository).
 fn processes_mentioning(needle: &str) -> Vec<u32> {
@@ -89,7 +87,6 @@ fn runs_of(runs: &[Run], pred: impl Fn(&Run) -> bool) -> Vec<Run> {
     runs.iter().filter(|r| pred(r)).cloned().collect()
 }
 
-/// Waits at most `limit` for `child` to end and returns its status.
 fn wait_exit(child: &mut Child, limit: Duration) -> (ExitStatus, Duration) {
     let start = Instant::now();
     let status = try_poll_every(limit, Duration::from_millis(20), || {
@@ -99,7 +96,6 @@ fn wait_exit(child: &mut Child, limit: Duration) -> (ExitStatus, Duration) {
     (status, start.elapsed())
 }
 
-/// A `kestic daemon` process with its own bus name, config and state.
 struct BinaryDaemon {
     child: KillOnDrop,
     ready: PathBuf,
@@ -120,7 +116,8 @@ impl BinaryDaemon {
         fs::create_dir_all(&dir).expect("mkdir daemon dir");
         let ready = dir.join("daemon.ready");
         let _ = fs::remove_file(&ready);
-        let stderr = dir.join(format!("daemon-{}.stderr", now_ms()));
+        let seq = STDERR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let stderr = dir.join(format!("daemon-{seq}.stderr"));
         let mut cmd = Command::new(binary);
         cmd.args([
             "daemon",
@@ -162,9 +159,7 @@ impl BinaryDaemon {
     }
 }
 
-/// Seeds an overdue daily backup of a large source on a local destination (`restic` as the
-/// custom restic), so a daemon that starts with its scheduler runs it at once.
-fn seed_overdue_large_backup(
+fn seed_overdue_backup(
     root: &Path,
     variant: &ResticVariant,
     sub: &str,
@@ -172,7 +167,7 @@ fn seed_overdue_large_backup(
     let (cfg_path, state_dir) = daemon_paths(root, sub);
     let repo_dir = root.join(sub).join("repo");
     let src_dir = root.join(sub).join("src");
-    write_incompressible_dataset(&src_dir, 192, 4 * 1024 * 1024);
+    write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
     let (dest, password) = seed_local_destination(root, &variant.bin, "Large", &repo_dir);
     let mut backup =
         Backup::new("Large", Source::folder(&src_dir), dest.id.clone()).expect("backup");
@@ -192,7 +187,7 @@ fn seed_overdue_large_backup(
     let mut state = history
         .get_backup_runtime_state(&backup.id)
         .expect("runtime state");
-    state.baseline_at = Some(time::OffsetDateTime::now_utc() - time::Duration::days(2));
+    state.baseline_at = Some(NOW - time::Duration::days(2));
     history
         .upsert_backup_runtime_state(&backup.id, &state)
         .expect("seed baseline");
@@ -201,6 +196,45 @@ fn seed_overdue_large_backup(
 
 fn lock_files(repo_dir: &Path) -> usize {
     fs::read_dir(repo_dir.join("locks")).map_or(0, std::iter::Iterator::count)
+}
+
+struct PausedResticGuard(Vec<u32>);
+
+impl PausedResticGuard {
+    fn resume(mut self) {
+        while let Some(pid) = self.0.pop() {
+            send_signal(pid, "CONT");
+        }
+    }
+}
+
+impl Drop for PausedResticGuard {
+    fn drop(&mut self) {
+        for &pid in &self.0 {
+            drop(
+                Command::new("kill")
+                    .args(["-CONT", &pid.to_string()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status(),
+            );
+        }
+    }
+}
+
+/// Waits until real `restic` holds a hex lock file on `repo_dir` and pauses its PIDs.
+fn wait_and_pause_restic(repo_dir: &Path, repo_needle: &str) -> PausedResticGuard {
+    let locks_dir = repo_dir.join("locks");
+    wait_until_within(Duration::from_secs(20), "restic holds a lock", || {
+        find_lock_file(&locks_dir).is_some() && !processes_mentioning(repo_needle).is_empty()
+    });
+    let pids = processes_mentioning(repo_needle);
+    assert!(!pids.is_empty(), "precondition: restic runs");
+    let guard = PausedResticGuard(pids);
+    for &pid in &guard.0 {
+        send_signal(pid, "STOP");
+    }
+    guard
 }
 
 /// AC-M6-36-1 (a)–(e): a scheduled backup ends cleanly when the daemon process gets `SIGTERM`.
@@ -217,25 +251,25 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
             {
                 let sub = variant.sub("S36A");
                 let bus = variant.bus_name("S36A");
-                let (backup, repo_dir, password) = seed_overdue_large_backup(root, &variant, &sub);
+                let (backup, repo_dir, password) = seed_overdue_backup(root, &variant, &sub);
                 let (_, state_dir) = daemon_paths(root, &sub);
                 let repo_text = repo_dir.to_string_lossy().into_owned();
 
-                let mut daemon = BinaryDaemon::spawn(&binary, root, &sub, &bus, &[], &[]);
-                daemon.wait_ready();
-                wait_until_within(
-                    Duration::from_secs(20),
-                    "the catch-up backup holds a lock",
-                    || lock_files(&repo_dir) > 0,
+                let mut daemon = BinaryDaemon::spawn(
+                    &binary,
+                    root,
+                    &sub,
+                    &bus,
+                    &["--fake-now", NOW_RFC3339],
+                    &[],
                 );
-                wait_until_within(Duration::from_secs(5), "precondition: restic runs", || {
-                    !processes_mentioning(&repo_text).is_empty()
-                });
+                daemon.wait_ready();
+                let paused = wait_and_pause_restic(&repo_dir, &repo_text);
 
                 send_signal(daemon.pid(), "TERM");
+                paused.resume();
                 let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
 
-                // (a) restic has ended, and it saw the signal.
                 assert!(
                     processes_mentioning(&repo_text).is_empty(),
                     "AC-M6-36-1 (a): no restic left on {repo_text} ({}):\n{}",
@@ -257,7 +291,6 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     "AC-M6-36-1 (a): restic logs the SIGTERM ({}): {log}",
                     variant.label
                 );
-                // (b) no lock left.
                 let locks = restic_cmd(&variant.bin, &repo_dir, &password)
                     .args(["list", "locks", "--no-lock", "--no-cache"])
                     .output()
@@ -269,7 +302,6 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     "AC-M6-36-1 (b): no lock in the repository ({})",
                     variant.label
                 );
-                // (c) interrupted with an end time, written by the ending daemon.
                 assert_eq!(
                     run.status(),
                     RunStatus::Interrupted,
@@ -287,7 +319,6 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     "AC-M6-36-1 (c): end time ({})",
                     variant.label
                 );
-                // (d) the slot is not handled: no backoff, no failure, no failure notification.
                 let rs = runtime_state(&state_dir, &backup.id);
                 assert_eq!(rs.backoff_attempt, 0, "AC-M6-36-1 (d): no backoff");
                 assert_eq!(rs.last_failure_at, None, "AC-M6-36-1 (d): no failure");
@@ -297,11 +328,16 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                         "AC-M6-36-1 (d): no {event} notification"
                     );
                 }
-                // (e) exit code 0.
                 assert_eq!(status.code(), Some(0), "AC-M6-36-1 (e) ({})", variant.label);
 
-                // (d) after a restart the backup runs again at once.
-                let mut again = BinaryDaemon::spawn(&binary, root, &sub, &bus, &[], &[]);
+                let mut again = BinaryDaemon::spawn(
+                    &binary,
+                    root,
+                    &sub,
+                    &bus,
+                    &["--fake-now", NOW_RFC3339],
+                    &[],
+                );
                 again.wait_ready();
                 wait_until_within(Duration::from_secs(20), "the backup runs again", || {
                     runs_of(&history_runs(&state_dir), |r| {
@@ -318,12 +354,126 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
     );
 }
 
-/// The in-process daemon of the AC-M6-36-2/-3 tests, with the `SIGTERM` handler of this
-/// process and the restic wrapper as its restic.
+/// AC-M1-10-1 & AC-M1-10-3: `CancelRun` sends `SIGTERM` to real restic while it holds a lock,
+/// ends the run `Cancelled` (in `RunUpdated` and `GetRunDetail`), and leaves zero locks.
+#[test]
+fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks() {
+    run_isolated_test(
+        "ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks",
+        "KESTIC_M1_S10_CANCEL",
+        |root| {
+            for (label, restic_bin) in restic_binaries_latest() {
+                let sub = root.join(label);
+                let repo_dir = sub.join("repo");
+                let src_dir = sub.join("src");
+                fs::create_dir_all(&repo_dir).expect("mkdir repo");
+                write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
+
+                let bus_name = kestic_test_support::bus::test_bus_name("CancelTest_", label);
+                let daemon = spawn_test_daemon(
+                    root,
+                    TestDaemonOpts::on_request(label, &bus_name, &restic_bin),
+                );
+                let client = &daemon.client;
+
+                let dest = Destination::new(
+                    format!("Cancel Repo ({label})"),
+                    DestinationKind::Local {
+                        path: repo_dir.clone(),
+                    },
+                )
+                .expect("valid dest");
+                let repo_password = connect_local_repo(client, &restic_bin, &dest);
+
+                let backup = Backup::new(
+                    format!("Dataset ({label})"),
+                    Source::folder(&src_dir),
+                    dest.id,
+                )
+                .expect("valid backup");
+                let backup_id = client.add_backup(&backup).expect("add backup");
+
+                let signals = KesticSignalCollector::start(
+                    &bus_name,
+                    KESTIC_OBJECT_PATH,
+                    KESTIC_INTERFACE_V1,
+                );
+
+                let run_id = client.start_backup(&backup_id).expect("StartBackup");
+                let repo_text = repo_dir.to_string_lossy().into_owned();
+                let paused = wait_and_pause_restic(&repo_dir, &repo_text);
+
+                client.cancel_run(&run_id).expect("CancelRun");
+                paused.resume();
+
+                let captured = signals.wait_until(Duration::from_secs(15), |sigs| {
+                    sigs.iter().any(|s| {
+                        if let CapturedKesticSignal::RunUpdated(json) = s
+                            && let Ok(run) = serde_json::from_str::<Run>(json)
+                        {
+                            return run.id().as_str() == run_id
+                                && run.status() != RunStatus::Running;
+                        }
+                        false
+                    })
+                });
+                let final_run = captured
+                    .iter()
+                    .rev()
+                    .find_map(|s| {
+                        if let CapturedKesticSignal::RunUpdated(json) = s
+                            && let Ok(run) = serde_json::from_str::<Run>(json)
+                            && run.id().as_str() == run_id
+                            && run.status() != RunStatus::Running
+                        {
+                            return Some(run);
+                        }
+                        None
+                    })
+                    .expect("final RunUpdated");
+                assert_eq!(
+                    final_run.status(),
+                    RunStatus::Cancelled,
+                    "[{label}] expected Cancelled status after CancelRun, got {:?}",
+                    final_run.status()
+                );
+                let detail = client.get_run_detail(&run_id).expect("GetRunDetail");
+                assert_eq!(detail.run.status(), RunStatus::Cancelled);
+
+                let locks_out = Command::new(&restic_bin)
+                    .args([
+                        "-r",
+                        &repo_dir.to_string_lossy(),
+                        "list",
+                        "locks",
+                        "--no-lock",
+                    ])
+                    .env("RESTIC_PASSWORD", &repo_password)
+                    .env("RESTIC_CACHE_DIR", sub.join("restic-cache"))
+                    .output()
+                    .expect("restic list locks");
+                assert!(
+                    locks_out.status.success(),
+                    "[{label}] restic list locks failed: {}",
+                    String::from_utf8_lossy(&locks_out.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&locks_out.stdout).trim(),
+                    "",
+                    "[{label}] expected 0 locks after SIGTERM cancel"
+                );
+
+                daemon.stop();
+                let _ = fs::remove_dir_all(&sub);
+            }
+        },
+    );
+}
+
 struct SignalRig {
-    daemon: M3Daemon,
+    daemon: TestDaemon,
     wrapper: ResticWrapper,
-    clock: Arc<kestic_core::clock::FakeClock>,
+    clock: Arc<FakeClock>,
     _fakes: StdFakes,
 }
 
@@ -331,10 +481,10 @@ fn signal_rig(root: &Path, sub: &str, bus: &str, variant: &ResticVariant) -> Sig
     let stop = install_stop_signal().expect("SIGTERM handler");
     let fakes = StdFakes::start_with_power(false, 80.0);
     let wrapper = ResticWrapper::create(&root.join(sub).join("wrapper"), &variant.bin);
-    let clock = Arc::new(kestic_core::clock::FakeClock::new(NOW));
-    let mut opts = M3DaemonOpts::new(sub, bus, &wrapper.path, clock.clone());
+    let clock = Arc::new(FakeClock::new(NOW));
+    let mut opts = TestDaemonOpts::new(sub, bus, &wrapper.path, clock.clone());
     opts.stop_signal = Some(stop);
-    let daemon = spawn_m3_daemon(root, opts);
+    let daemon = spawn_test_daemon(root, opts);
     SignalRig {
         daemon,
         wrapper,
@@ -343,9 +493,8 @@ fn signal_rig(root: &Path, sub: &str, bus: &str, variant: &ResticVariant) -> Sig
     }
 }
 
-/// Sends `SIGTERM` to this test process (the in-process daemon's handler) and returns when.
-fn signal_self() -> (Instant, u128) {
-    let at = (Instant::now(), now_ms());
+fn signal_self() -> Instant {
+    let at = Instant::now();
     send_signal(std::process::id(), "TERM");
     at
 }
@@ -367,8 +516,6 @@ fn restore_request(dest: &Destination, snapshot_id: &str, target: RestoreTarget)
     }
 }
 
-/// Every D-Bus call that would start restic, made while the daemon stops; returns how many the
-/// daemon answered with an error.
 fn calls_that_would_start_restic(
     client: &KesticClient,
     a: &Destination,
@@ -435,7 +582,6 @@ fn calls_that_would_start_restic(
     ]
 }
 
-/// What the daemon of the AC-M6-36-2 test is busy with when the signal comes.
 struct Busy {
     a: LocalBackupFixture,
     a2: Backup,
@@ -448,13 +594,9 @@ struct Busy {
     _mock: kestic_test_support::release_mock::ReleaseMock,
 }
 
-/// Destination A: maintenance (its `forget` lingers 3 s after `SIGTERM`), a restore waiting
-/// behind it and both backups in the queue; destination B: a backup and a restore; plus a
-/// snapshot query, a connection test and a restic installation.
 fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
     let client = &rig.daemon.client;
     let wrapper = &rig.wrapper;
-    // Destination A: a backup with `forget` pending, a second backup, a snapshot.
     let a = add_local_backup(client, &variant.bin, root, "S36B", "A1", |_| {});
     let a2 = add_folder_backup(client, &root.join("S36B/src-A2"), &a.dest.id, "A2", |_| {});
     let snap_a = backup_dir(
@@ -478,7 +620,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
         })
     });
     wrapper.clear_fail("forget");
-    // Destination B: a backup and a snapshot.
     let b = add_local_backup(client, &variant.bin, root, "S36B", "B1", |_| {});
     let snap_b = backup_dir(
         &variant.bin,
@@ -492,8 +633,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
         },
     );
 
-    // A: maintenance holds the exclusive lock (its `forget` lingers 3 s after SIGTERM),
-    // a restore waits behind it.
     wrapper.hold_lingering("forget", Some(Duration::from_secs(3)), false);
     client
         .run_destination_maintenance(a.dest.id.as_str())
@@ -506,7 +645,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
             new_folder(root, "restore-a"),
         ))
         .expect("restore A waits");
-    // B: a backup and a restore run.
     wrapper.hold("backup");
     client.start_backup(&b.backup_id_str).expect("B1 backup");
     wrapper.wait_for('S', "backup", 2, Duration::from_secs(10));
@@ -519,7 +657,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
         ))
         .expect("restore B");
     wrapper.wait_for('S', "restore", 1, Duration::from_secs(10));
-    // A snapshot query and a connection test.
     wrapper.hold("ls");
     client
         .start_snapshot_query(&SnapshotQueryRequest::ls(b.dest.id.as_str(), &snap_b, "/"))
@@ -535,7 +672,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
             .is_ok_and(|r| r.ok)
     });
     wrapper.wait_for('S', "cat", 1, Duration::from_secs(10));
-    // A restic installation downloads from a server that stalls.
     let key = TestSigningKey::generate("kestic-test-release");
     let files = ReleaseFiles::signed("0.99.0", &key);
     let archive = asset_path("0.99.0", &files.archive_name("amd64"));
@@ -554,7 +690,6 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
     let managed = app_managed_binary(&data_dir);
     fs::create_dir_all(managed.parent().expect("managed dir")).expect("mkdir managed dir");
     fs::write(&managed, b"previous restic").expect("write previous app-managed restic");
-    // Both backups of A wait in its queue.
     client.start_all_backups().expect("start all");
     let a2_state_before = runtime_state(&rig.daemon.state_dir, &a2.id);
 
@@ -596,18 +731,11 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                 _mock,
             } = make_busy(root, &rig, &variant);
 
-            // Every held call has logged its start, so the count of restic calls on a
-            // repository is complete here; a time stamp would not do, since restic runs in the
-            // idle I/O class and its wrapper's log lines can come late under load.
             let repo_calls_before = wrapper.started_repo_count();
             signal_self();
-            // While the daemon stops (A's `forget` lingers): a backup becomes due, and every
-            // call that would start restic is made. The daemon stops once it sends restic
-            // `SIGTERM`.
             wait_until_within(Duration::from_secs(5), "restic forget gets SIGTERM", || {
                 !wrapper.of('T', "forget").is_empty()
             });
-            // Read first: the fake clock keeps a finished installation for ten minutes only.
             let install = client
                 .get_restic_install_status(&install_id)
                 .expect("install status");
@@ -621,19 +749,17 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                 &a2.id,
                 &snap_b,
             );
-            let calls_done_ms = now_ms();
+            let still_stopping = client.get_state();
+            assert!(
+                still_stopping.is_ok(),
+                "precondition: the calls came while the daemon was stopping: {still_stopping:?}"
+            );
 
             let state_dir = rig.daemon.state_dir.clone();
             let outcome = rig.daemon.wait_stopped(Duration::from_secs(15));
             assert_eq!(outcome, Ok(DaemonOutcome::RanAndStopped));
             assert!(!tester.join().expect("connection test thread"));
-            let forget_end = wrapper.of('E', "forget");
-            assert!(
-                forget_end.last().is_some_and(|e| e.at_ms > calls_done_ms),
-                "precondition: the calls came while the daemon was stopping"
-            );
 
-            // (a) each restic process got SIGTERM.
             for sub in ["forget", "backup", "restore", "ls", "cat"] {
                 assert!(
                     !wrapper.of('T', sub).is_empty(),
@@ -641,8 +767,6 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                     wrapper.entries()
                 );
             }
-            // (b) runs with a history row end as interrupted with an end time; the queued backup
-            // gets none.
             let runs = history_runs(&state_dir);
             let maintenance = runs_of(&runs, |r| {
                 r.kind() == RunKind::Maintenance && r.destination_id() == &a.dest.id
@@ -685,7 +809,6 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                 a2_state_before,
                 "AC-M6-36-2 (b): the queued backup stays due"
             );
-            // (c) nothing started after the signal.
             assert_eq!(
                 wrapper.started_repo_count(),
                 repo_calls_before,
@@ -698,7 +821,6 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                     "AC-M6-36-2 (c): {call} is refused while the daemon stops"
                 );
             }
-            // (d) the installation is cancelled; the app-managed restic is unchanged.
             assert_eq!(install.state, "cancelled", "AC-M6-36-2 (d)");
             assert_eq!(
                 fs::read(&managed).expect("app-managed restic"),
@@ -748,8 +870,7 @@ fn ac_m6_36_2_e_forget_interrupted_keeps_forget_pending() {
     );
 }
 
-/// AC-M6-36-3 (a)–(e): one deadline for all restic processes, then `SIGKILL` of what is left
-/// with everything it started.
+/// AC-M6-36-3 (a)–(e): one deadline for all restic processes, then `SIGKILL` of what is left.
 #[test]
 fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
     run_isolated_test_with_keyring(
@@ -762,8 +883,6 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
             let wrapper = &rig.wrapper;
             let first = add_local_backup(client, &variant.bin, root, "S36C", "Slow", |_| {});
             let second = add_local_backup(client, &variant.bin, root, "S36C", "Stuck", |_| {});
-            // The backup of the first destination ends 4 s after SIGTERM; the `forget` of a
-            // maintenance on the second never ends and has a child holding its stdout.
             wrapper.fail("forget", 1, "forget fails");
             client
                 .start_backup(&second.backup_id_str)
@@ -791,15 +910,11 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
             let stuck = wrapper.lingering_pids("forget");
             assert_eq!(stuck.len(), 2, "precondition: call and child: {stuck:?}");
 
-            let (signal_at, _) = signal_self();
+            let signal_at = signal_self();
             wait_until_within(Duration::from_secs(13), "the stuck tree is killed", || {
                 stuck.iter().all(|pid| !is_process_alive(*pid))
             });
             let killed_after = signal_at.elapsed();
-            // A lingering call that ends by itself logs its end with exit code 143; a killed one
-            // logs nothing. The real restic calls before ended with other codes, and their log
-            // lines may come late: restic runs in the idle I/O class, so under load the wrapper's
-            // `E` line of an earlier call can carry a time after the signal.
             let ended_itself = |sub: &str| {
                 wrapper
                     .of('E', sub)
@@ -810,7 +925,6 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
             let outcome = rig.daemon.wait_stopped(Duration::from_secs(15));
             let ended_after = signal_at.elapsed();
 
-            // (a) the slow one ended by itself and removed its marker.
             assert_eq!(
                 ended_itself("backup"),
                 1,
@@ -821,7 +935,6 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
                 !wrapper.lock_marker("backup").exists(),
                 "AC-M6-36-3 (a): marker removed"
             );
-            // (b) the stuck tree got SIGKILL at the deadline.
             assert!(
                 killed_after >= Duration::from_secs(9) && killed_after <= Duration::from_secs(11),
                 "AC-M6-36-3 (b): killed {killed_after:?} after the signal"
@@ -832,11 +945,9 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
                 "AC-M6-36-3 (b): killed, not ended: {:?}",
                 wrapper.entries()
             );
-            // (c) nothing of both trees is left.
             for pid in stuck.iter().chain(wrapper.lingering_pids("backup").iter()) {
                 assert!(!is_process_alive(*pid), "AC-M6-36-3 (c): {pid} is gone");
             }
-            // (d) both runs interrupted.
             let runs = history_runs(&daemon_paths(root, "S36C").1);
             let slow = runs_of(&runs, |r| r.backup_id() == Some(&first.backup.id));
             let maint = runs_of(&runs, |r| {
@@ -854,7 +965,6 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
                 RunStatus::Interrupted,
                 "AC-M6-36-3 (d) maintenance"
             );
-            // (e) the daemon ends within 15 s.
             assert_eq!(outcome, Ok(DaemonOutcome::RanAndStopped), "AC-M6-36-3 (e)");
             assert!(
                 ended_after <= Duration::from_secs(15),
@@ -890,7 +1000,7 @@ fn ac_m6_36_4_d_second_sigterm_keeps_the_deadline() {
                 .wait_for('P', "backup", 1, Duration::from_secs(10));
             let stuck = rig.wrapper.lingering_pids("backup");
 
-            let (signal_at, _) = signal_self();
+            let signal_at = signal_self();
             // quiet window: the second signal comes 4 s into the common 10 s limit
             thread::sleep(Duration::from_secs(4));
             signal_self();
@@ -922,7 +1032,6 @@ fn ac_m6_36_4_sigterm_lifecycle() {
             let binary = find_kestic_binary();
             let bus = "net.daester.Kestic.S36L";
 
-            // (a) idle: exit 0 within 2 s.
             let mut idle =
                 BinaryDaemon::spawn(&binary, root, "idle", bus, &["--no-scheduler"], &[]);
             idle.wait_ready();
@@ -934,17 +1043,18 @@ fn ac_m6_36_4_sigterm_lifecycle() {
                 "AC-M6-36-4 (a): ended after {took:?}"
             );
 
-            // (b) bus name and instance lock are free: a second daemon takes over.
-            let second = BinaryDaemon::spawn(&binary, root, "idle", bus, &["--no-scheduler"], &[]);
+            let mut second =
+                BinaryDaemon::spawn(&binary, root, "idle", bus, &["--no-scheduler"], &[]);
             second.wait_ready();
             let client = KesticClient::from_connection(sni.clone(), bus, KESTIC_OBJECT_PATH);
             assert!(
                 client.is_bus_owned().expect("bus owned"),
                 "AC-M6-36-4 (b): the second daemon owns the name"
             );
-            drop(second);
+            send_signal(second.pid(), "TERM");
+            let (second_status, _) = wait_exit(&mut second.child, Duration::from_secs(10));
+            assert_eq!(second_status.code(), Some(0));
 
-            // (c) during the start: exit 0 within 5 s, and it never got ready.
             let mut starting = BinaryDaemon::spawn(
                 &binary,
                 root,
@@ -968,7 +1078,6 @@ fn ac_m6_36_4_sigterm_lifecycle() {
                 "AC-M6-36-4 (c): it never got ready"
             );
 
-            // (e) a replaced binary is not started after the signal.
             let bin_dir = root.join("bin");
             fs::create_dir_all(&bin_dir).expect("mkdir bin");
             let installed = bin_dir.join("kestic");
@@ -1003,7 +1112,7 @@ fn ac_m6_36_4_sigterm_lifecycle() {
 }
 
 /// Issue #482: confirming quit (`ConfirmQuit`) while a backup is running interrupts it with
-/// `InterruptionReason::Stop` instead of `Cancelled` or a reasonless crash-recovery entry.
+/// `InterruptionReason::Stop`.
 #[test]
 fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
     run_isolated_test_with_keyring(
@@ -1039,7 +1148,6 @@ fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
     );
 }
 
-/// Direct child PIDs of `parent` from `/proc`.
 fn direct_children_of(parent: u32) -> Vec<u32> {
     fs::read_dir("/proc")
         .expect("read /proc")
@@ -1058,14 +1166,13 @@ fn direct_children_of(parent: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Waits until a `restic` process working on `repo_dir` holds a lock file and has a live `ssh`
-/// transport child, returning `(restic_pids, ssh_children)`.
-fn wait_sftp_backup_active(repo_dir: &Path, repo_needle: &str) -> (Vec<u32>, Vec<u32>) {
+fn wait_and_pause_sftp_backup(repo_dir: &Path, repo_needle: &str) -> (PausedResticGuard, Vec<u32>) {
+    let locks_dir = repo_dir.join("locks");
     wait_until_within(
         Duration::from_secs(30),
         "SFTP backup holds a lock with live ssh child",
         || {
-            lock_files(repo_dir) > 0
+            find_lock_file(&locks_dir).is_some()
                 && processes_mentioning(repo_needle)
                     .into_iter()
                     .any(|p| !direct_children_of(p).is_empty())
@@ -1078,10 +1185,13 @@ fn wait_sftp_backup_active(repo_dir: &Path, repo_needle: &str) -> (Vec<u32>, Vec
         .collect();
     assert!(!restic_pids.is_empty(), "precondition: restic runs");
     assert!(!ssh_pids.is_empty(), "precondition: ssh transport runs");
-    (restic_pids, ssh_pids)
+    let guard = PausedResticGuard(restic_pids);
+    for &pid in &guard.0 {
+        send_signal(pid, "STOP");
+    }
+    (guard, ssh_pids)
 }
 
-/// Verifies zero locks remain in `repo_dir` (`restic list locks` + exclusive `restic check`).
 fn assert_no_sftp_locks_and_exclusive_ok(
     restic_bin: &Path,
     repo_dir: &Path,
@@ -1116,8 +1226,7 @@ fn assert_no_sftp_locks_and_exclusive_ok(
 }
 
 /// #485-1c: cancelling a running SFTP backup (`CancelRun`) and sending `SIGTERM` to `kestic daemon`
-/// during a running SFTP backup both keep `ssh` alive while `restic` removes its lock, leaving
-/// zero locks and no leftover processes.
+/// during a running SFTP backup both keep `ssh` alive while `restic` removes its lock.
 #[test]
 fn sftp_cancel_and_daemon_sigterm_leave_no_stale_locks() {
     run_isolated_test_with_keyring(
@@ -1140,7 +1249,7 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let dir = root.join(&sub);
     let repo_dir = dir.join("repo");
     let src_dir = dir.join("src");
-    write_incompressible_dataset(&src_dir, 128, 4 * 1024 * 1024);
+    write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
 
     let server = SftpServerGuard::start(&dir.join("sshd"));
     let kh_paths = KnownHostsPaths::from_env().expect("known_hosts paths");
@@ -1198,8 +1307,9 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let cancel_run_id = client
         .start_backup(backup.id.as_str())
         .expect("start backup for cancel");
-    let (_, ssh_pids_cancel) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+    let (paused_cancel, ssh_pids_cancel) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
     client.cancel_run(&cancel_run_id).expect("cancel SFTP run");
+    paused_cancel.resume();
     wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
         history_runs(&state_dir)
             .iter()
@@ -1236,8 +1346,9 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let term_run_id = client
         .start_backup(backup.id.as_str())
         .expect("start backup for SIGTERM");
-    let (_, ssh_pids_term) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+    let (paused_term, ssh_pids_term) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
     send_signal(daemon.pid(), "TERM");
+    paused_term.resume();
     let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
     assert_eq!(
         status.code(),

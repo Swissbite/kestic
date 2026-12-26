@@ -4,7 +4,7 @@
 //! M6-S35: shared test helpers instead of hand-written copies (waits, child guards, config,
 //! port and bus name), and polls instead of fixed sleeps in the Rust tests.
 
-use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::process::{KillOnDrop, is_process_alive, output_within};
 use kestic_test_support::wait::{poll_within, try_poll_within, wait_until_within};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
@@ -259,8 +259,8 @@ fn ac_m6_35_2_guards_and_listed_tests_use_kill_on_drop() {
 
     // (b) the tests that leaked children on panic use KillOnDrop
     for rel in [
-        "daemon/tests/it/m1_s12_autostart.rs",
-        "daemon/tests/it/m1_s11_tray_notify.rs",
+        "daemon/tests/it/dbus_lifecycle/autostart_watch_pdeathsig.rs",
+        "daemon/tests/it/tray_notify/tray_and_menus.rs",
         "core/tests/it/restic/errors_and_locks_restic.rs",
     ] {
         let text = fs::read_to_string(workspace_root().join(rel)).expect("read test");
@@ -368,23 +368,30 @@ fn long_sleeps(text: &str) -> Vec<(usize, u64, bool)> {
 #[test]
 fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
     let sources = test_sources();
-    let regressions = "daemon/tests/it/m3_daemon_regressions.rs";
-    let text = &sources
-        .iter()
-        .find(|s| s.rel == regressions)
-        .expect("regression tests")
-        .text;
+    let scheduler_regressions = [
+        "daemon/tests/it/schedule/conditions_and_sources.rs",
+        "daemon/tests/it/schedule/locks_and_exit_codes.rs",
+        "daemon/tests/it/schedule/pause_sleep_catchup.rs",
+        "daemon/tests/it/schedule/queue_and_maintenance.rs",
+    ];
 
     // (b) the quiet windows of the regression tests count scheduler ticks instead of sleeping
-    assert_eq!(
-        long_sleeps(text),
-        Vec::new(),
-        "{regressions} has no fixed sleeps of 200 ms or more"
-    );
-    assert!(
-        text.contains(".wait_ticks("),
-        "{regressions} waits for scheduler ticks"
-    );
+    for rel in scheduler_regressions {
+        let text = &sources
+            .iter()
+            .find(|s| s.rel == rel)
+            .expect("regression tests")
+            .text;
+        assert_eq!(
+            long_sleeps(text),
+            Vec::new(),
+            "{rel} has no fixed sleeps of 200 ms or more"
+        );
+        assert!(
+            text.contains(".wait_ticks("),
+            "{rel} waits for scheduler ticks"
+        );
+    }
 
     // (c) every other fixed sleep of 200 ms or more is a declared quiet window; the rest poll
     let unmarked: Vec<String> = sources
@@ -401,5 +408,46 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
         unmarked.is_empty(),
         "fixed sleeps without a `// quiet window` comment (poll instead):\n{}",
         unmarked.join("\n")
+    );
+}
+
+/// Issue #180, item 5: the child of an isolated test that hangs is killed after its limit:
+/// (a) the run is reported as timed out, (b) soon after the limit, (c) with the child's output,
+/// and (d) the processes the child started are killed too.
+#[test]
+fn isolated_test_child_is_killed_after_its_limit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let pid_file = dir.path().join("grandchild.pid");
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
+        .arg(r#"sleep 60 & echo $! > "$1"; echo started; wait"#)
+        .arg("sh")
+        .arg(&pid_file);
+    let started = Instant::now();
+    let out = output_within(cmd, Duration::from_millis(500));
+    let elapsed = started.elapsed();
+    assert!(out.timed_out, "(a) the hung child is reported as timed out");
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "(b) the child is killed soon after the limit: {elapsed:?}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "started\n",
+        "(c) the output up to the kill is kept"
+    );
+    let grandchild: u32 = fs::read_to_string(&pid_file)
+        .expect("grandchild pid")
+        .trim()
+        .parse()
+        .expect("grandchild pid number");
+    wait_until_within(
+        Duration::from_secs(5),
+        "(d) the process the child started is killed",
+        || !is_process_alive(grandchild),
+    );
+    assert!(
+        !is_process_alive(grandchild),
+        "(d) the process the child started is killed"
     );
 }
