@@ -293,6 +293,7 @@ pub(in crate::service) struct ProbeCache {
     pub(in crate::service) last_availability_check: Option<OffsetDateTime>,
     pub(in crate::service) dest_availability: HashMap<DestinationId, DestinationAvailabilityDto>,
     dest_availability_seq: HashMap<DestinationId, u64>,
+    dest_probe_write_seq: HashMap<DestinationId, u64>,
     pub(in crate::service) source_availability: HashMap<BackupId, SourceCheckResult>,
     pub(in crate::service) availability_probe_in_flight: bool,
     /// The background check of the destinations only restic can reach is running.
@@ -327,6 +328,8 @@ impl ProbeCache {
     ) {
         let seq = self.dest_availability_seq.entry(id.clone()).or_insert(0);
         *seq = seq.wrapping_add(1);
+        let write_seq = self.dest_probe_write_seq.entry(id.clone()).or_insert(0);
+        *write_seq = write_seq.wrapping_add(1);
         self.dest_availability.insert(id, dto);
     }
 
@@ -338,12 +341,16 @@ impl ProbeCache {
         id: DestinationId,
         dto: DestinationAvailabilityDto,
     ) {
+        let write_seq = self.dest_probe_write_seq.entry(id.clone()).or_insert(0);
+        *write_seq = write_seq.wrapping_add(1);
         self.dest_availability.insert(id, dto);
     }
 
     pub(in crate::service) fn remove_dest_availability(&mut self, id: &DestinationId) {
         let seq = self.dest_availability_seq.entry(id.clone()).or_insert(0);
         *seq = seq.wrapping_add(1);
+        let write_seq = self.dest_probe_write_seq.entry(id.clone()).or_insert(0);
+        *write_seq = write_seq.wrapping_add(1);
         self.dest_availability.remove(id);
         self.removable_connected.remove(id);
         self.dest_uuid_mismatch.remove(id);
@@ -354,11 +361,16 @@ impl ProbeCache {
         self.dest_availability_seq.get(id).copied().unwrap_or(0)
     }
 
+    pub(in crate::service) fn dest_probe_write_seq(&self, id: &DestinationId) -> u64 {
+        self.dest_probe_write_seq.get(id).copied().unwrap_or(0)
+    }
+
     pub(in crate::service) fn new(cached_probe: ProbeTuple) -> Self {
         Self {
             last_availability_check: None,
             dest_availability: HashMap::new(),
             dest_availability_seq: HashMap::new(),
+            dest_probe_write_seq: HashMap::new(),
             source_availability: HashMap::new(),
             availability_probe_in_flight: false,
             restic_availability_in_flight: false,

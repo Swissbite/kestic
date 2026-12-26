@@ -227,6 +227,7 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
     let cfg = DaemonRunConfig {
         config_path: Some(dir.path().join("config.toml")),
         state_dir: Some(dir.path().join("state")),
+        secret_store: Some(Arc::new(kestic_core::secrets::InMemorySecretStore::new())),
         clock: Arc::new(FakeClock::new(now)),
         enable_scheduler: false,
         monitor_bus: crate::monitors::MonitorBusConfig {

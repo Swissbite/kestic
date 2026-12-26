@@ -198,7 +198,7 @@ struct Accepted {
 struct PreCheckRemovableState {
     was_connected: Option<bool>,
     was_uuid_mismatch: bool,
-    availability_seq: u64,
+    probe_write_seq: u64,
     availability_detail: Option<String>,
 }
 
@@ -261,7 +261,7 @@ fn prepare_destination_update<'a>(
     let pre_check_removable = PreCheckRemovableState {
         was_connected: guard.probes.removable_connected.get(&updated.id).copied(),
         was_uuid_mismatch: guard.probes.dest_uuid_mismatch.contains(&updated.id),
-        availability_seq: guard.probes.dest_availability_seq(&updated.id),
+        probe_write_seq: guard.probes.dest_probe_write_seq(&updated.id),
         availability_detail: guard
             .probes
             .dest_availability
@@ -901,45 +901,14 @@ fn save_update(
         let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
     }
     if let Some(meta) = detected_removable {
-        if meta.is_removable {
-            let current_connected = guard.probes.removable_connected.get(&updated.id).copied();
-            let current_mismatch = guard.probes.dest_uuid_mismatch.contains(&updated.id);
-            let current_seq = guard.probes.dest_availability_seq(&updated.id);
-            let current_detail = guard
-                .probes
-                .dest_availability
-                .get(&updated.id)
-                .and_then(|a| a.detail.as_deref());
-            let disconnected_meanwhile = !path_changed
-                && current_connected == Some(false)
-                && (!pre_check.was_uuid_mismatch
-                    || !current_mismatch
-                    || current_seq != pre_check.availability_seq
-                    || current_detail != pre_check.availability_detail.as_deref());
-            if !disconnected_meanwhile {
-                let now = guard.clock.now_utc();
-                let mut ds = guard.load_destination_maintenance_state(&updated.id);
-                ds.last_connected_at = Some(now);
-                ds.last_unplugged_reminded_at = None;
-                let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
-                guard
-                    .probes
-                    .removable_connected
-                    .insert(updated.id.clone(), true);
-                guard.probes.dest_uuid_mismatch.remove(&updated.id);
-                guard.probes.record_dest_availability(
-                    updated.id.clone(),
-                    crate::dbus_api::DestinationAvailabilityDto {
-                        destination_id: updated.id.as_str().to_string(),
-                        reachable: true,
-                        detail: None,
-                        checked_at_unix: now.unix_timestamp(),
-                    },
-                );
-            }
-        } else if !skip_stale_non_removable {
-            guard.probes.remove_dest_availability(&updated.id);
-        }
+        reconcile_removable_probe_after_save(
+            guard,
+            &updated.id,
+            &meta,
+            path_changed,
+            skip_stale_non_removable,
+            pre_check,
+        );
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the
@@ -976,6 +945,58 @@ fn save_update(
         .config
         .destination(&updated.id)
         .map_or_else(String::new, revision_of))
+}
+
+fn reconcile_removable_probe_after_save(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    meta: &crate::removable_drives::DetectedRemovableMetadata,
+    path_changed: bool,
+    skip_stale_non_removable: bool,
+    pre_check: &PreCheckRemovableState,
+) {
+    if !meta.is_removable {
+        if !skip_stale_non_removable {
+            guard.probes.remove_dest_availability(dest_id);
+        }
+        return;
+    }
+    let current_connected = guard.probes.removable_connected.get(dest_id).copied();
+    let current_mismatch = guard.probes.dest_uuid_mismatch.contains(dest_id);
+    let current_probe_seq = guard.probes.dest_probe_write_seq(dest_id);
+    let current_detail = guard
+        .probes
+        .dest_availability
+        .get(dest_id)
+        .and_then(|a| a.detail.as_deref());
+    let disconnected_meanwhile = !path_changed
+        && current_connected == Some(false)
+        && (pre_check.was_connected == Some(true)
+            || (current_probe_seq != pre_check.probe_write_seq
+                && !(pre_check.was_uuid_mismatch
+                    && current_mismatch
+                    && current_detail == pre_check.availability_detail.as_deref())));
+    if !disconnected_meanwhile {
+        let now = guard.clock.now_utc();
+        let mut ds = guard.load_destination_maintenance_state(dest_id);
+        ds.last_connected_at = Some(now);
+        ds.last_unplugged_reminded_at = None;
+        let _ = guard.store_destination_maintenance_state(dest_id, &ds);
+        guard
+            .probes
+            .removable_connected
+            .insert(dest_id.clone(), true);
+        guard.probes.dest_uuid_mismatch.remove(dest_id);
+        guard.probes.record_dest_availability(
+            dest_id.clone(),
+            crate::dbus_api::DestinationAvailabilityDto {
+                destination_id: dest_id.as_str().to_string(),
+                reachable: true,
+                detail: None,
+                checked_at_unix: now.unix_timestamp(),
+            },
+        );
+    }
 }
 
 #[cfg(test)]
