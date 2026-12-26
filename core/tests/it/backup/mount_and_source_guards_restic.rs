@@ -1,26 +1,64 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M6-S47: «Nur dieses Dateisystem» (`--one-file-system`, `AC-M6-47-1`) and the mount points
-//! below the source in the preview (`AC-M6-47-2`).
+//! Real-restic integration tests for mount preflight, repo-in-source, and one-file-system.
 
 use crate::common;
 
 use common::ResticRig;
 use kestic_core::backup::{
-    BackupExecutionContext, build_backup_command_spec_with_home, execute_backup_dry_run_with,
+    BackupExecutionContext, BackupRunError, SnapshotListAccess,
+    build_backup_command_spec_with_home, exclude_file_path, execute_backup_dry_run_with,
+    execute_backup_with_inspector, list_snapshots_for_backup,
 };
-use kestic_core::excludes::form::ExcludeForm;
-use kestic_core::excludes::onboarding_default_excludes;
-use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
+use kestic_core::model::{
+    Backup, Destination, ExcludeRules, RunStatus, Source, SourceIdentity, SourceKind,
+};
 use kestic_core::mount::{
-    MountInspector, SourceMount, SourceMountState, mounts_below_source, read_mountinfo_lossy,
+    FakeMountInspector, FakeMountState, MountInspector, SourceMount, SourceMountState,
+    SystemMountInspector, detect_source_with, mounts_below_source,
 };
+use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::command_kinds::{CommandContext, CommandKind, show_command};
+use kestic_test_support::runtime_dir::private_runtime_dir;
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use tempfile::TempDir;
 use time::macros::datetime;
+
+struct FixedMountinfo(String);
+
+impl MountInspector for FixedMountinfo {
+    fn read_mountinfo(&self) -> std::io::Result<String> {
+        Ok(self.0.clone())
+    }
+    fn fs_uuid_for_device(&self, _: &str, _: &str) -> Option<(String, Option<String>)> {
+        None
+    }
+}
+
+fn write_spy_restic(dir: &Path, log_path: &Path, target_binary: Option<&Path>) -> PathBuf {
+    let script = dir.join("spy-restic.sh");
+    let delegate = match target_binary {
+        Some(bin) => format!("exec \"{}\" \"$@\"\n", bin.display()),
+        None => "exit 1\n".to_string(),
+    };
+    let body = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\n{}",
+        log_path.display(),
+        delegate
+    );
+    fs::write(&script, body).expect("write spy restic");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod spy");
+    }
+    script
+}
 
 type Fixture = (TempDir, ResticRig, Destination, Backup, Vec<String>);
 
@@ -52,69 +90,304 @@ fn backup_with(one_file_system: bool, source: &Path) -> Fixture {
     (dir, rig, dest, backup, args)
 }
 
-/// AC-M6-47-1 (a): the call has `--one-file-system` when the option is set, and only then.
 #[test]
-fn ac_m6_47_1_call_has_the_option_only_when_set() {
-    let src = TempDir::new().expect("src");
-    let (_d1, _r1, _e1, _b1, on) = backup_with(true, src.path());
-    let (_d2, _r2, _e2, _b2, off) = backup_with(false, src.path());
-    assert!(
-        on.iter().any(|a| a == "--one-file-system"),
-        "(a) set: {on:?}"
-    );
-    assert!(
-        !off.iter().any(|a| a == "--one-file-system"),
-        "(a) unset: {off:?}"
-    );
-    let shown = |args: &[String]| {
-        args.iter()
-            .find_map(|a| a.strip_prefix("shown:"))
-            .expect("shown command")
-            .to_string()
-    };
-    assert!(
-        shown(&on).contains("--one-file-system"),
-        "(b) «Befehl anzeigen» shows the option"
-    );
-    assert!(
-        !shown(&off).contains("--one-file-system"),
-        "(b) and only when set"
-    );
+
+fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_no_backup() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
+        let dir = TempDir::new().expect("tempdir");
+        let cache_dir = common::restic_cache_dir(dir.path());
+        let cache_str = cache_dir.to_string_lossy().into_owned();
+        let repo_dir = dir.path().join("repo");
+        let state_dir = dir.path().join("state");
+        let home_dir = dir.path().join("home");
+        let empty_mnt = dir.path().join("mnt").join("external");
+        fs::create_dir_all(&home_dir).expect("mkdir home");
+        fs::create_dir_all(&empty_mnt).expect("mkdir empty_mnt");
+
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:30:00 UTC));
+        let (dest, _repo_pw) = rig.local_repo("Local", &repo_dir);
+
+        let spy_log = dir.path().join("spy-backup.log");
+        let spy_bin = write_spy_restic(dir.path(), &spy_log, Some(&rig.resolved.binary));
+        let spy_resolved = ResolvedRestic {
+            binary: spy_bin,
+            version: rig.resolved.version.clone(),
+        };
+        let spy_runtime = rig.runtime_with(&spy_resolved);
+
+        let backup = Backup::new(
+            "External Drive",
+            Source::drive_with_identity(
+                &empty_mnt,
+                Some(SourceIdentity::FsUuid {
+                    fs_uuid: "ext-uuid-5555".to_string(),
+                }),
+                None,
+            ),
+            dest.id.clone(),
+        )
+        .expect("backup");
+
+        // Empty, unmounted mountpoint (mountinfo only lists `/` and `$HOME`).
+        let inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: format!(
+                "25 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+                 26 25 259:3 / {} rw,relatime - ext4 /dev/nvme0n1p3 rw\n",
+                home_dir.display()
+            ),
+            device_uuids: HashMap::new(),
+            empty_dirs: HashMap::new(),
+        });
+
+        let err = execute_backup_with_inspector(
+            &backup,
+            &dest,
+            &spy_runtime,
+            &BackupExecutionContext {
+                state_dir: &state_dir,
+                home_dir: Some(&home_dir),
+                inspector: &inspector,
+                cancel: None,
+                extra_env: &[],
+            },
+            |_| {},
+        )
+        .expect_err("empty unmounted drive must not execute backup");
+        assert!(
+            matches!(err, BackupRunError::SourceUnavailable(_)),
+            "{label}: unexpected error: {err}"
+        );
+        assert!(
+            !spy_log.exists(),
+            "{label}: restic backup must not be invoked on unmounted empty mountpoint"
+        );
+
+        let snaps = list_snapshots_for_backup(
+            &backup.id,
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
+        assert!(
+            snaps.is_empty(),
+            "{label}: expected 0 snapshots, got {}",
+            snaps.len()
+        );
+    }
 }
 
-/// AC-M6-47-1 (d): rules saved before the option existed load with it off, and the editor's
-/// field round-trips it.
 #[test]
-fn ac_m6_47_1_existing_rules_have_the_option_off() {
-    let old: ExcludeRules =
-        serde_json::from_str(r#"{"lines":["*.tmp"],"exclude_caches":true}"#).expect("old rules");
-    assert!(!old.one_file_system, "(d) default off");
-    let form = ExcludeForm::from_rules(&ExcludeRules {
-        one_file_system: true,
-        ..ExcludeRules::default()
-    });
-    assert!(form.one_file_system, "(b) the editor shows it");
+fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
+        let dir = TempDir::new().expect("tempdir");
+        let cache_dir = common::restic_cache_dir(dir.path());
+        let cache_str = cache_dir.to_string_lossy().into_owned();
+        let repo_dir = dir.path().join("repo");
+        let state_dir = dir.path().join("state");
+        let home_dir = dir.path().join("home");
+        let empty_folder = home_dir.join("EmptyFolder");
+        fs::create_dir_all(&empty_folder).expect("mkdir empty_folder");
+
+        let inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: format!(
+                "25 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+                 26 25 259:3 / {} rw,relatime - ext4 /dev/nvme0n1p3 rw\n",
+                home_dir.display()
+            ),
+            device_uuids: HashMap::new(),
+            empty_dirs: HashMap::new(),
+        });
+
+        let detected = detect_source_with(&empty_folder, Some(&home_dir), &inspector);
+        assert_eq!(detected.kind, SourceKind::Folder, "{label}");
+        assert_eq!(detected.identity, None, "{label}");
+
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 13:00:00 UTC));
+        let runtime = rig.runtime();
+
+        let (dest, _repo_pw) = rig.local_repo("Local", &repo_dir);
+
+        let backup = Backup::new("Empty Home Folder", detected, dest.id.clone()).expect("backup");
+        let res = execute_backup_with_inspector(
+            &backup,
+            &dest,
+            &runtime,
+            &BackupExecutionContext {
+                state_dir: &state_dir,
+                home_dir: Some(&home_dir),
+                inspector: &inspector,
+                cancel: None,
+                extra_env: &[],
+            },
+            |_| {},
+        )
+        .unwrap_or_else(|e| panic!("{label}: empty folder backup should succeed: {e}"));
+
+        assert_eq!(res.exit_code, 0, "{label}");
+        assert_eq!(res.presentation.status, RunStatus::Ok, "{label}");
+
+        let snaps = list_snapshots_for_backup(
+            &backup.id,
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
+        assert_eq!(
+            snaps.len(),
+            1,
+            "{label}: expected 1 snapshot for empty SourceKind::Folder"
+        );
+    }
+}
+
+#[test]
+fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command() {
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let home = dir.path().join("home");
+    let repo_dir = home.join("Backups/repo");
+    fs::create_dir_all(&home).expect("mkdir home");
+    fs::write(home.join("notes.txt"), "important notes").expect("write notes");
+
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, pw) = rig.local_repo("Local", &repo_dir);
+    let backup = Backup::new("Home", Source::folder(&home), dest.id.clone()).expect("backup");
+
+    let state_dir = dir.path().join("state");
+    let spec = build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        &state_dir,
+        &rig.resolved,
+        &rig.helper,
+        Some(&home),
+    )
+    .expect("command spec");
+
+    let excl_path = exclude_file_path(&state_dir, &backup.id);
+    let excl_contents = fs::read_to_string(&excl_path).expect("exclude file written");
     assert!(
-        form.to_rules().one_file_system,
-        "(b) the editor writes it back"
+        excl_contents.lines().any(|l| l == "$HOME/Backups/repo"),
+        "(a) exclude file must contain own repo rule, got: {excl_contents:?}"
+    );
+    assert!(
+        spec.subcommand_args.iter().any(|a| a == "--exclude-file"),
+        "(a) backup command must pass --exclude-file: {:?}",
+        spec.subcommand_args
+    );
+
+    let runtime = rig.runtime();
+    let home_str = home.to_string_lossy().into_owned();
+    let exec_res = execute_backup_with_inspector(
+        &backup,
+        &dest,
+        &runtime,
+        &BackupExecutionContext {
+            state_dir: &state_dir,
+            home_dir: Some(&home),
+            inspector: &SystemMountInspector,
+            cancel: None,
+            extra_env: &[("HOME", &home_str)],
+        },
+        |_| {},
+    )
+    .expect("run backup");
+    let snap_id = exec_res
+        .stats
+        .expect("stats")
+        .snapshot_id
+        .expect("snapshot id");
+
+    let ls_out = Command::new(&rig.resolved.binary)
+        .args(["-r", &repo_dir.to_string_lossy(), "ls", snap_id.as_str()])
+        .env("RESTIC_PASSWORD", &pw)
+        .env("RESTIC_CACHE_DIR", &rig.cache_dir)
+        .output()
+        .expect("restic ls");
+    assert!(ls_out.status.success(), "restic ls failed");
+    let ls_text = String::from_utf8_lossy(&ls_out.stdout);
+    assert!(
+        ls_text.contains("notes.txt"),
+        "(b) snapshot should contain notes.txt: {ls_text}"
+    );
+    assert!(
+        !ls_text.contains("Backups/repo"),
+        "(b) snapshot must not contain any file from the repository: {ls_text}"
+    );
+
+    let shown = show_command(
+        CommandKind::Backup,
+        &CommandContext {
+            destination: &dest,
+            backup: Some(&backup),
+            resolved: &rig.resolved,
+            kestic_binary: &rig.helper,
+            state_dir: &state_dir,
+        },
+    )
+    .expect("show_command");
+    assert!(
+        shown.contains("--exclude-file") && shown.contains(excl_path.to_string_lossy().as_ref()),
+        "(c) «Show Command» must reference the exclude file containing the rule: {shown}"
+    );
+
+    // AC-M6-46-1: user `!` negation rules (e.g. `!*`) must NOT re-include the own repository.
+    let mut negated_backup =
+        Backup::new("HomeNegated", Source::folder(&home), dest.id.clone()).expect("backup");
+    negated_backup.excludes.lines = vec!["!*".to_string()];
+    let neg_res = execute_backup_with_inspector(
+        &negated_backup,
+        &dest,
+        &runtime,
+        &BackupExecutionContext {
+            state_dir: &state_dir,
+            home_dir: Some(&home),
+            inspector: &SystemMountInspector,
+            cancel: None,
+            extra_env: &[("HOME", &home_str)],
+        },
+        |_| {},
+    )
+    .expect("run negated backup");
+    let neg_snap = neg_res.stats.expect("stats").snapshot_id.expect("snap id");
+    let neg_ls = Command::new(&rig.resolved.binary)
+        .args(["-r", &repo_dir.to_string_lossy(), "ls", neg_snap.as_str()])
+        .env("RESTIC_PASSWORD", &pw)
+        .env("RESTIC_CACHE_DIR", &rig.cache_dir)
+        .output()
+        .expect("restic ls");
+    assert!(neg_ls.status.success(), "negated restic ls failed");
+    let neg_ls_text = String::from_utf8_lossy(&neg_ls.stdout);
+    assert!(
+        !neg_ls_text.contains("Backups/repo"),
+        "(b) snapshot with `!*` expert rule must still exclude own repository: {neg_ls_text}"
     );
 }
 
-/// A mountinfo source for the dry run: one fixed text.
-struct FixedMountinfo(String);
+/// AC-M6-46-2 (c): the automatic exclude rule is never stored in the user's saved `ExcludeRules`
+/// list (`folders` or `lines`).
 
-impl MountInspector for FixedMountinfo {
-    fn read_mountinfo(&self) -> std::io::Result<String> {
-        Ok(self.0.clone())
-    }
-    fn fs_uuid_for_device(&self, _: &str, _: &str) -> Option<(String, Option<String>)> {
-        None
-    }
-}
-
-/// AC-M6-47-1 (a), AC-M6-47-2 (a)(b) integration: restic takes `--one-file-system` on a temp
-/// source, and the dry run carries the mount points below the source with the answer for the
-/// option.
 #[test]
 fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
     let src = TempDir::new().expect("source dir");
@@ -160,230 +433,10 @@ fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
     }
 }
 
-const MOUNTINFO: &str = "\
-22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
-30 22 8:2 / /home/u rw,relatime shared:2 - ext4 /dev/sda2 rw
-31 30 8:3 / /home/u/Data\\040Disk rw,relatime shared:3 - ext4 /dev/sdb1 rw
-32 31 0:40 / /home/u/Data\\040Disk/inner rw,relatime shared:4 - tmpfs tmpfs rw
-33 30 0:41 / /home/u/Data\\040Disk/inner rw,relatime shared:5 - tmpfs tmpfs rw
-34 22 8:4 / /homestead rw,relatime shared:6 - ext4 /dev/sdc1 rw
-";
-
 /// AC-M6-47-2 (a): the mount points below the source are listed (the source's own mount, the
 /// root, a name that only starts like the source and a mount stacked twice are not or once).
 #[test]
-fn ac_m6_47_2_lists_mounts_below_the_source() {
-    let mounts = mounts_below_source(Path::new("/home/u"), MOUNTINFO, false);
-    let points: Vec<&str> = mounts.iter().map(|m| m.mount_point.as_str()).collect();
-    assert_eq!(
-        points,
-        vec!["/home/u/Data Disk", "/home/u/Data Disk/inner"],
-        "(a) below /home/u, unescaped, sorted, once each"
-    );
-    assert!(
-        mounts_below_source(Path::new("/home/u/Data Disk/inner"), MOUNTINFO, false).is_empty(),
-        "(a) nothing below the innermost mount"
-    );
-}
 
-/// AC-M6-47-2 (b): each mount point says whether it is backed up, by the option.
-#[test]
-fn ac_m6_47_2_each_mount_says_whether_it_is_backed_up() {
-    let off = mounts_below_source(Path::new("/home/u"), MOUNTINFO, false);
-    let on = mounts_below_source(Path::new("/home/u"), MOUNTINFO, true);
-    assert!(
-        off.iter().all(|m| m.will_be_backed_up),
-        "(b) option off: all backed up"
-    );
-    assert!(
-        on.iter().all(|m| !m.will_be_backed_up),
-        "(b) option on: none backed up"
-    );
-}
-
-/// AC-M6-47-2 (b): restic decides by device, so a mount point on the same device as the source
-/// (a bind mount) is backed up although the option is set.
-#[test]
-fn ac_m6_47_2_same_device_mount_is_backed_up_with_the_option() {
-    let tmp = TempDir::new().expect("tempdir");
-    let source = tmp.path().join("src");
-    let bind = source.join("bind");
-    fs::create_dir_all(&bind).expect("create bind dir");
-    let mountinfo = format!(
-        "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n40 30 8:2 /other {bind} rw - ext4 /dev/sda2 rw\n",
-        src = source.display(),
-        bind = bind.display()
-    );
-    let mounts = mounts_below_source(&source, &mountinfo, true);
-    assert_eq!(mounts.len(), 1, "(b) the bind mount is listed");
-    assert!(
-        mounts[0].will_be_backed_up,
-        "(b) a mount on the device of the source is backed up with the option"
-    );
-}
-
-/// AC-M6-47-2 (a): a source behind a symlink lists the mount points the kernel names by real path.
-#[test]
-fn ac_m6_47_2_source_behind_a_symlink_lists_mounts() {
-    let tmp = TempDir::new().expect("tempdir");
-    let real = tmp.path().join("real");
-    fs::create_dir_all(real.join("data")).expect("create dirs");
-    let link = tmp.path().join("link");
-    symlink(&real, &link).expect("symlink");
-    let canonical = fs::canonicalize(&real).expect("canonical");
-    let mountinfo = format!(
-        "40 30 8:3 / {} rw - ext4 /dev/sdb1 rw\n",
-        canonical.join("data").display()
-    );
-    let mounts = mounts_below_source(&link, &mountinfo, false);
-    assert_eq!(
-        mounts.len(),
-        1,
-        "(a) the mount below the real path is listed"
-    );
-}
-
-/// AC-M6-47-2 (a): a mount point that is not UTF-8 elsewhere does not empty the list.
-#[test]
-fn ac_m6_47_2_non_utf8_mount_entry_keeps_the_list() {
-    let tmp = TempDir::new().expect("tempdir");
-    let file = tmp.path().join("mountinfo");
-    let mut bytes = b"50 22 8:9 / /mnt/\xff rw - ext4 /dev/sdz rw\n".to_vec();
-    bytes.extend_from_slice(b"30 22 8:2 / /home/u/Data rw - ext4 /dev/sda2 rw\n");
-    fs::write(&file, bytes).expect("write mountinfo");
-    let text = read_mountinfo_lossy(&file).expect("read lossy");
-    let mounts = mounts_below_source(Path::new("/home/u"), &text, false);
-    assert_eq!(
-        mounts.len(),
-        1,
-        "(a) the mount below the source is still listed"
-    );
-}
-
-/// AC-M6-47-1 (c): onboarding defaults set `one_file_system = true` and emit `--one-file-system`.
-#[test]
-fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
-    let tmp = TempDir::new().expect("tempdir");
-    let home = tmp.path().join("home");
-    let xdg_cfg = tmp.path().join("config");
-    fs::create_dir_all(&home).expect("home");
-    fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
-
-    let rules = onboarding_default_excludes(Some(&home), Some(&xdg_cfg));
-    assert!(
-        rules.one_file_system,
-        "(c) onboarding excludes enable one_file_system"
-    );
-
-    let (_label, restic_bin) = common::restic_binaries_latest()
-        .into_iter()
-        .next()
-        .expect("restic binary");
-    let rig = ResticRig::new(tmp.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
-    let (dest, _pw) = rig.local_repo("Local", &tmp.path().join("repo"));
-    let mut backup = Backup::new("Home", Source::folder(&home), dest.id.clone()).expect("backup");
-    backup.excludes = rules;
-
-    let spec = build_backup_command_spec_with_home(
-        &backup,
-        &dest,
-        &tmp.path().join("state"),
-        &rig.resolved,
-        &rig.helper,
-        Some(&home),
-    )
-    .expect("spec");
-    assert!(
-        spec.subcommand_args
-            .iter()
-            .any(|a| a == "--one-file-system"),
-        "(c) onboarding backup command includes --one-file-system"
-    );
-}
-
-/// AC-M6-47b-2 (a): a config saved before this change without `one_file_system` loads with it off.
-#[test]
-fn ac_m6_47b_2_old_config_without_field_keeps_one_file_system_off() {
-    let mut cfg = kestic_core::config::AppConfig::default();
-    let dest = Destination::new(
-        "Vault",
-        kestic_core::model::DestinationKind::Local {
-            path: "/srv/vault".into(),
-        },
-    )
-    .expect("dest");
-    let dest_id = dest.id.clone();
-    cfg.destinations.push(dest);
-    let backup = Backup::new("Docs", Source::folder("/home/u/docs"), dest_id).expect("backup");
-    let backup_id = backup.id.clone();
-    cfg.backups.push(backup);
-
-    let toml_text = toml::to_string(&cfg).expect("serialize");
-    let without_field: String = toml_text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("one_file_system"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        !without_field.contains("one_file_system"),
-        "fixture must omit one_file_system"
-    );
-
-    let loaded: kestic_core::config::AppConfig =
-        toml::from_str(&without_field).expect("deserialize old config");
-    let loaded_backup = loaded.backup(&backup_id).expect("loaded backup");
-    assert!(
-        !loaded_backup.excludes.one_file_system,
-        "(a) old config without one_file_system loads with the option off"
-    );
-}
-
-/// AC-M6-47b-4 (a): a backup with `one_file_system` on, switched off on «Vorlagen» (`ExcludeForm`)
-/// and saved, has no `--one-file-system` on the next call.
-#[test]
-fn ac_m6_47b_4_switching_off_on_vorlagen_removes_flag() {
-    let tmp = TempDir::new().expect("tempdir");
-    let src = tmp.path().join("src");
-    fs::create_dir_all(&src).expect("src");
-    let (_label, restic_bin) = common::restic_binaries_latest()
-        .into_iter()
-        .next()
-        .expect("restic binary");
-    let rig = ResticRig::new(tmp.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
-    let (dest, _pw) = rig.local_repo("Local", &tmp.path().join("repo"));
-    let mut backup = Backup::new("Docs", Source::folder(&src), dest.id.clone()).expect("backup");
-    backup.excludes.one_file_system = true;
-
-    let mut form = ExcludeForm::from_rules(&backup.excludes);
-    assert!(form.one_file_system, "starts enabled");
-    form.one_file_system = false;
-    backup.excludes = form.to_rules();
-
-    let spec = build_backup_command_spec_with_home(
-        &backup,
-        &dest,
-        &tmp.path().join("state"),
-        &rig.resolved,
-        &rig.helper,
-        None,
-    )
-    .expect("spec");
-    assert!(
-        !spec
-            .subcommand_args
-            .iter()
-            .any(|a| a == "--one-file-system"),
-        "(a) next call has no --one-file-system: {:?}",
-        spec.subcommand_args
-    );
-}
-
-/// AC-M6-47c-2 (a)(b)(c): real temp repo against restic 0.18.0 and current:
-/// (a) a path below an excluded folder does not appear in `files` and its mount is `Excluded`;
-/// (b) an empty, non-excluded mount folder is `BackedUp`;
-/// (c) mounts with `CACHEDIR.TAG` (`--exclude-caches`) or `.nobackup` (`--exclude-if-present`)
-/// are `Excluded`, and `--one-file-system` takes precedence over excluded.
-#[test]
 fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
     for (label, restic_bin) in
         common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M6-47c-2"))

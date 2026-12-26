@@ -467,3 +467,6 @@ pub fn onboarding_default_excludes(
         ..ExcludeRules::default()
     }
 }
+
+#[cfg(test)]
+mod tests;

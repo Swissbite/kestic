@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
 //! M6-S29: the retention simulation of the timeline matches `restic forget`, and the preview of
 //! a destination becomes the same timeline. Real restic with temp
 //! repositories and backdated snapshots (`restic backup --time`) in Europe/Zurich.

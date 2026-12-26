@@ -466,3 +466,6 @@ pub fn classify_exclude_line(line: &str) -> ExcludeLineKind {
         ExcludeLineKind::PlainPath(trimmed.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests;

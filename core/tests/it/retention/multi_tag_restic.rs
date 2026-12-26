@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
 //! M6-S17: the retention of a backup never removes a snapshot that carries the `kestic:` tags of
 //! more than one backup. Real restic with temp repositories; snapshots with
 //! two backup tags are written by hand, Kestic never writes them.

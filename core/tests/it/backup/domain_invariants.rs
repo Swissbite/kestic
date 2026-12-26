@@ -562,11 +562,10 @@ fn ac_m7_503_2_backup_input_separation() {
     assert_eq!(updated_backup.name, "Docs Updated");
 }
 
-/// AC-M7-503-3 (a), (b), (c): `Run` couples kind-specific payloads to `RunKind`, enforces state
-/// transitions via methods (no arbitrary `pub` field writes), rejects illegal JSON combinations,
-/// and remains SQLite and wire-JSON backwards-compatible.
+/// AC-M7-503-3 (a), (c): `Run` couples kind-specific payloads to `RunKind` and SQLite round-trip
+/// preserves valid runs cleanly.
 #[test]
-fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
+fn ac_m7_503_3_run_kind_payload_invariants_and_sqlite_roundtrip() {
     let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
     let dest_id = DestinationId::parse("destaaaa").expect("id");
     let backup =
@@ -632,6 +631,29 @@ fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
             ..RestoreStats::default()
         })
         .expect("(a) Restore run accepts RestoreStats");
+
+    // (c) SQLite round-trip preserves valid runs cleanly.
+    let dir = TempDir::new().expect("tempdir");
+    let mut history = RunHistory::open(dir.path()).expect("open history");
+    b_run.finish_ok(&clock, Some(0)).expect("finish b_run");
+    m_run.finish_ok(&clock, Some(0)).expect("finish m_run");
+    r_run.finish_ok(&clock, Some(0)).expect("finish r_run");
+    history.upsert_run(&b_run, &[]).expect("upsert backup run");
+    history.upsert_run(&m_run, &[]).expect("upsert maint run");
+    history.upsert_run(&r_run, &[]).expect("upsert restore run");
+    assert_eq!(history.get_run(b_run.id()).expect("get"), Some(b_run));
+    assert_eq!(history.get_run(m_run.id()).expect("get"), Some(m_run));
+    assert_eq!(history.get_run(r_run.id()).expect("get"), Some(r_run));
+}
+
+/// AC-M7-503-3 (b): `Run` enforces state transitions via methods, rejects illegal JSON
+/// combinations, and allows `backfill_error_kind` only on Error/Warning runs.
+#[test]
+fn ac_m7_503_3_run_state_machine_transitions_and_json_invariants() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest_id = DestinationId::parse("destaaaa").expect("id");
+    let backup = Backup::new("Docs", Source::folder("/home/alice/Docs"), dest_id).expect("backup");
+    let b_run = Run::new_backup(&clock, &backup).expect("backup run");
 
     // (b) Running -> Pending (deferred attempt) -> Running -> Ok; terminal rejects further transitions.
     let mut deferred = Run::new_backup(&clock, &backup).expect("deferred run");
@@ -721,19 +743,6 @@ fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
         serde_json::from_value::<Run>(pending_no_reason).is_err(),
         "(b) Pending JSON without pending_reason must be rejected"
     );
-
-    // (c) SQLite round-trip preserves valid runs cleanly.
-    let dir = TempDir::new().expect("tempdir");
-    let mut history = RunHistory::open(dir.path()).expect("open history");
-    b_run.finish_ok(&clock, Some(0)).expect("finish b_run");
-    m_run.finish_ok(&clock, Some(0)).expect("finish m_run");
-    r_run.finish_ok(&clock, Some(0)).expect("finish r_run");
-    history.upsert_run(&b_run, &[]).expect("upsert backup run");
-    history.upsert_run(&m_run, &[]).expect("upsert maint run");
-    history.upsert_run(&r_run, &[]).expect("upsert restore run");
-    assert_eq!(history.get_run(b_run.id()).expect("get"), Some(b_run));
-    assert_eq!(history.get_run(m_run.id()).expect("get"), Some(m_run));
-    assert_eq!(history.get_run(r_run.id()).expect("get"), Some(r_run));
 }
 
 /// AC-M7-503-3 (c): legacy SQLite schema rows (e.g. v8 `Error` row with `pending_reason` and

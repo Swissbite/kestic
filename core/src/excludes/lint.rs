@@ -435,3 +435,6 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
     }
     warnings
 }
+
+#[cfg(test)]
+mod tests;
