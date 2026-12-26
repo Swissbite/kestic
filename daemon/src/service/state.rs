@@ -162,6 +162,10 @@ pub struct DaemonRunConfig {
     pub scheduler_tick_interval: Duration,
     /// Optional counter incremented once after each scheduler tick completes.
     pub scheduler_tick_counter: Option<Arc<AtomicU64>>,
+    /// Injectable notification sink (`None` uses `DbusNotificationSink`).
+    pub notification_sink: Option<Arc<dyn crate::notifications::NotificationSink>>,
+    /// Injectable removable drive probe (`None` uses `UDisks2DriveProbe`).
+    pub removable_drive_probe: Option<Arc<dyn crate::removable_drives::RemovableDriveProbe>>,
 }
 
 impl Default for DaemonRunConfig {
@@ -201,6 +205,8 @@ impl Default for DaemonRunConfig {
             journal_reader: None,
             scheduler_tick_interval: Duration::from_secs(1),
             scheduler_tick_counter: None,
+            notification_sink: None,
+            removable_drive_probe: None,
         }
     }
 }
@@ -285,6 +291,9 @@ pub struct DaemonCore {
     pub(in crate::service) unmounting_mounts:
         HashMap<DestinationId, crate::dbus_api::ActiveMountDto>,
     pub(in crate::service) journal_reader: Arc<dyn JournalReader>,
+    pub(in crate::service) notification_sink: Arc<dyn crate::notifications::NotificationSink>,
+    pub(in crate::service) removable_drive_probe:
+        Arc<dyn crate::removable_drives::RemovableDriveProbe>,
     pub(super) config: AppConfig,
     pub(in crate::service) has_config_file: bool,
     pub(super) config_load_error: Option<String>,
@@ -364,6 +373,17 @@ impl DaemonCore {
             .clone()
             .unwrap_or_else(|| Arc::new(SystemJournalReader::new()));
 
+        let notification_sink: Arc<dyn crate::notifications::NotificationSink> = run_config
+            .notification_sink
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::notifications::DbusNotificationSink));
+
+        let removable_drive_probe: Arc<dyn crate::removable_drives::RemovableDriveProbe> =
+            run_config
+                .removable_drive_probe
+                .clone()
+                .unwrap_or_else(|| Arc::new(crate::removable_drives::UDisks2DriveProbe));
+
         let history = RunHistory::open(&state_dir).map_err(|e| e.to_string())?;
         // any runs left in `running` state from a hard crash/kill become `interrupted`.
         if let Err(err) = history.mark_interrupted_on_startup(run_config.clock.as_ref()) {
@@ -410,6 +430,8 @@ impl DaemonCore {
             active_mounts: HashMap::new(),
             unmounting_mounts: HashMap::new(),
             journal_reader,
+            notification_sink,
+            removable_drive_probe,
             config,
             has_config_file,
             config_load_error,

@@ -13,6 +13,7 @@ use common::daemon_rig::DaemonRig;
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
 use common::fixtures::connect_local_repo;
 use common::isolation::latest_variant;
+use common::restic_spy::{hold_repo_lock, restic_repo_cmd};
 use common::run_isolated_test;
 use common::state_wait::{
     StatusChangedFdProbe, dest_summary, has_open_fd_for, wait_for_run_finished, wait_for_state,
@@ -351,7 +352,7 @@ fn seed_foreign_adopt_and_cleanup_snapshots(
 ) {
     fs::create_dir_all(foreign_src).expect("mkdir foreign");
     fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
-    for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
+    for tag in ["kestic:aaaa2222", "kestic:bbbb3333", "kestic:cccc4444"] {
         let out = Command::new(restic_bin)
             .env("RESTIC_REPOSITORY", repo_dir)
             .env("RESTIC_PASSWORD", pw)
@@ -369,48 +370,53 @@ fn seed_foreign_adopt_and_cleanup_snapshots(
     let mut foreign_backup =
         Backup::new("ForeignAdopt", Source::folder(foreign_src), dest_id.clone())
             .expect("foreign backup");
-    foreign_backup.id = BackupId::parse("aaaa2222").expect("foreign backup id");
-    let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
-        &foreign_backup,
-        kestic_core::meta_snapshot::MetaKeys::default(),
-    );
-    let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
-    let mut meta_child = Command::new(restic_bin)
-        .env("RESTIC_REPOSITORY", repo_dir)
-        .env("RESTIC_PASSWORD", pw)
-        .args([
-            "backup",
-            "--stdin",
-            "--stdin-filename",
-            "kestic-meta.json",
-            "--tag",
-            "kestic-meta:aaaa2222",
-            "--no-cache",
-        ])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("spawn meta backup");
-    {
-        use std::io::Write;
-        meta_child
-            .stdin
-            .take()
-            .expect("stdin")
-            .write_all(&meta_json)
-            .expect("write meta json");
+    for adopt_id in ["aaaa2222", "cccc4444"] {
+        foreign_backup.id = BackupId::parse(adopt_id).expect("foreign backup id");
+        let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
+            &foreign_backup,
+            kestic_core::meta_snapshot::MetaKeys::default(),
+        );
+        let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
+        let mut meta_child = Command::new(restic_bin)
+            .env("RESTIC_REPOSITORY", repo_dir)
+            .env("RESTIC_PASSWORD", pw)
+            .args([
+                "backup",
+                "--stdin",
+                "--stdin-filename",
+                "kestic-meta.json",
+                "--tag",
+                &format!("kestic-meta:{adopt_id}"),
+                "--no-cache",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn meta backup");
+        {
+            use std::io::Write;
+            meta_child
+                .stdin
+                .take()
+                .expect("stdin")
+                .write_all(&meta_json)
+                .expect("write meta json");
+        }
+        assert!(
+            meta_child.wait().expect("wait meta").success(),
+            "seed foreign meta {adopt_id}"
+        );
     }
-    assert!(
-        meta_child.wait().expect("wait meta").success(),
-        "seed foreign meta"
-    );
 }
 
 fn verify_mount_and_adopt_fd_guards(
     rig: &DaemonRig,
     probe: &StatusChangedFdProbe,
     dest_id: &DestinationId,
+    repo_dir: &Path,
+    pw: &str,
+    cache_dir: &Path,
 ) {
     probe.clear();
     let _mount_info = rig
@@ -418,7 +424,11 @@ fn verify_mount_and_adopt_fd_guards(
         .client
         .mount_destination(dest_id.as_str(), "")
         .expect("MountDestination");
-    probe.wait_for_busy(Duration::from_secs(15), "MountDestination");
+    probe.assert_first_busy_has_fd(Duration::from_secs(15), "MountDestination");
+    assert!(
+        has_open_fd_for(repo_dir),
+        "[MountDestination] expected open RemovableDirGuard FD while mounted"
+    );
     rig.daemon
         .client
         .unmount_destination(dest_id.as_str())
@@ -426,33 +436,64 @@ fn verify_mount_and_adopt_fd_guards(
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "MountDestination");
 
     probe.clear();
+    let before_tag = rig.wrapper.of('S', "tag").len();
     rig.wrapper.hold("tag");
     let adopt_run = rig
         .daemon
         .client
         .adopt_backups(dest_id.as_str(), &["aaaa2222"])
         .expect("AdoptBackups");
-    probe.wait_for_busy(Duration::from_secs(15), "Adopt");
+    probe.assert_first_busy_has_fd(Duration::from_secs(15), "Adopt");
+    wait_until_within(Duration::from_secs(15), "Adopt tag hold armed", || {
+        rig.wrapper.hold_armed_marker("tag").exists()
+    });
+    assert!(
+        has_open_fd_for(repo_dir),
+        "[Adopt] expected open RemovableDirGuard FD while tag is held"
+    );
     rig.wrapper.release("tag");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &adopt_run, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
+    assert!(
+        rig.wrapper.of('S', "tag").len() > before_tag,
+        "[Adopt] expected restic tag invocation"
+    );
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt");
 
-    // Verify Adopt error path also drops FD before first idle StatusChanged.
+    // Verify Adopt error path enters restic `tag` under `RemovableDirGuard`, fails inside restic,
+    // and drops FD before first idle StatusChanged.
     probe.clear();
+    let before_tag_err = rig.wrapper.of('S', "tag").len();
     rig.wrapper.hold("tag");
     let adopt_err_run = rig
         .daemon
         .client
         .adopt_backups(dest_id.as_str(), &["cccc4444"])
         .expect("AdoptBackups error case");
-    probe.wait_for_busy(Duration::from_secs(15), "Adopt error");
+    probe.assert_first_busy_has_fd(Duration::from_secs(15), "Adopt error");
+    wait_until_within(
+        Duration::from_secs(15),
+        "Adopt error tag hold armed",
+        || rig.wrapper.hold_armed_marker("tag").exists(),
+    );
+    assert!(
+        has_open_fd_for(repo_dir),
+        "[Adopt error] expected open RemovableDirGuard FD while tag is held"
+    );
+    let mut lock_cmd = restic_repo_cmd(&rig.variant.bin, repo_dir, pw, cache_dir);
+    lock_cmd.args(["check", "--read-data"]);
+    let lock_guard = hold_repo_lock(lock_cmd, repo_dir);
     rig.wrapper.release("tag");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &adopt_err_run, Duration::from_secs(20)).status(),
         RunStatus::Error
+    );
+    drop(lock_guard);
+    assert!(
+        rig.wrapper.of('S', "tag").len() > before_tag_err,
+        "[Adopt error] expected restic tag invocation"
     );
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt error");
 }
@@ -461,6 +502,7 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
     rig: &DaemonRig,
     probe: &StatusChangedFdProbe,
     dest_id: &DestinationId,
+    repo_dir: &Path,
     delete_snap_id: &str,
 ) {
     let del_preview_id = rig
@@ -480,7 +522,16 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
             &del_preview_id,
         )
         .expect("DeleteSnapshots");
-    probe.wait_for_busy(Duration::from_secs(15), "DeleteSnapshots");
+    probe.assert_first_busy_has_fd(Duration::from_secs(15), "DeleteSnapshots");
+    wait_until_within(
+        Duration::from_secs(15),
+        "DeleteSnapshots forget hold armed",
+        || rig.wrapper.hold_armed_marker("forget").exists(),
+    );
+    assert!(
+        has_open_fd_for(repo_dir),
+        "[DeleteSnapshots] expected open RemovableDirGuard FD while forget is held"
+    );
     rig.wrapper.release("forget");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &del_run, Duration::from_secs(20)).status(),
@@ -502,7 +553,16 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
         .client
         .execute_foreign_cleanup(dest_id.as_str(), &foreign_ids, &[], &fc_preview_id)
         .expect("ExecuteForeignCleanup");
-    probe.wait_for_busy(Duration::from_secs(15), "ForeignCleanup");
+    probe.assert_first_busy_has_fd(Duration::from_secs(15), "ForeignCleanup");
+    wait_until_within(
+        Duration::from_secs(15),
+        "ForeignCleanup forget hold armed",
+        || rig.wrapper.hold_armed_marker("forget").exists(),
+    );
+    assert!(
+        has_open_fd_for(repo_dir),
+        "[ForeignCleanup] expected open RemovableDirGuard FD while forget is held"
+    );
     rig.wrapper.release("forget");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &fc_run, Duration::from_secs(20)).status(),
@@ -571,8 +631,15 @@ fn ac_m9_707_1_mount_adopt_delete_and_foreign_cleanup_fd_guards() {
                 &root.join(&rig.sub).join("foreign-src"),
             );
 
-            verify_mount_and_adopt_fd_guards(&rig, &probe, &dest_id);
-            verify_delete_and_foreign_cleanup_fd_guards(&rig, &probe, &dest_id, &delete_snap_id);
+            let cache_dir = root.join(&rig.sub).join("restic-cache");
+            verify_mount_and_adopt_fd_guards(&rig, &probe, &dest_id, &repo_dir, &pw, &cache_dir);
+            verify_delete_and_foreign_cleanup_fd_guards(
+                &rig,
+                &probe,
+                &dest_id,
+                &repo_dir,
+                &delete_snap_id,
+            );
 
             rig.daemon.stop();
         },

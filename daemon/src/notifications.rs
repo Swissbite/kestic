@@ -91,7 +91,7 @@ const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
 /// A button on a notification and what a click on it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum NotificationAction {
+pub enum NotificationAction {
     /// «Details» of a run: opens its run detail.
     ShowRun(String),
     /// The action from the error table that fixes the run's error, carried out in its run detail.
@@ -481,6 +481,88 @@ fn event_notification(
         notification.action(action.key(), &action.label());
     }
     notification
+}
+
+/// Dependency boundary for emitting desktop notifications.
+pub trait NotificationSink: Send + Sync {
+    fn send_configured(
+        &self,
+        settings: &kestic_core::model::NotificationSettings,
+        event: KesticEvent,
+        summary: &str,
+        body: &str,
+        actions: &[NotificationAction],
+    ) -> zbus::Result<u32>;
+}
+
+/// Default notification sink dispatching over `org.freedesktop.Notifications`.
+pub(crate) struct DbusNotificationSink;
+
+impl NotificationSink for DbusNotificationSink {
+    fn send_configured(
+        &self,
+        settings: &kestic_core::model::NotificationSettings,
+        event: KesticEvent,
+        summary: &str,
+        body: &str,
+        actions: &[NotificationAction],
+    ) -> zbus::Result<u32> {
+        send_configured_notification(settings, event, summary, body, actions)
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecordedNotification {
+    pub event: KesticEvent,
+    pub summary: String,
+    pub body: String,
+    pub actions: Vec<NotificationAction>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct InMemoryNotificationSink {
+    recorded: Mutex<Vec<RecordedNotification>>,
+}
+
+#[cfg(test)]
+impl InMemoryNotificationSink {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn take(&self) -> Vec<RecordedNotification> {
+        std::mem::take(&mut *self.recorded.lock_unpoisoned())
+    }
+
+    pub(crate) fn snapshot(&self) -> Vec<RecordedNotification> {
+        self.recorded.lock_unpoisoned().clone()
+    }
+}
+
+#[cfg(test)]
+impl NotificationSink for InMemoryNotificationSink {
+    fn send_configured(
+        &self,
+        settings: &kestic_core::model::NotificationSettings,
+        event: KesticEvent,
+        summary: &str,
+        body: &str,
+        actions: &[NotificationAction],
+    ) -> zbus::Result<u32> {
+        if !is_event_enabled(settings, event) {
+            return Ok(0);
+        }
+        let mut guard = self.recorded.lock_unpoisoned();
+        guard.push(RecordedNotification {
+            event,
+            summary: summary.to_string(),
+            body: body.to_string(),
+            actions: actions.to_vec(),
+        });
+        Ok(guard.len() as u32)
+    }
 }
 
 #[cfg(test)]

@@ -190,6 +190,7 @@ fn tg05_on_connect_plus_maintenance_batches_single_safe_notice() {
             fakes.notif.clear();
 
             rig.wrapper.hold("backup");
+            rig.wrapper.hold("check");
             udisks.mount_filesystem(usb_fs("sdb1", "uuid-tg05-batch", "BatchUsb", &mount_dir));
             wait_for_state(
                 &rig.daemon.client,
@@ -205,6 +206,27 @@ fn tg05_on_connect_plus_maintenance_batches_single_safe_notice() {
             );
 
             rig.wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "OnConnect finished and Maintenance running",
+                |s| {
+                    dest_summary(s, &dest_id).maintenance_running
+                        && s.recent_runs.iter().any(|r| {
+                            r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Ok
+                        })
+                },
+            );
+            wait_until_within(Duration::from_secs(15), "check hold armed", || {
+                rig.wrapper.hold_armed_marker("check").exists()
+            });
+            rig.clock.wait_ticks(2);
+            assert!(
+                notifications_for(&fakes.notif, "RemovableBackupFinished").is_empty(),
+                "must not emit RemovableBackupFinished after backup finishes while Maintenance is still running"
+            );
+
+            rig.wrapper.release("check");
             rig.clock.wait_ticks(2);
             wait_for_state(
                 &rig.daemon.client,
@@ -402,6 +424,16 @@ fn tg05_on_connect_interrupted_by_prepare_for_sleep_recovers() {
 /// shifts to a new directory while preserving `fs_uuid`.
 #[test]
 fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
+    fn config_dest_path(config_path: &Path, dest_id: &DestinationId) -> PathBuf {
+        let cfg = kestic_core::config::load_optional_config(config_path)
+            .expect("load config.toml")
+            .expect("config.toml present");
+        match &cfg.destination(dest_id).expect("dest in config").kind {
+            DestinationKind::Local { path } => path.clone(),
+            other => panic!("expected Local destination, got {other:?}"),
+        }
+    }
+
     run_isolated_test(
         "tg05_adopt_and_foreign_cleanup_after_mountpoint_shift",
         "KESTIC_TG05_SHIFT_ADOPT_INNER",
@@ -410,14 +442,20 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
             let _fakes = StdFakes::start();
             let rig = DaemonRig::start(root, &latest_variant(), "TG05Shf", T0, |o| {
                 o.enable_scheduler = false;
+                o.enable_monitors = false;
             });
 
-            let old_mount = root.join(&rig.sub).join("media").join("ShiftOld");
-            let new_mount = root.join(&rig.sub).join("media").join("ShiftNew");
-            let old_repo = old_mount.join("kestic-repo");
-            let new_repo = new_mount.join("kestic-repo");
-            udisks.add_filesystem(usb_fs("sdb1", "uuid-tg05-shift", "ShiftUsb", &old_mount));
-            let (dest_id, pw) = add_usb_destination(&rig, "ShiftUsb", &old_repo);
+            let media_dir = root.join(&rig.sub).join("media");
+            let mount_a = media_dir.join("ShiftAlpha");
+            let mount_b = media_dir.join("ShiftBravo");
+            let mount_c = media_dir.join("ShiftCharlie");
+            let mount_d = media_dir.join("ShiftDelta");
+            let repo_a = mount_a.join("kestic-repo");
+            let repo_b = mount_b.join("kestic-repo");
+            let repo_c = mount_c.join("kestic-repo");
+            let repo_d = mount_d.join("kestic-repo");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-tg05-shift", "ShiftUsb", &mount_a));
+            let (dest_id, pw) = add_usb_destination(&rig, "ShiftUsb", &repo_a);
 
             // Seed one adoptable foreign backup (aaaa2222) and one cleanup target (bbbb3333).
             let foreign_src = root.join(&rig.sub).join("foreign-src");
@@ -425,7 +463,7 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
             fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
             for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
                 let out = Command::new(&rig.variant.bin)
-                    .env("RESTIC_REPOSITORY", &old_repo)
+                    .env("RESTIC_REPOSITORY", &repo_a)
                     .env("RESTIC_PASSWORD", &pw)
                     .args([
                         "backup",
@@ -451,7 +489,7 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
             );
             let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
             let mut meta_child = Command::new(&rig.variant.bin)
-                .env("RESTIC_REPOSITORY", &old_repo)
+                .env("RESTIC_REPOSITORY", &repo_a)
                 .env("RESTIC_PASSWORD", &pw)
                 .args([
                     "backup",
@@ -475,25 +513,16 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 .expect("write meta json");
             assert!(meta_child.wait().expect("wait meta").success(), "seed meta");
 
-            // Shift the mountpoint from old_mount to new_mount with the same fs_uuid.
+            // 1. Shift A -> B: config.toml still holds repo_a immediately before AdoptBackups.
             udisks.unmount_filesystem("sdb1");
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(10),
-                "unmounted",
-                |s| !dest_summary(s, &dest_id).availability.reachable,
+            fs::rename(&mount_a, &mount_b).expect("move mount A -> B");
+            udisks.mount_filesystem(usb_fs("sdc1", "uuid-tg05-shift", "ShiftUsb", &mount_b));
+            assert!(repo_b.exists());
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_a,
+                "config.toml must still hold repo_a before AdoptBackups"
             );
-            fs::rename(&old_mount, &new_mount).expect("move mount dir");
-            udisks.mount_filesystem(usb_fs("sdc1", "uuid-tg05-shift", "ShiftUsb", &new_mount));
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(10),
-                "shifted",
-                |s| dest_summary(s, &dest_id).availability.reachable,
-            );
-            assert!(new_repo.exists());
-
-            // 1. Adopt after mountpoint shift.
             let adopt_run = rig
                 .daemon
                 .client
@@ -504,6 +533,11 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                     .status(),
                 RunStatus::Ok
             );
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_b,
+                "AdoptBackups must update config.toml to shifted repo_b"
+            );
             let state_after_adopt = rig.daemon.client.get_state().expect("GetState after adopt");
             assert!(
                 state_after_adopt
@@ -513,7 +547,16 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 "adopted backup must appear in GetState after shift"
             );
 
-            // 2. ForeignCleanup after mountpoint shift.
+            // 2. Shift B -> C: config.toml still holds repo_b before StartForeignCleanupPreview.
+            udisks.unmount_filesystem("sdc1");
+            fs::rename(&mount_b, &mount_c).expect("move mount B -> C");
+            udisks.mount_filesystem(usb_fs("sdd1", "uuid-tg05-shift", "ShiftUsb", &mount_c));
+            assert!(repo_c.exists());
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_b,
+                "config.toml must still hold repo_b before StartForeignCleanupPreview"
+            );
             let foreign_ids = vec!["bbbb3333".to_string()];
             let fc_preview = rig
                 .daemon
@@ -528,6 +571,34 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                     .state
                     == "done"
             });
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_c,
+                "StartForeignCleanupPreview must update config.toml to shifted repo_c"
+            );
+
+            // 3. Shift C -> D: config.toml still holds repo_c before ExecuteForeignCleanup.
+            udisks.unmount_filesystem("sdd1");
+            fs::rename(&mount_c, &mount_d).expect("move mount C -> D");
+            udisks.mount_filesystem(usb_fs("sde1", "uuid-tg05-shift", "ShiftUsb", &mount_d));
+            assert!(repo_d.exists());
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_c,
+                "config.toml must still hold repo_c before ExecuteForeignCleanup"
+            );
+            let snaps_before_fc = rig
+                .daemon
+                .client
+                .list_destination_snapshots(dest_id.as_str())
+                .expect("list snapshots before foreign cleanup");
+            assert!(
+                snaps_before_fc
+                    .orphaned
+                    .iter()
+                    .any(|o| o.backup_id == "bbbb3333"),
+                "bbbb3333 must be present in orphaned before ExecuteForeignCleanup"
+            );
             let fc_run = rig
                 .daemon
                 .client
@@ -538,6 +609,11 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                     .status(),
                 RunStatus::Ok
             );
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_d,
+                "ExecuteForeignCleanup must update config.toml to shifted repo_d"
+            );
             let snaps_after_fc = rig
                 .daemon
                 .client
@@ -545,10 +621,10 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 .expect("list snapshots after foreign cleanup");
             assert!(
                 snaps_after_fc
-                    .unassigned
+                    .orphaned
                     .iter()
-                    .all(|s| !s.tags.iter().any(|t| t == "kestic:bbbb3333")),
-                "bbbb3333 snapshot must be removed after ForeignCleanup"
+                    .all(|o| o.backup_id != "bbbb3333"),
+                "bbbb3333 must be removed from orphaned after ExecuteForeignCleanup"
             );
 
             rig.daemon.stop();

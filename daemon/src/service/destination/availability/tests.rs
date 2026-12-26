@@ -206,6 +206,8 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
 /// `maybe_emit_removable_safe_notice` must not defer waiting for scheduled backups/maintenance.
 #[test]
 fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disabled() {
+    use crate::notifications::{InMemoryNotificationSink, KesticEvent};
+    use crate::removable_drives::FakeRemovableDriveProbe;
     use crate::service::schedule::is_destination_maintenance_due;
     use kestic_core::clock::FakeClock;
     use kestic_core::model::{
@@ -221,11 +223,19 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
 
     let failed_at = datetime!(2026-12-01 02:00:00 UTC);
     let now = datetime!(2026-12-20 12:00:00 UTC);
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
     let cfg = DaemonRunConfig {
         config_path: Some(dir.path().join("config.toml")),
         state_dir: Some(dir.path().join("state")),
         clock: Arc::new(FakeClock::new(now)),
         enable_scheduler: false,
+        monitor_bus: crate::monitors::MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
+            ..Default::default()
+        },
+        notification_sink: Some(notif_sink.clone()),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
         ..Default::default()
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
@@ -284,6 +294,13 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
             .pending_removable_safe_notice
             .contains(&usb.id),
         "maybe_emit_removable_safe_notice must not defer when scheduler is disabled"
+    );
+    let notices = notif_sink.take();
+    assert_eq!(notices.len(), 1, "expected 1 safe-removal notification");
+    assert_eq!(notices[0].event, KesticEvent::RemovableBackupFinished);
+    assert!(
+        notices[0].actions.is_empty(),
+        "unmounted removable drive must not include EjectDestination action"
     );
 }
 
