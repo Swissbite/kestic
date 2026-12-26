@@ -465,7 +465,7 @@ fn assert_midcheck_unplug_from_none_or_false(
                 shifted_path: None,
                 refreshed_label: None,
             };
-            let _ = apply_single_removable_probe(&mut guard, &saved.id, unplug_probe, now, true);
+            let _ = apply_single_removable_probe(&mut guard, &saved.id, unplug_probe, now, false);
             save_update(
                 &mut guard,
                 saved,
@@ -484,14 +484,85 @@ fn assert_midcheck_unplug_from_none_or_false(
             assert_eq!(
                 guard.probes.removable_connected.get(&saved.id),
                 Some(&false),
-                "mid-check unplug from {initial:?} must preserve removable_connected == false"
+                "non-arming mid-check unplug from {initial:?} must preserve removable_connected == false"
             );
             assert!(
                 !guard.probes.dest_availability[&saved.id].reachable,
-                "mid-check unplug from {initial:?} must preserve unreachable availability"
+                "non-arming mid-check unplug from {initial:?} must preserve unreachable availability"
             );
         }
         drop(prepared);
+
+        // Also verify non-arming mid-check UuidMismatch from {initial:?} is preserved.
+        {
+            let mut guard = shared.lock_unpoisoned();
+            guard.probes.dest_uuid_mismatch.remove(&saved.id);
+            match initial {
+                Some(v) => {
+                    guard.probes.removable_connected.insert(saved.id.clone(), v);
+                }
+                None => {
+                    guard.probes.removable_connected.remove(&saved.id);
+                }
+            }
+        }
+        let prepared_mm = prepare_destination_update(
+            shared,
+            saved,
+            &BackendCredentials::none(),
+            DestinationSetupMode::ConnectExisting,
+            true,
+            rev,
+        )
+        .expect("prepare 6b");
+        let pre_check_6b = prepared_mm.pre_check_removable.clone();
+        {
+            let mut guard = shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            let mismatch_probe = LocalDestinationProbe {
+                availability: DestinationAvailabilityDto {
+                    destination_id: saved.id.as_str().to_string(),
+                    reachable: false,
+                    detail: Some("different drive Wrong mounted".to_string()),
+                    checked_at_unix: 55,
+                },
+                is_removable: true,
+                connected: false,
+                uuid_mismatch: Some(("uuid-wrong".to_string(), "Wrong".to_string())),
+                shifted_path: None,
+                refreshed_label: None,
+            };
+            let _ = apply_single_removable_probe(&mut guard, &saved.id, mismatch_probe, now, false);
+            save_update(
+                &mut guard,
+                saved,
+                saved.clone(),
+                Accepted {
+                    credentials: BackendCredentials::none(),
+                    credentials_entered: false,
+                    repository_id: None,
+                    new_repository: false,
+                },
+                rev,
+                Some(new_meta.clone()),
+                &pre_check_6b,
+            )
+            .expect("save 6b");
+            assert!(
+                guard.probes.dest_uuid_mismatch.contains(&saved.id),
+                "non-arming mid-check UuidMismatch from {initial:?} must preserve dest_uuid_mismatch"
+            );
+            assert_eq!(
+                guard.probes.removable_connected.get(&saved.id),
+                Some(&false),
+                "non-arming mid-check UuidMismatch from {initial:?} must preserve removable_connected == false"
+            );
+            assert!(
+                !guard.probes.dest_availability[&saved.id].reachable,
+                "non-arming mid-check UuidMismatch from {initial:?} must preserve unreachable availability"
+            );
+        }
+        drop(prepared_mm);
     }
 }
 
@@ -617,12 +688,12 @@ fn save_update_connected_meanwhile_uses_pre_check_snapshot() {
     };
     drop(prepared_2);
 
-    // (3) Pre-check was_connected = Some(true), mid-check true -> false -> true flap advances
-    // availability_seq, so connected_meanwhile is true and preserves removable metadata.
-    assert_connected_meanwhile_flap_preserves_removable(&shared, &dest.id);
+    // (3) Pre-check was_connected = Some(true), unrelated reachable:false availability bump
+    // does not trigger connected_meanwhile, so non-removable pre-check clears removable state.
+    assert_unrelated_availability_bump_does_not_trigger_connected_meanwhile(&shared, &dest.id);
 }
 
-fn assert_connected_meanwhile_flap_preserves_removable(
+fn assert_unrelated_availability_bump_does_not_trigger_connected_meanwhile(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &DestinationId,
 ) {
@@ -663,13 +734,13 @@ fn assert_connected_meanwhile_flap_preserves_removable(
             dest_id.clone(),
             DestinationAvailabilityDto {
                 destination_id: dest_id.as_str().to_string(),
-                reachable: true,
-                detail: None,
+                reachable: false,
+                detail: Some("transient error".to_string()),
                 checked_at_unix: 60,
             },
         );
         let mut renamed3 = saved_3.clone();
-        renamed3.name = "Vault Flapped".to_string();
+        renamed3.name = "Vault UnrelatedBump".to_string();
         save_update(
             &mut guard,
             &saved_3,
@@ -687,13 +758,12 @@ fn assert_connected_meanwhile_flap_preserves_removable(
         .expect("save 3");
         let saved = guard.config.destination(dest_id).expect("saved 3 after");
         assert!(
-            saved.is_removable,
-            "mid-check true->false->true flap must preserve is_removable"
+            !saved.is_removable,
+            "unrelated availability bump must not trigger connected_meanwhile"
         );
-        assert_eq!(
-            guard.probes.removable_connected.get(dest_id),
-            Some(&true),
-            "mid-check true->false->true flap must preserve removable_connected == true"
+        assert!(
+            !guard.probes.removable_connected.contains_key(dest_id),
+            "unrelated availability bump must allow clearing removable_connected"
         );
     }
     drop(prepared_3);

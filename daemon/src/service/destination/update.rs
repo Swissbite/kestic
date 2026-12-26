@@ -840,11 +840,10 @@ fn save_update(
         accepted.new_repository,
     );
     let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
-    let current_seq = guard.probes.dest_availability_seq(&updated.id);
     let connected_meanwhile = !path_changed
         && matches!(updated.kind, DestinationKind::Local { .. })
-        && guard.probes.removable_connected.get(&updated.id) == Some(&true)
-        && (pre_check.was_connected != Some(true) || current_seq != pre_check.availability_seq);
+        && pre_check.was_connected != Some(true)
+        && guard.probes.removable_connected.get(&updated.id) == Some(&true);
     let skip_stale_non_removable = connected_meanwhile
         && detected_removable
             .as_ref()
@@ -913,11 +912,10 @@ fn save_update(
                 .and_then(|a| a.detail.as_deref());
             let disconnected_meanwhile = !path_changed
                 && current_connected == Some(false)
-                && (pre_check.was_connected == Some(true)
+                && (!pre_check.was_uuid_mismatch
+                    || !current_mismatch
                     || current_seq != pre_check.availability_seq
-                    || (pre_check.was_uuid_mismatch
-                        && (!current_mismatch
-                            || current_detail != pre_check.availability_detail.as_deref())));
+                    || current_detail != pre_check.availability_detail.as_deref());
             if !disconnected_meanwhile {
                 let now = guard.clock.now_utc();
                 let mut ds = guard.load_destination_maintenance_state(&updated.id);
