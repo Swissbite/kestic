@@ -10,7 +10,7 @@ use common::VersionDependent;
 use common::daemon_rig::daemon_paths;
 use common::fixtures::{
     RawSnapshot, backup_dir, connect_local_repo, seed_local_destination,
-    write_incompressible_dataset,
+    seed_local_destination_with_clock, write_incompressible_dataset,
 };
 use common::isolation::{
     ResticVariant, latest_variant, restic_binaries_latest, restic_variants_all,
@@ -22,6 +22,7 @@ use common::{
     DAEMON_READY_TIMEOUT, connect_default_client, find_kestic_binary, start_fake_notifications,
     start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
 };
+use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, Run, RunKind, RunStatus,
@@ -1022,6 +1023,156 @@ fn ac_m6_65_1_daemon_sigkill_pipe_flood_exits_and_leaks_no_fds() {
                 done_file.exists(),
                 "AC-M6-65-1 (a): SIGTERM teardown must finish writing >128 KiB without dying on SIGPIPE or deadlocking"
             );
+        },
+    );
+}
+
+/// AC-M6-65-1 (a, b): `SIGKILL`ing `kestic daemon` while Maintenance (`check`) or `restic mount`
+/// runs delivers `SIGTERM` to the child and next daemon startup marks the maintenance run
+/// `Interrupted`. Uses injected [`FakeClock`] for destination seeding.
+#[test]
+fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
+    run_isolated_test_with_keyring(
+        "ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount",
+        "KESTIC_M6_65_1_MAINT_MOUNT_INNER",
+        |root| {
+            let _sni = start_fake_sni_watcher();
+            let _notif = start_fake_notifications();
+            let binary = find_kestic_binary();
+            let clock = FakeClock::new(NOW);
+
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-65-1"))
+            {
+                let sub = variant.sub("S65M");
+                let bus = variant.bus_name("S65M");
+                let (cfg_path, state_dir) = daemon_paths(root, &sub);
+                let repo_dir = root.join(&sub).join("repo");
+                let (dest, _) = seed_local_destination_with_clock(
+                    root,
+                    &variant.bin,
+                    "Maint",
+                    &repo_dir,
+                    &clock,
+                );
+
+                let wrapper = ResticWrapper::create(&root.join(&sub).join("wrap"), &variant.bin);
+                wrapper.hold("check");
+
+                let mut cfg = AppConfig {
+                    restic_provider: ResticProvider::Custom {
+                        path: wrapper.path.clone(),
+                    },
+                    ..Default::default()
+                };
+                cfg.destinations.push(dest.clone());
+                save_config(&cfg_path, &cfg).expect("save config");
+
+                let daemon =
+                    BinaryDaemon::spawn(&binary, root, &sub, &bus, &["--fake-now", NOW_RFC3339]);
+                daemon.wait_ready();
+
+                let client = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("client");
+                client
+                    .run_destination_maintenance(dest.id.as_str())
+                    .expect("run_destination_maintenance");
+
+                wait_until_within(Duration::from_secs(10), "maintenance check started", || {
+                    fs::read_to_string(&wrapper.log)
+                        .is_ok_and(|s| s.lines().any(|l| l.contains(" check ")))
+                });
+
+                send_signal(daemon.pid(), "KILL");
+                let mut child = daemon.child;
+                try_poll_every(Duration::from_secs(10), Duration::from_millis(20), || {
+                    child.try_wait().expect("try_wait")
+                })
+                .expect("daemon exits on SIGKILL");
+
+                wait_until_within(Duration::from_secs(10), "check received SIGTERM", || {
+                    fs::read_to_string(&wrapper.log)
+                        .is_ok_and(|s| s.lines().any(|l| l.contains(" check SIGTERM")))
+                });
+
+                let daemon2 =
+                    BinaryDaemon::spawn(&binary, root, &sub, &bus, &["--fake-now", NOW_RFC3339]);
+                daemon2.wait_ready();
+
+                let runs = history_runs(&state_dir);
+                let maint_run = runs
+                    .iter()
+                    .find(|r| matches!(r.kind(), RunKind::Maintenance { .. }))
+                    .expect("maintenance run in history");
+                assert_eq!(
+                    maint_run.status(),
+                    RunStatus::Interrupted,
+                    "AC-M6-65-1 (b): orphaned maintenance marked Interrupted on startup ({})",
+                    variant.label
+                );
+
+                // If /dev/fuse is present, also verify real `restic mount` exits on daemon SIGKILL.
+                if Path::new("/dev/fuse").exists() {
+                    let sub_mnt = variant.sub("S65FMount");
+                    let bus_mnt = variant.bus_name("S65FMount");
+                    let (cfg_mnt, _) = daemon_paths(root, &sub_mnt);
+                    let repo_mnt = root.join(&sub_mnt).join("repo");
+                    let (dest_mnt, password_mnt) = seed_local_destination_with_clock(
+                        root,
+                        &variant.bin,
+                        "FuseMount",
+                        &repo_mnt,
+                        &clock,
+                    );
+                    let src_mnt = root.join(&sub_mnt).join("src");
+                    fs::create_dir_all(&src_mnt).expect("mkdir src");
+                    fs::write(src_mnt.join("file.txt"), b"mount").expect("write src");
+                    let _ = backup_dir(
+                        &variant.bin,
+                        &repo_mnt,
+                        &password_mnt,
+                        &src_mnt,
+                        &RawSnapshot {
+                            tag: "",
+                            time: "2026-11-15 12:00:00",
+                            host: "test-host",
+                        },
+                    );
+                    let mut cfg2 = AppConfig {
+                        restic_provider: ResticProvider::Custom {
+                            path: variant.bin.clone(),
+                        },
+                        ..Default::default()
+                    };
+                    cfg2.destinations.push(dest_mnt.clone());
+                    save_config(&cfg_mnt, &cfg2).expect("save config");
+
+                    let d_mnt = BinaryDaemon::spawn(
+                        &binary,
+                        root,
+                        &sub_mnt,
+                        &bus_mnt,
+                        &["--fake-now", NOW_RFC3339],
+                    );
+                    d_mnt.wait_ready();
+                    let c_mnt =
+                        KesticClient::connect(&bus_mnt, KESTIC_OBJECT_PATH).expect("mount client");
+                    c_mnt
+                        .mount_destination(dest_mnt.id.as_str(), "")
+                        .expect("mount_destination");
+                    let repo_text = repo_mnt.to_string_lossy().into_owned();
+                    wait_until_within(Duration::from_secs(10), "restic mount running", || {
+                        !processes_mentioning(&repo_text).is_empty()
+                    });
+                    send_signal(d_mnt.pid(), "KILL");
+                    let mut ch_mnt = d_mnt.child;
+                    try_poll_every(Duration::from_secs(10), Duration::from_millis(20), || {
+                        ch_mnt.try_wait().expect("try_wait")
+                    })
+                    .expect("mount daemon exits on SIGKILL");
+                    wait_until_within(Duration::from_secs(10), "restic mount exited", || {
+                        processes_mentioning(&repo_text).is_empty()
+                    });
+                }
+            }
         },
     );
 }

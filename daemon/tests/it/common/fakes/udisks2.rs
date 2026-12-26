@@ -4,8 +4,11 @@
 //! Session-bus fake for `org.freedesktop.UDisks2` (`ObjectManager`, `Block`, `Filesystem`,
 //! `Encrypted`, and `Drive`).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use zbus::names::InterfaceName;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, block_on, interface};
 
@@ -118,12 +121,26 @@ struct FakeUDisks2State {
     drive_caps: HashMap<String, (bool, bool)>,
     /// `cleartext_device_name -> backing_device_name` for unlocked LUKS devices.
     crypto_backing: HashMap<String, String>,
-    /// `device_name -> UDisks2 error name` (e.g. `"org.freedesktop.UDisks2.Error.DeviceBusy"`).
-    unmount_errors: HashMap<String, String>,
+    /// `<Method>:<target>` -> UDisks2/D-Bus error name (e.g. `Unmount:sdb1`, `Lock:sdb1`, `PowerOff:drive_sdb1`, `Eject:drive_sdb1`).
+    method_errors: HashMap<String, String>,
+    /// `<Method>:<target>` (or `"GetManagedObjects"`) -> artificial delay before handling.
+    method_delays: HashMap<String, Duration>,
     /// Recorded method calls in order (`Unmount:<dev>`, `Lock:<dev>`, `PowerOff:<drive>`, `Eject:<drive>`).
     calls: Vec<String>,
     /// Whether any UDisks2 method call passed `force = true`.
     force_seen: bool,
+}
+
+fn maybe_delay(state: &Arc<Mutex<FakeUDisks2State>>, key: &str) {
+    let delay = state
+        .lock()
+        .expect("udisks2 state")
+        .method_delays
+        .get(key)
+        .copied();
+    if let Some(d) = delay {
+        std::thread::sleep(d);
+    }
 }
 
 fn check_no_force(state: &mut FakeUDisks2State, options: &HashMap<String, OwnedVariant>) {
@@ -143,9 +160,13 @@ struct FakeUDisks2Manager {
 
 #[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl FakeUDisks2Manager {
-    fn get_managed_objects(&self) -> FakeObjects {
+    fn get_managed_objects(&self) -> zbus::fdo::Result<FakeObjects> {
+        maybe_delay(&self.state, "GetManagedObjects");
         let mut objects = HashMap::new();
         let state = self.state.lock().expect("udisks2 state");
+        if let Some(err_name) = state.method_errors.get("GetManagedObjects") {
+            return Err(zbus::fdo::Error::Failed(err_name.clone()));
+        }
         for fs in &state.filesystems {
             fs.insert_into(&mut objects);
             if let Some(backing) = state.crypto_backing.get(&fs.device_name)
@@ -198,7 +219,7 @@ impl FakeUDisks2Manager {
                 drive.insert("Ejectable".to_string(), owned(&Variant::from(ejectable)));
             }
         }
-        objects
+        Ok(objects)
     }
 
     #[zbus(signal, name = "InterfacesAdded")]
@@ -224,11 +245,13 @@ struct FakeUDisks2FilesystemIface {
 #[interface(name = "org.freedesktop.UDisks2.Filesystem")]
 impl FakeUDisks2FilesystemIface {
     fn unmount(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let key = format!("Unmount:{}", self.device_name);
+        maybe_delay(&self.state, &key);
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
         drop(options);
-        state.calls.push(format!("Unmount:{}", self.device_name));
-        if let Some(err_name) = state.unmount_errors.get(&self.device_name).cloned() {
+        state.calls.push(key.clone());
+        if let Some(err_name) = state.method_errors.get(&key).cloned() {
             return Err(zbus::fdo::Error::Failed(err_name));
         }
         if let Some(fs) = state
@@ -259,10 +282,15 @@ struct FakeUDisks2EncryptedIface {
 #[interface(name = "org.freedesktop.UDisks2.Encrypted")]
 impl FakeUDisks2EncryptedIface {
     fn lock(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let key = format!("Lock:{}", self.device_name);
+        maybe_delay(&self.state, &key);
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
         drop(options);
-        state.calls.push(format!("Lock:{}", self.device_name));
+        state.calls.push(key.clone());
+        if let Some(err_name) = state.method_errors.get(&key).cloned() {
+            return Err(zbus::fdo::Error::Failed(err_name));
+        }
         state
             .crypto_backing
             .retain(|_, backing| backing != &self.device_name);
@@ -278,10 +306,26 @@ struct FakeUDisks2DriveIface {
 #[interface(name = "org.freedesktop.UDisks2.Drive")]
 impl FakeUDisks2DriveIface {
     fn power_off(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let key = format!("PowerOff:{}", self.drive_name);
+        maybe_delay(&self.state, &key);
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
         drop(options);
-        state.calls.push(format!("PowerOff:{}", self.drive_name));
+        state.calls.push(key.clone());
+        let (can_power_off, _) = state
+            .drive_caps
+            .get(&self.drive_name)
+            .copied()
+            .unwrap_or((true, false));
+        if !can_power_off {
+            return Err(zbus::fdo::Error::NotSupported(format!(
+                "drive {} cannot power off",
+                self.drive_name
+            )));
+        }
+        if let Some(err_name) = state.method_errors.get(&key).cloned() {
+            return Err(zbus::fdo::Error::Failed(err_name));
+        }
         state
             .filesystems
             .retain(|fs| fs.drive_name != self.drive_name);
@@ -289,10 +333,15 @@ impl FakeUDisks2DriveIface {
     }
 
     fn eject(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+        let key = format!("Eject:{}", self.drive_name);
+        maybe_delay(&self.state, &key);
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
         drop(options);
-        state.calls.push(format!("Eject:{}", self.drive_name));
+        state.calls.push(key.clone());
+        if let Some(err_name) = state.method_errors.get(&key).cloned() {
+            return Err(zbus::fdo::Error::Failed(err_name));
+        }
         state
             .filesystems
             .retain(|fs| fs.drive_name != self.drive_name);
@@ -402,17 +451,86 @@ impl FakeUDisks2Handle {
 
     /// Configures `Unmount` on `device_name` to fail with `error_name`.
     pub fn set_unmount_error(&self, device_name: &str, error_name: Option<&str>) {
+        self.set_method_error(&format!("Unmount:{device_name}"), error_name);
+    }
+
+    /// Configures `Lock` on `device_name` to fail with `error_name`.
+    pub fn set_lock_error(&self, device_name: &str, error_name: Option<&str>) {
+        self.set_method_error(&format!("Lock:{device_name}"), error_name);
+    }
+
+    /// Configures `PowerOff` on `drive_name` to fail with `error_name`.
+    pub fn set_power_off_error(&self, drive_name: &str, error_name: Option<&str>) {
+        self.set_method_error(&format!("PowerOff:{drive_name}"), error_name);
+    }
+
+    /// Configures `Eject` on `drive_name` to fail with `error_name`.
+    pub fn set_eject_error(&self, drive_name: &str, error_name: Option<&str>) {
+        self.set_method_error(&format!("Eject:{drive_name}"), error_name);
+    }
+
+    /// Configures an error on any UDisks2 method key (`Unmount:<dev>`, `Lock:<dev>`,
+    /// `PowerOff:<drive>`, `Eject:<drive>`, or `GetManagedObjects`).
+    pub fn set_method_error(&self, method_key: &str, error_name: Option<&str>) {
         let mut state = self.state.lock().expect("udisks2 state");
         match error_name {
             Some(err) => {
                 state
-                    .unmount_errors
-                    .insert(device_name.to_string(), err.to_string());
+                    .method_errors
+                    .insert(method_key.to_string(), err.to_string());
             }
             None => {
-                state.unmount_errors.remove(device_name);
+                state.method_errors.remove(method_key);
             }
         }
+    }
+
+    /// Configures an artificial delay for `method_key` (`Unmount:<dev>`, `Lock:<dev>`,
+    /// `PowerOff:<drive>`, `Eject:<drive>`, or `GetManagedObjects`).
+    pub fn set_method_delay(&self, method_key: &str, delay: Option<Duration>) {
+        let mut state = self.state.lock().expect("udisks2 state");
+        match delay {
+            Some(d) => {
+                state.method_delays.insert(method_key.to_string(), d);
+            }
+            None => {
+                state.method_delays.remove(method_key);
+            }
+        }
+    }
+
+    /// Updates `MountPoints` for `device_name` and emits `org.freedesktop.DBus.Properties.PropertiesChanged`.
+    pub fn emit_properties_changed(&self, device_name: &str, mount_points: Vec<String>) {
+        {
+            let mut state = self.state.lock().expect("udisks2 state");
+            if let Some(fs) = state
+                .filesystems
+                .iter_mut()
+                .find(|fs| fs.device_name == device_name)
+            {
+                fs.mount_points = mount_points.clone();
+            }
+        }
+        let conn = self.conn.clone();
+        let path = format!("/org/freedesktop/UDisks2/block_devices/{device_name}");
+        let mp_array: Vec<Vec<u8>> = mount_points.iter().map(|m| nul_terminated(m)).collect();
+        block_on(async move {
+            let iface_ref = conn
+                .object_server()
+                .interface::<_, FakeUDisks2FilesystemIface>(path.as_str())
+                .await
+                .expect("filesystem iface");
+            let mut changed = HashMap::new();
+            let mp_val = Variant::from(mp_array);
+            changed.insert("MountPoints", mp_val);
+            let _ = zbus::fdo::Properties::properties_changed(
+                iface_ref.signal_emitter(),
+                InterfaceName::from_static_str_unchecked("org.freedesktop.UDisks2.Filesystem"),
+                changed,
+                Cow::Borrowed(&[]),
+            )
+            .await;
+        });
     }
 
     /// Returns the recorded UDisks2 method calls (`Unmount:...`, `Lock:...`, `PowerOff:...`, `Eject:...`).

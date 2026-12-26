@@ -32,7 +32,7 @@ use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::{
     DaemonStateDto, KesticClient, RestoreOverwrite, RestoreRequest, RunDetailDto,
 };
-use kestic_i18n::codes::{ErrorKind, PendingReasonCode, TestRecoveryKitStatus};
+use kestic_i18n::codes::{EjectOutcome, ErrorKind, PendingReasonCode, TestRecoveryKitStatus};
 use kestic_test_support::wait::try_poll_every;
 use std::collections::HashSet;
 use std::fs;
@@ -1117,6 +1117,263 @@ fn ac_m9_706_4_and_m3_04_4_on_connect_lock_backoff_retries_and_succeeds() {
                 Duration::from_secs(10),
             );
             assert_eq!(rig.wrapper.of('S', "backup").len(), 2);
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-707-3 (TG-04): `Drive.Eject` is used when `CanPowerOff == false && Ejectable == true`,
+/// direct `Drive.PowerOff` returns `NotSupported` when `CanPowerOff == false`, and UDisks2 error
+/// injection (`Lock`, `PowerOff`, `Eject`) surfaces errors cleanly.
+#[test]
+fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
+    run_isolated_test(
+        "ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection",
+        "KESTIC_M9_707_3_DRIVE_EJECT_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = DaemonRig::start(root, &latest_variant(), "M9S707Ej", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            // 1. Drive with CanPowerOff = false, Ejectable = true -> Drive.Eject used.
+            let mount_a = root.join(&rig.sub).join("media").join("OpticalUsb");
+            let repo_a = mount_a.join("kestic-repo");
+            udisks.add_filesystem(usb_fs("sr0", "uuid-sr0", "OpticalUsb", &mount_a));
+            udisks.set_drive_capabilities("drive_sr0", false, true);
+            let dest_a = add_usb_destination(&rig, "OpticalUsb", &repo_a);
+
+            // Direct PowerOff call on a non-power-off-capable drive returns NotSupported.
+            let direct_err = zbus::block_on(async {
+                let conn = zbus::Connection::session().await.expect("session");
+                let proxy = zbus::Proxy::new(
+                    &conn,
+                    "org.freedesktop.UDisks2",
+                    "/org/freedesktop/UDisks2/drives/drive_sr0",
+                    "org.freedesktop.UDisks2.Drive",
+                )
+                .await
+                .expect("drive proxy");
+                let opts: std::collections::HashMap<&str, zbus::zvariant::Variant<'_>> =
+                    std::collections::HashMap::new();
+                proxy.call::<_, _, ()>("PowerOff", &(opts,)).await
+            })
+            .expect_err("PowerOff must fail with NotSupported when can_power_off == false");
+            assert!(
+                direct_err.to_string().contains("NotSupported"),
+                "expected NotSupported, got {direct_err}"
+            );
+
+            let res_a = rig
+                .daemon
+                .client
+                .eject_destination(dest_a.as_str())
+                .expect("EjectDestination via Drive.Eject");
+            assert_eq!(res_a.outcome, EjectOutcome::Ejected);
+            assert_eq!(
+                udisks.recorded_calls(),
+                vec!["PowerOff:drive_sr0", "Unmount:sr0", "Eject:drive_sr0",]
+            );
+            assert!(!udisks.force_seen());
+
+            // 2. Eject / PowerOff / Lock error injection.
+            let mount_b = root.join(&rig.sub).join("media").join("ErrUsb");
+            let repo_b = mount_b.join("kestic-repo");
+            udisks.add_filesystem(usb_fs("sdc1", "uuid-sdc1", "ErrUsb", &mount_b));
+            udisks.set_drive_capabilities("drive_sdc1", false, true);
+            udisks.set_eject_error("drive_sdc1", Some("org.freedesktop.UDisks2.Error.Failed"));
+            let dest_b = add_usb_destination(&rig, "ErrUsb", &repo_b);
+            let err_eject = rig
+                .daemon
+                .client
+                .eject_destination(dest_b.as_str())
+                .expect_err("Eject error must surface");
+            assert!(!err_eject.to_string().is_empty());
+
+            udisks.set_eject_error("drive_sdc1", None);
+            udisks.set_power_off_error("drive_sdd1", Some("org.freedesktop.UDisks2.Error.Failed"));
+            let mount_c = root.join(&rig.sub).join("media").join("ErrPwr");
+            let repo_c = mount_c.join("kestic-repo");
+            udisks.add_filesystem(usb_fs("sdd1", "uuid-sdd1", "ErrPwr", &mount_c));
+            let dest_c = add_usb_destination(&rig, "ErrPwr", &repo_c);
+            let err_pwr = rig
+                .daemon
+                .client
+                .eject_destination(dest_c.as_str())
+                .expect_err("PowerOff error must surface");
+            assert!(!err_pwr.to_string().is_empty());
+
+            udisks.set_lock_error("sde1", Some("org.freedesktop.UDisks2.Error.DeviceBusy"));
+            let mount_d = root.join(&rig.sub).join("media").join("ErrLock");
+            let repo_d = mount_d.join("kestic-repo");
+            let mut fs_luks = usb_fs("dm_9", "uuid-dm9", "ErrLock", &mount_d);
+            fs_luks.drive_name = "drive_sde1".to_string();
+            let mut fs_raw = usb_fs("sde1", "uuid-raw-sde1", "RawLuks", &mount_d);
+            fs_raw.mount_points.clear();
+            fs_raw.drive_name = "drive_sde1".to_string();
+            udisks.add_filesystem(fs_raw);
+            udisks.add_filesystem(fs_luks);
+            udisks.set_crypto_backing("dm_9", "sde1");
+            let dest_d = add_usb_destination(&rig, "ErrLock", &repo_d);
+            let err_lock = rig
+                .daemon
+                .client
+                .eject_destination(dest_d.as_str())
+                .expect_err("Lock error must surface");
+            assert!(!err_lock.to_string().is_empty());
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-707-3 (TG-04): Nested LUKS (`dm-1 -> dm-0 -> sdb1`) locks both layers in order before
+/// `PowerOff`, and an unmounted unlocked LUKS sibling on the same physical drive blocks
+/// `PowerOff` and returns `UnmountedOtherVolumesMounted`.
+#[test]
+fn ac_m9_707_3_nested_luks_and_unmounted_unlocked_sibling() {
+    run_isolated_test(
+        "ac_m9_707_3_nested_luks_and_unmounted_unlocked_sibling",
+        "KESTIC_M9_707_3_NESTED_LUKS_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = DaemonRig::start(root, &latest_variant(), "M9S707Lk", T0, |o| {
+                o.enable_scheduler = false;
+            });
+
+            // 1. Nested LUKS: dm_1 (mounted) -> dm_0 -> sdb1 (drive_sdb1).
+            let mount_nested = root.join(&rig.sub).join("media").join("NestedLuks");
+            let repo_nested = mount_nested.join("kestic-repo");
+            let mut fs_outer = usb_fs("sdb1", "uuid-outer", "", &mount_nested);
+            fs_outer.mount_points.clear();
+            fs_outer.drive_name = "drive_sdb1".to_string();
+            let mut fs_mid = usb_fs("dm_0", "uuid-mid", "", &mount_nested);
+            fs_mid.mount_points.clear();
+            fs_mid.drive_name = "drive_sdb1".to_string();
+            let mut fs_inner = usb_fs("dm_1", "uuid-inner", "NestedLuks", &mount_nested);
+            fs_inner.drive_name = "drive_sdb1".to_string();
+            udisks.add_filesystem(fs_outer);
+            udisks.add_filesystem(fs_mid);
+            udisks.add_filesystem(fs_inner);
+            udisks.set_crypto_backing("dm_0", "sdb1");
+            udisks.set_crypto_backing("dm_1", "dm_0");
+
+            let dest_nested = add_usb_destination(&rig, "NestedLuks", &repo_nested);
+            let res_nested = rig
+                .daemon
+                .client
+                .eject_destination(dest_nested.as_str())
+                .expect("EjectDestination nested LUKS");
+            assert_eq!(res_nested.outcome, EjectOutcome::Ejected);
+            assert_eq!(
+                udisks.recorded_calls(),
+                vec![
+                    "Unmount:dm_1",
+                    "Lock:dm_0",
+                    "Lock:sdb1",
+                    "PowerOff:drive_sdb1",
+                ]
+            );
+
+            // 2. Unmounted unlocked LUKS sibling on the same drive prevents PowerOff.
+            let mount_sib = root.join(&rig.sub).join("media").join("SibMain");
+            let repo_sib = mount_sib.join("kestic-repo");
+            let mut fs_main = usb_fs("sdc1", "uuid-sdc1", "SibMain", &mount_sib);
+            fs_main.drive_name = "drive_sib".to_string();
+            let mut fs_luks_raw = usb_fs("sdc2", "uuid-sdc2", "SibLuks", &mount_sib);
+            fs_luks_raw.mount_points.clear();
+            fs_luks_raw.drive_name = "drive_sib".to_string();
+            let mut fs_luks_clear = usb_fs("dm_2", "uuid-dm2", "SibClear", &mount_sib);
+            fs_luks_clear.mount_points.clear();
+            fs_luks_clear.drive_name = "drive_sib".to_string();
+            udisks.add_filesystem(fs_main);
+            udisks.add_filesystem(fs_luks_raw);
+            udisks.add_filesystem(fs_luks_clear);
+            udisks.set_crypto_backing("dm_2", "sdc2");
+
+            let dest_sib = add_usb_destination(&rig, "SibMain", &repo_sib);
+            let res_sib = rig
+                .daemon
+                .client
+                .eject_destination(dest_sib.as_str())
+                .expect("EjectDestination with unmounted unlocked LUKS sibling");
+            assert_eq!(res_sib.outcome, EjectOutcome::UnmountedOtherVolumesMounted);
+            let calls = udisks.recorded_calls();
+            assert!(calls.contains(&"Unmount:sdc1".to_string()));
+            assert!(
+                !calls.contains(&"PowerOff:drive_sib".to_string()),
+                "must not PowerOff when unmounted unlocked LUKS sibling remains: {calls:?}"
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-706 (TG-04): `PropertiesChanged` on `org.freedesktop.UDisks2.Filesystem.MountPoints`
+/// triggers `OnConnect` backup, and UDisks2 method delay injection is handled cleanly.
+#[test]
+fn ac_m9_706_properties_changed_and_delay_injection() {
+    run_isolated_test(
+        "ac_m9_706_properties_changed_and_delay_injection",
+        "KESTIC_M9_706_PROP_CHANGED_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = DaemonRig::start(root, &latest_variant(), "M9S706Pc", T0, |_| {});
+
+            let mount_dir = root.join(&rig.sub).join("media").join("PropUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdb1", "uuid-prop-1", "PropUsb", &mount_dir));
+            let dest_id = add_usb_destination(&rig, "PropUsb", &repo_dir);
+            let backup_id = add_backup_for(
+                &rig,
+                "PropBk",
+                &src_dir,
+                &dest_id,
+                Schedule::OnConnect {
+                    min_interval_hours: 1,
+                },
+            );
+
+            // Transition to unmounted via PropertiesChanged, then back to mounted via PropertiesChanged.
+            udisks.emit_properties_changed("sdb1", Vec::new());
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(10),
+                "unmounted",
+                |s| !dest_summary(s, &dest_id).availability.reachable,
+            );
+
+            udisks.emit_properties_changed("sdb1", vec![mount_dir.to_string_lossy().into_owned()]);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "OnConnect via PropertiesChanged completed",
+                |s| {
+                    s.recent_runs
+                        .iter()
+                        .any(|r| r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Ok)
+                },
+            );
+            wait_for_notifications(
+                &fakes.notif,
+                "RemovableBackupFinished",
+                1,
+                Duration::from_secs(10),
+            );
+
+            udisks.set_method_delay("Unmount:sdb1", Some(Duration::from_millis(50)));
+            let eject = rig
+                .daemon
+                .client
+                .eject_destination(dest_id.as_str())
+                .expect("EjectDestination with Unmount delay");
+            assert_eq!(eject.outcome, EjectOutcome::Ejected);
+
             rig.daemon.stop();
         },
     );

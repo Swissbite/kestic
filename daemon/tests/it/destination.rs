@@ -11,6 +11,8 @@ mod local_and_rest;
 mod s3_and_generic;
 mod sftp_host_keys_and_ssh;
 mod sftp_setup_and_writable;
+mod usb_dir_guard;
 mod usb_operations_and_edges;
 mod usb_plugin;
 mod usb_safe_removal;
+mod usb_transitions;
