@@ -8,17 +8,19 @@
 //! check after a backup run and a skipped `forget` (`AC-M6-04-1`, `-2`, `-5` to `-8`, `-10` to
 //! `-12`).
 
-use crate::common;
-use common::VersionDependent;
-
-use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, ResticWrapper, StdFakes, assert_dbus_error_name,
-    backup_summary, connect_rest_repo, restic_repo_cmd, restic_variants_all,
-    restic_variants_latest, settle, wait_for_state,
+use crate::common::daemon_rig::DaemonRig;
+use crate::common::fakes::StdFakes;
+use crate::common::fixtures::{
+    LocalBackupFixture, connect_rest_repo, sftp_destination, small_tree, trust_sftp_host_key,
 };
-use common::m4::small_tree;
-use common::m4_restore::RestoreFixture;
-use common::run_isolated_test;
+use crate::common::isolation::{
+    ResticVariant, VersionDependent, restic_variants_all, restic_variants_latest, run_isolated_test,
+};
+use crate::common::restic_spy::{ResticWrapper, restic_repo_cmd};
+use crate::common::restore_fixture::RestoreFixture;
+use crate::common::state_wait::{
+    assert_dbus_error_name, backup_summary, dest_summary, wait_for_state,
+};
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::keys::list::KeyList;
 use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
@@ -45,8 +47,8 @@ use time::macros::datetime;
 const START: OffsetDateTime = datetime!(2026-12-01 09:00:00 UTC);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn meta_rig(root: &Path, variant: &ResticVariant, base: &str) -> M3Rig {
-    M3Rig::start(root, variant, base, START, |opts| {
+fn meta_rig(root: &Path, variant: &ResticVariant, base: &str) -> DaemonRig {
+    DaemonRig::start(root, variant, base, START, |opts| {
         opts.enable_meta_snapshots = true;
     })
 }
@@ -60,7 +62,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new(rig: &M3Rig, dir: &Path, password: &str) -> Self {
+    fn new(rig: &DaemonRig, dir: &Path, password: &str) -> Self {
         Self {
             bin: rig.variant.bin.clone(),
             dir: dir.to_path_buf(),
@@ -69,7 +71,7 @@ impl Repo {
         }
     }
 
-    fn of(rig: &M3Rig, fx: &LocalBackupFixture) -> Self {
+    fn of(rig: &DaemonRig, fx: &LocalBackupFixture) -> Self {
         Self::new(rig, &fx.repo_dir, &fx.password)
     }
 
@@ -535,7 +537,7 @@ fn ac_m6_04_8_backups_from_before_the_update_get_their_snapshots() {
         |root| {
             let _fakes = StdFakes::start();
             for variant in restic_variants_latest() {
-                let old = M3Rig::start(root, &variant, "M604H", START, |_| {});
+                let old = DaemonRig::start(root, &variant, "M604H", START, |_| {});
                 let fx = old.add_backup("b1", |_| {});
                 let b2 = old.add_backup_to(&fx.dest, "b2", |_| {});
                 run_backup(&old.daemon.client, &fx.backup.id);
@@ -545,7 +547,7 @@ fn ac_m6_04_8_backups_from_before_the_update_get_their_snapshots() {
 
                 let wrapper = ResticWrapper::create(&root.join(&sub).join("wrapper"), &variant.bin);
                 wrapper.hold("backup");
-                let rig = M3Rig::start_on(root, &variant, &sub, &bus, START, |opts| {
+                let rig = DaemonRig::start_on(root, &variant, &sub, &bus, START, |opts| {
                     opts.enable_meta_snapshots = true;
                 });
                 let client = &rig.daemon.client;
@@ -809,13 +811,13 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
             for variant in restic_variants_latest() {
                 let dir = root.join(variant.sub("M604M"));
                 let server = SftpServerGuard::start(&dir.join("sshd"));
-                let rig = M3Rig::start(root, &variant, "M604M", START, |opts| {
+                let rig = DaemonRig::start(root, &variant, "M604M", START, |opts| {
                     opts.enable_meta_snapshots = true;
                     opts.ssh_config = Some(server.ssh_config.clone());
                 });
                 let client = &rig.daemon.client;
-                let dest = common::sftp::sftp_destination("NAS", &server, &dir.join("repo"));
-                common::sftp::trust_sftp_host_key(client, &dest, "init");
+                let dest = sftp_destination("NAS", &server, &dir.join("repo"));
+                trust_sftp_host_key(client, &dest, "init");
                 client
                     .add_destination(
                         &dest,
@@ -975,7 +977,8 @@ fn m6_04_check_after_a_backup_holds_the_destination() {
                 assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
 
                 run_backup(client, &fx.backup.id);
-                settle();
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async recheck dispatch.
+                rig.clock.wait_ticks(25);
                 assert_eq!(
                     listings_of(&b1_tag),
                     0,
@@ -1057,7 +1060,23 @@ fn m6_04_skipped_forget_runs_once_the_destination_is_free() {
                 wait_until_within(WRITE_TIMEOUT, "the skipped forget", || {
                     meta_forgets() > before
                 });
-                settle();
+                fx.rig.wrapper.wait_for(
+                    'E',
+                    "forget",
+                    fx.rig.wrapper.of('S', "forget").len(),
+                    WRITE_TIMEOUT,
+                );
+                wait_for_state(
+                    client,
+                    WRITE_TIMEOUT,
+                    "destination idle after skipped forget",
+                    |s| {
+                        !dest_summary(s, &fx.dest.id).busy
+                            && !backup_summary(s, &fx.backup.id).meta_pending
+                    },
+                );
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async forget dispatch.
+                fx.rig.clock.wait_ticks(25);
                 assert_eq!(
                     meta_forgets(),
                     before + 1,
