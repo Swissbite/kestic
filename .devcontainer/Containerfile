@@ -26,7 +26,7 @@
 # installs them into the home volume, so they always match the checked-out
 # branch), any token or login.
 
-ARG CI_IMAGE=ghcr.io/swissbite/kestic-ci:e89b1e2a0bf7ef26
+ARG CI_IMAGE=ghcr.io/swissbite/kestic-ci:592e20cdebf3f585
 FROM ${CI_IMAGE}
 
 ARG CI_IMAGE

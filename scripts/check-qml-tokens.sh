@@ -81,8 +81,53 @@ def strip_comments_and_collect_allows(text: str):
     i = 0
     n = len(text)
     line = 1
-    in_str: str | None = None
+    in_str: list[str] = []
+    tmpl_brace_depth: list[int] = []
     in_block = False
+
+    def is_regex_start() -> bool:
+        k = len(out_chars) - 1
+        while k >= 0 and out_chars[k] in (" ", "\t", "\n"):
+            k -= 1
+        if k < 0 or out_chars[k] in "=([,:;!&|?{}~+-*%^<>":
+            return True
+        if out_chars[k] == ")":
+            pd = 1
+            j = k - 1
+            while j >= 0 and pd > 0:
+                if out_chars[j] == ")":
+                    pd += 1
+                elif out_chars[j] == "(":
+                    pd -= 1
+                j -= 1
+            while j >= 0 and out_chars[j] in (" ", "\t", "\n"):
+                j -= 1
+            if j >= 0 and (out_chars[j].isalnum() or out_chars[j] == "_"):
+                w_end = j + 1
+                while j >= 0 and (out_chars[j].isalnum() or out_chars[j] == "_"):
+                    j -= 1
+                return "".join(out_chars[j + 1 : w_end]) in ("if", "while", "for", "with", "catch")
+            return False
+        if out_chars[k].isalnum() or out_chars[k] == "_":
+            w_end = k + 1
+            while k >= 0 and (out_chars[k].isalnum() or out_chars[k] == "_"):
+                k -= 1
+            return "".join(out_chars[k + 1 : w_end]) in (
+                "return",
+                "typeof",
+                "void",
+                "delete",
+                "in",
+                "of",
+                "case",
+                "throw",
+                "new",
+                "else",
+                "do",
+                "yield",
+                "await",
+            )
+        return False
 
     while i < n:
         ch = text[i]
@@ -102,7 +147,8 @@ def strip_comments_and_collect_allows(text: str):
             i += 1
             continue
 
-        if in_str is not None:
+        cur_str = in_str[-1] if in_str and (len(tmpl_brace_depth) == 0 or tmpl_brace_depth[-1] == 0) else None
+        if cur_str is not None:
             out_chars.append(ch)
             if ch == "\\" and i + 1 < n:
                 out_chars.append(nxt)
@@ -110,12 +156,19 @@ def strip_comments_and_collect_allows(text: str):
                     line += 1
                 i += 2
                 continue
-            if ch == in_str:
-                in_str = None
+            if cur_str == "`" and ch == "$" and nxt == "{":
+                out_chars.append("{")
+                tmpl_brace_depth[-1] = 1
+                i += 2
+                continue
+            if ch == cur_str:
+                in_str.pop()
+                if cur_str == "`":
+                    tmpl_brace_depth.pop()
             elif ch == "\n":
                 line += 1
-                if in_str != "`":
-                    in_str = None
+                if cur_str != "`":
+                    in_str.pop()
             i += 1
             continue
 
@@ -139,43 +192,38 @@ def strip_comments_and_collect_allows(text: str):
             i = end
             continue
 
-        if ch == "/" and nxt not in ("/", "*"):
-            # Detect JS/QML regex literal after operator/punctuation/keyword, and mask its body.
-            k = len(out_chars) - 1
-            while k >= 0 and out_chars[k] in (" ", "\t", "\n"):
-                k -= 1
-            is_regex = k < 0 or out_chars[k] in "=([,:;!&|?{}~+-*%^<>"
-            if not is_regex and (out_chars[k].isalnum() or out_chars[k] == "_"):
-                w_end = k + 1
-                while k >= 0 and (out_chars[k].isalnum() or out_chars[k] == "_"):
-                    k -= 1
-                word = "".join(out_chars[k + 1 : w_end])
-                if word in ("return", "typeof", "void", "delete", "in", "of", "case", "throw", "new"):
-                    is_regex = True
-            if is_regex:
-                out_chars.append("/")
-                i += 1
-                in_cc = False
-                while i < n and text[i] != "\n":
-                    rc = text[i]
-                    if rc == "\\" and i + 1 < n and text[i + 1] != "\n":
-                        out_chars.extend([" ", " "])
-                        i += 2
-                        continue
-                    if rc == "[" and not in_cc:
-                        in_cc = True
-                    elif rc == "]" and in_cc:
-                        in_cc = False
-                    elif rc == "/" and not in_cc:
-                        out_chars.append("/")
-                        i += 1
-                        break
-                    out_chars.append(" ")
+        if ch == "/" and nxt not in ("/", "*") and is_regex_start():
+            out_chars.append("/")
+            i += 1
+            in_cc = False
+            while i < n and text[i] != "\n":
+                rc = text[i]
+                if rc == "\\" and i + 1 < n and text[i + 1] != "\n":
+                    out_chars.extend([" ", " "])
+                    i += 2
+                    continue
+                if rc == "[" and not in_cc:
+                    in_cc = True
+                elif rc == "]" and in_cc:
+                    in_cc = False
+                elif rc == "/" and not in_cc:
+                    out_chars.append("/")
                     i += 1
-                continue
+                    break
+                out_chars.append(" ")
+                i += 1
+            continue
+
+        if tmpl_brace_depth and tmpl_brace_depth[-1] > 0:
+            if ch == "{":
+                tmpl_brace_depth[-1] += 1
+            elif ch == "}":
+                tmpl_brace_depth[-1] -= 1
 
         if ch in STRING_QUOTES:
-            in_str = ch
+            in_str.append(ch)
+            if ch == "`":
+                tmpl_brace_depth.append(0)
         elif ch == "\n":
             line += 1
         out_chars.append(ch)
@@ -409,7 +457,7 @@ def extract_depth1_props(
                 if not is_last or (flush_last_if_closed and not expr_open):
                     flush()
 
-    def find_top_level_semi(segment: str) -> int | None:
+    def find_top_level_break(segment: str) -> tuple[int, bool] | None:
         p, br, bc, q = cur_paren, cur_bracket, cur_brace, cur_in_str
         i = 0
         while i < len(segment):
@@ -435,9 +483,12 @@ def extract_depth1_props(
             elif ch == "{":
                 bc += 1
             elif ch == "}":
+                was_open = bc > 0
                 bc -= 1
+                if was_open and p <= 0 and br <= 0 and bc == 0:
+                    return i, True
             elif ch == ";" and p <= 0 and br <= 0 and bc <= 0:
-                return i
+                return i, False
             i += 1
         return None
 
@@ -471,15 +522,17 @@ def extract_depth1_props(
             ):
                 flush()
             else:
-                semi_idx = find_top_level_semi(raw_seg)
-                if semi_idx is not None:
-                    head_seg = raw_seg[:semi_idx]
-                    tail_seg = raw_seg[semi_idx + 1 :]
+                brk = find_top_level_break(raw_seg)
+                if brk is not None:
+                    brk_idx, include_char = brk
+                    split_end = brk_idx + 1 if include_char else brk_idx
+                    head_seg = raw_seg[:split_end]
+                    tail_seg = raw_seg[brk_idx + 1 :]
                     cur_parts.append(head_seg)
                     flush()
-                    d_head, in_str = brace_delta(raw_seg[: semi_idx + 1], in_str)
+                    d_head, in_str = brace_delta(raw_seg[: brk_idx + 1], in_str)
                     depth += d_head
-                    in_str = newline_str_state(in_str, raw_seg[: semi_idx + 1])
+                    in_str = newline_str_state(in_str, raw_seg[: brk_idx + 1])
                     if in_str is None and depth == 1 and tail_seg.strip():
                         process_parts(tail_seg, idx + 1, idx == end_idx)
                     d_tail, in_str = brace_delta(tail_seg, in_str)

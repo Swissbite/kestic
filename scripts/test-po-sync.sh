@@ -80,6 +80,9 @@ PO
     if ! grep -q 'msgid "Backup completed successfully"' "$tmp/kestic.po"; then
         fail "po-sync.sh did not merge new msgid from .pot"
     fi
+    if ! grep -q 'msgstr "Alpha-Nachricht"' "$tmp/kestic.po"; then
+        fail "po-sync.sh did not preserve existing translated msgstr"
+    fi
     if grep -qE '^#:.*:[0-9]+' "$tmp/kestic.po"; then
         fail "po-sync.sh kept :line numbers instead of --add-location=file"
     fi
