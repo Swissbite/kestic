@@ -577,12 +577,3 @@ pub fn start_on_request_rig(
         configure(o);
     })
 }
-
-/// Number of scheduler ticks (1 s each) to wait so an expected absence is meaningful.
-const SETTLE: Duration = Duration::from_millis(2300);
-
-/// Deprecated transition helper (removed in Wave 5): sleeps long enough for at least two
-/// scheduler ticks plus asynchronous worker completion. Prefer `wait_ticks` or state polling.
-pub fn settle() {
-    thread::sleep(SETTLE);
-}

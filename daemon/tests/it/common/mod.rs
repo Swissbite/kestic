@@ -31,31 +31,8 @@ pub use state_wait::{
 };
 
 // Temporary transition re-exports for legacy module paths (removed in Wave 5).
-pub mod m3 {
-    pub use super::daemon_rig::{
-        DaemonRig as M3Rig, TestDaemon as M3Daemon, TestDaemonOpts as M3DaemonOpts, daemon_paths,
-        settle, spawn_test_daemon as spawn_m3_daemon,
-    };
-    pub use super::fakes::{
-        FakeSetup, LockableSecretStore, StdFakes, notifications_for, wait_for_notifications,
-    };
-    pub use super::fixtures::{
-        LocalBackupFixture, add_local_backup, add_local_destination, connect_local_repo,
-        connect_rest_repo, write_incompressible_dataset,
-    };
-    pub use super::isolation::{latest_variant, restic_variants_latest};
-    pub use super::restic_spy::{hold_repo_lock, restic_repo_cmd, send_signal};
-    pub use super::state_wait::{backup_summary, dest_summary, no_run_conditions, wait_for_state};
-}
-
-pub mod m4 {
-    pub use super::fixtures::{RawSnapshot, small_tree, write_snapshot};
-}
-
 pub mod rigs {
-    pub use super::daemon_rig::{
-        GuiSmokeRig, start_gui_rig, start_gui_rig_with, start_on_request_rig,
-    };
+    pub use super::daemon_rig::{GuiSmokeRig, start_gui_rig, start_on_request_rig};
 }
 
 pub mod key_flow {

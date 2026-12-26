@@ -24,7 +24,7 @@ max-threads = 4
 # jitter from tripping the 100 ms threshold. Highest priority runs them first on
 # their shard instead of draining all threads at the end.
 [[profile.default.overrides]]
-filter = "test(/^m6_s33_gui_events::ac_m6_33_1_(window|edits|queries)/)"
+filter = "test(/^dbus_responsiveness_gui_smoke::ac_m6_33_1_(window|edits|queries)/)"
 threads-required = "num-cpus"
 priority = 100
 
@@ -32,12 +32,7 @@ priority = 100
 filter = '''
 package(kestic-daemon) & binary(it) & (
     test(/_gui_smoke::/) |
-    test(/^m1_s16_i18n::ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon/) |
-    test(/^m6_s11_secret_store_unlock::/) |
-    test(/^m6_s33_gui_connection::/) |
-    test(/^m6_s33_gui_events::/) |
-    (test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) |
-    test(/^m7_s425_diagnostics::ac_m7_425_5_/)
+    (test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/))
 )
 '''
 test-group = "gui-smoke"
@@ -52,12 +47,7 @@ package(kestic-test-support) |
 (
     package(kestic-daemon) & binary(it) &
     !test(/_gui_smoke::/) &
-    !test(/^m1_s16_i18n::ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon/) &
-    !test(/^m6_s11_secret_store_unlock::/) &
-    !test(/^m6_s33_gui_connection::/) &
-    !test(/^m6_s33_gui_events::/) &
-    !(test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) &
-    !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
+    !(test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/))
 ) |
 package(kestic-core) & binary(it) & (
     test(/_restic::/) |

@@ -1,526 +1,60 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! Offscreen GUI smoke tests for Milestone M5 against an in-process daemon on an isolated
-//! session bus. The daemon searches `ssh` and `rclone` in a temp directory of its own (`PATH`
-//! fake), so the tests never depend on the programs installed on the machine.
+//! Restic install/source management, maintenance editor and status reset, untagged/foreign
+//! cleanup, permanent Run Maintenance button, and USB plug-in scheduling & eject smoke tests.
 
 use crate::common;
-
-use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
-use common::m3::{FakeSetup, M3DaemonOpts, M3Rig, StdFakes, latest_variant};
+use common::daemon_rig::DaemonRig;
+use common::fakes::{FakeSetup, FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
+use common::isolation::latest_variant;
 use common::release::{serve, trust};
-use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
-use kestic_core::config::{AppConfig, save_config};
-use kestic_core::destination::sftp::KnownHostsPaths;
-use kestic_core::model::{DestinationKind, ResticProvider};
-use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
-use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
-use kestic_daemon::dbus_api::{DestinationTypeDto, KESTIC_BUS_NAME};
-use kestic_i18n::codes::DestinationTypeCode;
-use kestic_test_support::gui::{
-    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, set_dark_theme,
+use common::state_wait::wait_for_state;
+use common::{
+    SYSTEM_PROGRAMS_DIR, find_kestic_binary, run_isolated_test,
+    run_isolated_test_with_system_programs,
 };
+use kestic_core::config::{AppConfig, save_config};
+use kestic_core::model::{
+    Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
+    ResticProvider, RunKind, RunStatus, Schedule, Source,
+};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
+use kestic_core::run::history::RunHistory;
+use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_BUS_NAME};
+use kestic_test_support::config::load_config;
+use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
+use kestic_test_support::password::strong_password;
 use kestic_test_support::release_mock::{ReleaseFiles, Route, TestSigningKey, asset_path};
-use kestic_test_support::s3_server::S3ServerGuard;
-use kestic_test_support::sftp_server::SftpServerGuard;
-use kestic_test_support::tools::{free_loopback_port, write_executable};
+use kestic_test_support::tools::free_loopback_port;
+use kestic_test_support::wait::wait_until_within;
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use time::macros::datetime;
 
-fn smoke_artifact(name: &str, layout: &str, lang: &str) -> String {
-    format!("target/smoke-artifacts/m5-{name}-{layout}-{lang}.png")
-}
-
-fn run_m5_gui_smoke(
-    root: &Path,
-    scenario: &str,
-    layout: &str,
-    lang: &str,
-    screenshot_rel: &str,
-    extra_env: &[(&str, &str)],
-) {
-    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
-    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-    kestic_test_support::gui::SmokeContext {
-        kestic_bin: &common::find_kestic_binary(),
-        iso: &iso,
-        dbus_addr: &dbus_addr,
-    }
-    .run_with_env(scenario, layout, lang, screenshot_rel, &[], extra_env);
-}
-
-fn run_m5_gui_smoke_ephemeral(
-    root: &Path,
-    scenario: &str,
-    layout: &str,
-    lang: &str,
-    extra_env: &[(&str, &str)],
-) {
-    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
-    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-    kestic_test_support::gui::SmokeContext {
-        kestic_bin: &common::find_kestic_binary(),
-        iso: &iso,
-        dbus_addr: &dbus_addr,
-    }
-    .run_ephemeral_with_env(scenario, layout, lang, &[], extra_env);
-}
-
-/// A program directory holding only a stand-in for `ssh`, and a daemon that searches it.
-fn start_with_ssh_only(root: &Path) -> (M3Rig, StdFakes, PathBuf) {
-    start_with_ssh_only_and(root, |_| {})
-}
-
-/// [`start_with_ssh_only`] with further daemon options set by `configure`.
-fn start_with_ssh_only_and(
-    root: &Path,
-    configure: impl FnOnce(&mut M3DaemonOpts<'_>),
-) -> (M3Rig, StdFakes, PathBuf) {
-    let programs = root.join("programs");
-    fs::create_dir_all(&programs).expect("mkdir programs");
-    write_executable(&programs.join("ssh"), "#!/bin/sh\nexit 0\n");
-    let fakes = StdFakes::start_with(FakeSetup::default());
-    let search_path = programs.clone().into_os_string();
-    let rig = M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| {
-            o.program_search_path = Some(search_path);
-            configure(o);
-        },
-    );
-    (rig, fakes, programs)
-}
-
-fn ready(types: &[DestinationTypeDto], kind: DestinationTypeCode) -> bool {
-    types
-        .iter()
-        .find(|t| t.kind == kind)
-        .unwrap_or_else(|| panic!("{} missing in {types:?}", kind.as_str()))
-        .ready
-}
-
-/// Consolidated M5-S02/S03/S04 destination wizard types and forms suite on one shared
-/// `start_with_ssh_only` daemon:
-/// - AC-M5-04-1 & AC-M5-04-3: `ListDestinationTypes` reports SFTP ready and rclone needing
-///   installation; wizard shows ready cards first and rclone install help (`rclone`, no Discover,
-///   `sudo apt install rclone`). Keeps `m5-destination-types-wide-en.png` (`packaging/screenshots.tsv`).
-/// - AC-M5-04-4: «Check Again» finds `rclone` added later. Keeps `m5-destination-types-check-again`
-///   light + dark wide/en (`site/src/screenshots.ts`).
-/// - AC-M5-02-3: S3 form against `rclone serve s3` (wrong key action, missing bucket, nothing saved).
-/// - AC-M5-03-1/4/7/8: generic Cloud Storage form (B2, reserved vars, missing credentials).
-/// - M5-S03 rclone card: opens generic form asking for rclone remote only.
-#[test]
-fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
-    run_isolated_test(
-        "ac_m5_02_03_04_destination_wizard_types_and_forms",
-        "KESTIC_M5_GUI_TYPES_INNER",
-        |root| {
-            let (rig, _fakes, programs) = start_with_ssh_only(root);
-            let client = &rig.daemon.client;
-            let types = client
-                .list_destination_types()
-                .expect("ListDestinationTypes");
-            // (a)
-            assert!(
-                ready(&types, DestinationTypeCode::Sftp),
-                "(a) SFTP ready over D-Bus"
-            );
-            // (b)
-            assert!(
-                !ready(&types, DestinationTypeCode::Rclone),
-                "(b) rclone needs installation over D-Bus"
-            );
-            run_m5_gui_smoke(
-                root,
-                "m5-destination-types",
-                "wide",
-                "en",
-                &smoke_artifact("destination-types", "wide", "en"),
-                &[],
-            );
-            run_m5_gui_smoke(
-                root,
-                "m5-destination-types",
-                "wide",
-                "de",
-                &smoke_artifact("destination-types", "wide", "de"),
-                &[],
-            );
-            run_m5_gui_smoke_ephemeral(root, "m5-destination-types", "narrow", "en", &[]);
-
-            // AC-M5-04-4: Check Again finds rclone added later
-            write_executable(&programs.join("rclone"), "#!/bin/sh\nexit 0\n");
-            assert!(
-                ready(
-                    &client.list_destination_types().expect("list again"),
-                    DestinationTypeCode::Rclone
-                ),
-                "(a) rclone ready on the next call"
-            );
-            fs::remove_file(programs.join("rclone")).expect("remove rclone again");
-            let program_dir = programs.to_str().expect("utf-8 path");
-            // AC-M9-217-2 (b): renders wide EN + DE light & dark destination-types screenshots (`1180x740`).
-            for (lang, dark) in [("en", false), ("de", false), ("en", true), ("de", true)] {
-                let cfg_dir = IsolatedEnv::adopt(root).cfg;
-                set_dark_theme(&cfg_dir, dark);
-                let shot = if dark {
-                    "destination-types-check-again-dark"
-                } else {
-                    "destination-types-check-again"
-                };
-                let artifact = smoke_artifact(shot, "wide", lang);
-                let mut env = vec![("KESTIC_SMOKE_PROGRAM_DIR", program_dir)];
-                if dark {
-                    env.push(DARK_ICON_THEME_ENV);
-                }
-                run_m5_gui_smoke(
-                    root,
-                    "m5-destination-types-check-again",
-                    "wide",
-                    lang,
-                    &artifact,
-                    &env,
-                );
-                set_dark_theme(&cfg_dir, false);
-                assert_smoke_png(&artifact, (1180, 740));
-                fs::remove_file(programs.join("rclone")).expect("the scenario wrote rclone");
-            }
-
-            // M5-S02: S3 form against rclone serve s3
-            let server = S3ServerGuard::start(&root.join("s3-data"), "other");
-            let s3_env = [
-                ("KESTIC_SMOKE_S3_ENDPOINT", server.endpoint.as_str()),
-                ("KESTIC_SMOKE_S3_ACCESS_KEY", server.access_key.as_str()),
-                ("KESTIC_SMOKE_S3_SECRET_KEY", server.secret_key.as_str()),
-            ];
-            run_m5_gui_smoke(
-                root,
-                "m5-s3-form",
-                "wide",
-                "en",
-                &smoke_artifact("s3-form-wrong-key", "wide", "en"),
-                &s3_env,
-            );
-            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke_ephemeral(root, "m5-s3-form", layout, lang, &s3_env);
-            }
-
-            // M5-S03: Generic Cloud Storage form
-            run_m5_gui_smoke(
-                root,
-                "m5-generic-form",
-                "wide",
-                "en",
-                &smoke_artifact("generic-form", "wide", "en"),
-                &[],
-            );
-            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke_ephemeral(root, "m5-generic-form", layout, lang, &[]);
-            }
-
-            // M5-S03: rclone form with rclone present
-            write_executable(&programs.join("rclone"), "#!/bin/sh\nexit 0\n");
-            run_m5_gui_smoke(
-                root,
-                "m5-rclone-form",
-                "wide",
-                "en",
-                &smoke_artifact("rclone-form", "wide", "en"),
-                &[],
-            );
-            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke_ephemeral(root, "m5-rclone-form", layout, lang, &[]);
-            }
-
-            let state = client.get_state().expect("GetState");
-            assert!(
-                state.destinations.is_empty(),
-                "wizard form checks must save no destinations: {:?}",
-                state.destinations
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M5-05-1 (GUI part of the D-Bus test in `m5_s05_drives`): the UDisks2 fake reports the
-/// removable drive «USB-Disk» next to an internal disk; the type «External Drive / USB» offers
-/// (a) the drive with name and mount point, and choosing it sets the path. Screenshots in
-/// English and German, wide and narrow.
-#[test]
-fn m5_05_1_gui_drive_type_offers_the_removable_drive() {
-    run_isolated_test(
-        "m5_05_1_gui_drive_type_offers_the_removable_drive",
-        "KESTIC_M5_GUI_DRIVES_INNER",
-        |root| {
-            let udisks = FakeUDisks2Handle::start();
-            for (device, label, mount_point, removable) in [
-                ("sdb1", "USB-Disk", "/media/user/USB-Disk", true),
-                ("nvme0n1p2", "System", "/", false),
-            ] {
-                udisks.add_filesystem(FakeUDisks2Filesystem {
-                    device_name: device.to_string(),
-                    label: label.to_string(),
-                    uuid: format!("uuid-{device}"),
-                    mount_points: vec![mount_point.to_string()],
-                    drive_name: format!("drive_{device}"),
-                    size_bytes: 64_000_000_000,
-                    removable,
-                    connection_bus: if removable { "usb" } else { "" }.to_string(),
-                });
-            }
-            let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            run_m5_gui_smoke(
-                root,
-                "m5-drive-list",
-                "wide",
-                "en",
-                &smoke_artifact("drive-list", "wide", "en"),
-                &[],
-            );
-            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke_ephemeral(root, "m5-drive-list", layout, lang, &[]);
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-7 for the removable drives of «External Drive / USB»: with two drives from the
-/// UDisks2 fake the list is one Tab stop; (a) Tab enters it on the first drive, (b) Down and
-/// Space choose the second, (c) Tab leaves it and Shift+Tab comes back, (d) no drive is a Tab
-/// stop of its own. Screenshot in English, wide.
-#[test]
-fn ac_m4_01_7_drive_list_is_one_tab_stop() {
-    run_isolated_test(
-        "ac_m4_01_7_drive_list_is_one_tab_stop",
-        "KESTIC_M5_GUI_DRIVE_KEYS_INNER",
-        |root| {
-            let udisks = FakeUDisks2Handle::start();
-            for (device, label, mount_point) in [
-                ("sdb1", "USB-Disk", "/media/user/USB-Disk"),
-                ("sdc1", "Stick", "/media/user/Stick"),
-            ] {
-                udisks.add_filesystem(FakeUDisks2Filesystem {
-                    device_name: device.to_string(),
-                    label: label.to_string(),
-                    uuid: format!("uuid-{device}"),
-                    mount_points: vec![mount_point.to_string()],
-                    drive_name: format!("drive_{device}"),
-                    size_bytes: 64_000_000_000,
-                    removable: true,
-                    connection_bus: "usb".to_string(),
-                });
-            }
-            let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            run_m5_gui_smoke_ephemeral(root, "m5-drive-list-keys", "wide", "en", &[]);
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M5-05-2 (GUI part; detection in `core`, D-Bus in `m5_s05_drives`): a folder on a CIFS
-/// mount (mountinfo fake); the wizard (a) warns that restic advises against repositories on
-/// CIFS/SMB shares and keeps «Next» disabled until the warning is confirmed, and (b) saves the
-/// destination after the confirmation. Screenshots of the warning in English and German.
-#[test]
-fn m5_05_2_gui_cifs_warning_needs_confirmation() {
-    run_isolated_test(
-        "m5_05_2_gui_cifs_warning_needs_confirmation",
-        "KESTIC_M5_GUI_CIFS_INNER",
-        |root| {
-            let share = root.join("mnt").join("nas");
-            fs::create_dir_all(&share).expect("mkdir share");
-            let mounts = Arc::new(FakeMountInspector::new(FakeMountState {
-                mountinfo: format!(
-                    "110 25 0:45 / {} rw,relatime - cifs //nas/backups rw\n",
-                    share.display()
-                ),
-                ..FakeMountState::default()
-            }));
-            let (rig, _fakes, _programs) = start_with_ssh_only_and(root, |o| {
-                o.mount_inspector = Some(Arc::clone(&mounts) as Arc<dyn MountInspector>);
-            });
-            for lang in ["en", "de"] {
-                let repo = share.join(format!("kestic-{lang}"));
-                fs::create_dir_all(&repo).expect("mkdir repo");
-                let repo_text = repo.to_str().expect("utf-8 path");
-                run_m5_gui_smoke(
-                    root,
-                    "m5-cifs-note",
-                    "wide",
-                    lang,
-                    &smoke_artifact("cifs-note", "wide", lang),
-                    &[("KESTIC_SMOKE_CIFS_DIR", repo_text)],
-                );
-                // (b)
-                let state = rig.daemon.client.get_state().expect("GetState");
-                assert!(
-                    state.destinations.iter().any(|d| matches!(
-                        &d.destination.kind,
-                        DestinationKind::Local { path } if path == &repo
-                    )),
-                    "(b) destination on the share saved ({lang}): {:?}",
-                    state.destinations
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// M5-S01 (GUI parts of AC-M5-01-1 and AC-M5-01-4 (a)): the SFTP form with host, port, user,
-/// path and the hint on the SSH key and the ssh-agent; the connection test against an unknown
-/// server asks with key type and SHA256 fingerprint, and «Trust Server» lets the test pass. The
-/// C++ scenario checks each part; Kestic's `known_hosts` is removed before every run, so each
-/// language meets an unknown server.
-#[test]
-fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
-    run_isolated_test(
-        "m5_01_gui_sftp_form_asks_to_trust_an_unknown_server",
-        "KESTIC_M5_GUI_SFTP_INNER",
-        |root| {
-            let _fakes = StdFakes::start_with(FakeSetup::default());
-            let server = SftpServerGuard::start(&root.join("sshd"));
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |opts| opts.ssh_config = Some(server.ssh_config.clone()),
-            );
-            let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
-            let fingerprint = server.host_key_fingerprint();
-            let port = server.port.to_string();
-            for (layout, lang, persistent) in [
-                ("wide", "en", true),
-                ("wide", "de", false),
-                ("narrow", "en", false),
-                ("narrow", "de", true),
-            ] {
-                let _ = fs::remove_file(&paths.kestic);
-                let repo = root.join(format!("sftp-repo-{layout}-{lang}"));
-                let sftp_env = [
-                    ("KESTIC_SMOKE_SFTP_PORT", port.as_str()),
-                    ("KESTIC_SMOKE_SFTP_USER", server.user.as_str()),
-                    ("KESTIC_SMOKE_SFTP_PATH", &repo.to_string_lossy()),
-                    ("KESTIC_SMOKE_SFTP_FINGERPRINT", fingerprint.as_str()),
-                ];
-                if persistent {
-                    run_m5_gui_smoke(
-                        root,
-                        "m5-sftp-form",
-                        layout,
-                        lang,
-                        &smoke_artifact("sftp-form", layout, lang),
-                        &sftp_env,
-                    );
-                } else {
-                    run_m5_gui_smoke_ephemeral(root, "m5-sftp-form", layout, lang, &sftp_env);
-                }
-                assert_eq!(
-                    fs::read_to_string(&paths.kestic).expect("trusted key written"),
-                    format!("{}\n", server.known_hosts_line()),
-                    "{layout}/{lang}: the trusted key"
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M5-05-7 (GUI smoke): a local destination whose path is changed in «Edit Connection» to a
-/// folder with a repository of its own `init` (the same password): the connection test shows (b)
-/// «There is another backup destination at this address.» and (a) «Save» stays disabled; (c)
-/// «Add as New Destination…» opens the wizard at its details with the entered type, path and
-/// name, without the edited destination's ID or any password. The C++ scenario checks each part;
-/// screenshots in English and German, wide and narrow.
-#[test]
-fn ac_m5_05_7_gui_other_repository_message_and_add_as_new() {
-    run_isolated_test(
-        "ac_m5_05_7_gui_other_repository_message_and_add_as_new",
-        "KESTIC_M5_GUI_EDIT_OTHER_INNER",
-        |root| {
-            let _fakes = StdFakes::start_with(FakeSetup::default());
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |_| {},
-            );
-            let (dest, password) = common::m3::add_local_destination(
-                &rig.daemon.client,
-                &rig.variant.bin,
-                &root.join("repo"),
-                "Disk",
-                |_| {},
-            );
-            let other = root.join("other");
-            let out = std::process::Command::new(&rig.variant.bin)
-                .args(["-r", &other.to_string_lossy(), "--no-cache", "init"])
-                .env("RESTIC_PASSWORD", &password)
-                .output()
-                .expect("restic init");
-            assert!(out.status.success(), "restic init: {out:?}");
-            for (layout, lang, persistent) in [
-                ("wide", "en", true),
-                ("wide", "de", false),
-                ("narrow", "en", false),
-                ("narrow", "de", true),
-            ] {
-                let edit_env = [
-                    ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
-                    ("KESTIC_SMOKE_DEST_NAME", dest.name.as_str()),
-                    ("KESTIC_SMOKE_OTHER_PATH", &other.to_string_lossy()),
-                ];
-                if persistent {
-                    run_m5_gui_smoke(
-                        root,
-                        "m5-edit-other-repository",
-                        layout,
-                        lang,
-                        &smoke_artifact("edit-other-repository", layout, lang),
-                        &edit_env,
-                    );
-                } else {
-                    run_m5_gui_smoke_ephemeral(
-                        root,
-                        "m5-edit-other-repository",
-                        layout,
-                        lang,
-                        &edit_env,
-                    );
-                }
-            }
-            let config =
-                kestic_test_support::config::load_config(&rig.daemon.config_path).expect("config");
-            assert_eq!(
-                config.destination(&dest.id).map(|d| &d.kind),
-                Some(&dest.kind),
-                "(a) the edited path was not saved"
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// Newer than every real restic the tests run.
 const RELEASE: &str = "0.99.0";
 
-/// The app-managed restic of this isolated test (`$XDG_DATA_HOME/kestic/restic`).
+fn gui_fakes(on_battery: bool, known_networks: &[&str]) -> StdFakes {
+    StdFakes::start_with(FakeSetup {
+        on_battery,
+        active_network: Some("HomeWifi"),
+        known_networks,
+        ..FakeSetup::default()
+    })
+}
+
+struct SetOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for SetOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 fn managed_restic() -> PathBuf {
     app_managed_binary(
         &kestic_data_dir(
@@ -533,9 +67,9 @@ fn managed_restic() -> PathBuf {
 
 /// A daemon on the GUI's bus name with the restic source `source`; `None` keeps the default
 /// configuration (system restic from `PATH`).
-fn start_with_source(root: &Path, source: Option<ResticProvider>) -> M3Rig {
+fn start_with_source(root: &Path, source: Option<ResticProvider>) -> DaemonRig {
     if let Some(restic_provider) = source {
-        let (config_path, _) = common::m3::daemon_paths(root, "");
+        let (config_path, _) = common::daemon_rig::daemon_paths(root, "");
         fs::create_dir_all(config_path.parent().expect("cfg dir")).expect("cfg dir");
         let config = AppConfig {
             restic_provider,
@@ -543,7 +77,7 @@ fn start_with_source(root: &Path, source: Option<ResticProvider>) -> M3Rig {
         };
         save_config(&config_path, &config).expect("save config");
     }
-    M3Rig::start_on(
+    DaemonRig::start_on(
         root,
         &latest_variant(),
         "",
@@ -558,7 +92,7 @@ fn start_with_source(root: &Path, source: Option<ResticProvider>) -> M3Rig {
 }
 
 /// System restic 0.16.4 first in `PATH`, no app-managed restic, the default source.
-fn start_with_old_system_restic(root: &Path) -> M3Rig {
+fn start_with_old_system_restic(root: &Path) -> DaemonRig {
     kestic_test_support::release_mock::write_restic_0_16_4_stand_in(
         &root.join(SYSTEM_PROGRAMS_DIR).join("restic"),
     );
@@ -573,7 +107,7 @@ fn start_with_old_system_restic(root: &Path) -> M3Rig {
 /// expects the text of its language.
 fn run_install_error(root: &Path, button: &str, texts: [(&str, &str); 2]) {
     for (lang, expected) in texts {
-        run_m5_gui_smoke_ephemeral(
+        super::run_m5_gui_smoke_ephemeral(
             root,
             "m5-restic-install-error",
             "wide",
@@ -602,19 +136,19 @@ fn ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old() {
             let rig = start_with_old_system_restic(root);
 
             let settings_shot = workspace_root()
-                .join(smoke_artifact(
+                .join(super::m5_artifact(
                     "restic-download-offer-settings",
                     "wide",
                     "en",
                 ))
                 .to_string_lossy()
                 .into_owned();
-            run_m5_gui_smoke(
+            super::run_m5_gui_smoke(
                 root,
                 "m5-restic-download-offer",
                 "wide",
                 "en",
-                &smoke_artifact("restic-download-offer", "wide", "en"),
+                &super::m5_artifact("restic-download-offer", "wide", "en"),
                 &[("KESTIC_SMOKE_SETTINGS_SHOT", &settings_shot)],
             );
             for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
@@ -627,7 +161,7 @@ fn ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old() {
                 } else {
                     String::new()
                 };
-                run_m5_gui_smoke_ephemeral(
+                super::run_m5_gui_smoke_ephemeral(
                     root,
                     "m5-restic-download-offer",
                     layout,
@@ -641,15 +175,15 @@ fn ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old() {
                 "(a) no release access"
             );
 
-            run_m5_gui_smoke(
+            super::run_m5_gui_smoke(
                 root,
                 "m5-restic-too-old",
                 "wide",
                 "en",
-                &smoke_artifact("restic-too-old", "wide", "en"),
+                &super::m5_artifact("restic-too-old", "wide", "en"),
                 &[],
             );
-            run_m5_gui_smoke_ephemeral(root, "m5-restic-too-old", "wide", "de", &[]);
+            super::run_m5_gui_smoke_ephemeral(root, "m5-restic-too-old", "wide", "de", &[]);
             assert!(
                 !managed_restic().exists(),
                 "(b) nothing downloaded before a click"
@@ -795,12 +329,12 @@ fn restic_install_gui_progress_cancel_and_result() {
             let stalled = serve(&files, &key, vec![(archive, Route::StallAfterHeaders)]);
             let rig = start_with_source(root, Some(ResticProvider::AppManaged));
             for lang in ["en", "de"] {
-                run_m5_gui_smoke(
+                super::run_m5_gui_smoke(
                     root,
                     "m5-restic-install-cancel",
                     "wide",
                     lang,
-                    &smoke_artifact("restic-install-progress", "wide", lang),
+                    &super::m5_artifact("restic-install-progress", "wide", lang),
                     &[],
                 );
             }
@@ -808,12 +342,12 @@ fn restic_install_gui_progress_cancel_and_result() {
             drop(stalled);
 
             let _mock = serve(&files, &key, Vec::new());
-            run_m5_gui_smoke(
+            super::run_m5_gui_smoke(
                 root,
                 "m5-restic-install-result",
                 "wide",
                 "en",
-                &smoke_artifact("restic-install-result", "wide", "en"),
+                &super::m5_artifact("restic-install-result", "wide", "en"),
                 &[("KESTIC_SMOKE_RELEASE", RELEASE)],
             );
             assert!(managed_restic().exists(), "the binary is installed");
@@ -856,12 +390,12 @@ fn ac_m5_07_4_gui_rows_and_both_versions() {
                 "precondition: {status:?}"
             );
             for lang in ["en", "de"] {
-                run_m5_gui_smoke(
+                super::run_m5_gui_smoke(
                     root,
                     "m5-restic-versions",
                     "wide",
                     lang,
-                    &smoke_artifact("restic-versions", "wide", lang),
+                    &super::m5_artifact("restic-versions", "wide", lang),
                     &[("KESTIC_SMOKE_SYSTEM_RESTIC", &system_path)],
                 );
             }
@@ -914,12 +448,12 @@ fn ac_m5_07_5_gui_switch_to_automatic_and_delete() {
                 }
                 let status = client.get_state().expect("state").restic_status;
                 assert!(status.offer_switch_to_system, "precondition: {status:?}");
-                run_m5_gui_smoke(
+                super::run_m5_gui_smoke(
                     root,
                     "m5-restic-switch",
                     "wide",
                     lang,
-                    &smoke_artifact("restic-switch", "wide", lang),
+                    &super::m5_artifact("restic-switch", "wide", lang),
                     &[("KESTIC_SMOKE_SYSTEM_RESTIC", &system_path)],
                 );
                 let state = client.get_state().expect("state");
@@ -954,7 +488,7 @@ fn ac_m5_07_5_gui_refused_delete_keeps_the_binary() {
             let rig = start_with_source(root, Some(ResticProvider::AppManaged));
             let dir = managed.parent().expect("data dir").to_path_buf();
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).expect("read-only");
-            run_m5_gui_smoke_ephemeral(
+            super::run_m5_gui_smoke_ephemeral(
                 root,
                 "m5-restic-switch",
                 "wide",
@@ -986,7 +520,7 @@ fn restic_source_dialog_downloads_then_switches() {
             let key = TestSigningKey::generate("kestic-test-release");
             let _mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let rig = start_with_source(root, None);
-            run_m5_gui_smoke_ephemeral(root, "m5-restic-source-download", "wide", "en", &[]);
+            super::run_m5_gui_smoke_ephemeral(root, "m5-restic-source-download", "wide", "en", &[]);
             let state = rig.daemon.client.get_state().expect("state");
             assert_eq!(state.config.restic_provider, ResticProvider::AppManaged);
             assert_eq!(
@@ -1005,6 +539,7 @@ fn restic_source_dialog_downloads_then_switches() {
 /// the download completes the source remains «Automatic» on the system restic.
 #[test]
 fn m5_07_gui_choose_automatic_while_install_runs_keeps_automatic() {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Condvar, Mutex};
     use std::time::Duration;
@@ -1056,7 +591,7 @@ fn m5_07_gui_choose_automatic_while_install_runs_keeps_automatic() {
             });
 
             let gate_path = gate_file.to_string_lossy().into_owned();
-            run_m5_gui_smoke_ephemeral(
+            super::run_m5_gui_smoke_ephemeral(
                 root,
                 "m5-restic-source-keep-automatic",
                 "wide",
@@ -1112,16 +647,519 @@ fn restic_path_problem_gui_reason_and_details() {
             let rig = start_with_source(root, Some(ResticProvider::Custom { path: path.clone() }));
             let path = path.to_string_lossy();
             for lang in ["en", "de"] {
-                run_m5_gui_smoke(
+                super::run_m5_gui_smoke(
                     root,
                     "m5-restic-path-problem",
                     "wide",
                     lang,
-                    &smoke_artifact("restic-path-problem", "wide", lang),
+                    &super::m5_artifact("restic-path-problem", "wide", lang),
                     &[("KESTIC_SMOKE_CUSTOM_PATH", &path)],
                 );
             }
             rig.daemon.stop();
+        },
+    );
+}
+
+/// One editor fixture: a single default backup (daily 12:00, AC power + network) on a vault
+/// with the known networks `HomeWifi` and `OfficeWifi`.
+fn editor_env(root: &Path) -> (DaemonRig, StdFakes, Destination, BackupId) {
+    let fakes = gui_fakes(false, &["HomeWifi", "OfficeWifi"]);
+    let rig = DaemonRig::start_on(
+        root,
+        &latest_variant(),
+        "",
+        KESTIC_BUS_NAME,
+        datetime!(2026-12-01 10:00:00 UTC),
+        |o| o.enable_scheduler = false,
+    );
+    let dest = rig.add_destination("Editor Vault", |_| {});
+    let id = rig.add_backup_to(&dest, "Documents", |_| {}).id;
+    (rig, fakes, dest, id)
+}
+
+fn saved_maintenance_of(rig: &DaemonRig, dest: &Destination) -> MaintenanceSchedule {
+    load_config(&rig.daemon.config_path)
+        .expect("load config")
+        .destinations
+        .into_iter()
+        .find(|d| d.id == dest.id)
+        .expect("saved dest")
+        .maintenance
+}
+
+/// Consolidated maintenance editor suite on one shared `editor_env`:
+/// - AC-M3-14-6 (a)–(c): every control is keyboard-reachable and has an accessible name; a
+///   discarded check-frequency and clean-up change is not persisted.
+/// - AC-M3-14-5, AC-M3-05-7 (a), AC-M6-34-2 (c), AC-M6-34-4 (b): shows prune preview before
+///   confirming; confirmed prune schedule `Daily` is persisted (EN/DE).
+#[test]
+fn m3_14_5_14_6_05_7_maintenance_editor_suite() {
+    run_isolated_test(
+        "m3_14_5_14_6_05_7_maintenance_editor_suite",
+        "KESTIC_M3_GUI_MAINT_INNER",
+        |root| {
+            let (rig, _fakes, dest, _id) = editor_env(root);
+            // AC-M3-14-6: keyboard navigation, accessible names, and discard leaves config intact.
+            let before = saved_maintenance_of(&rig, &dest);
+            super::run_smoke_ephemeral_with_env(
+                root,
+                "m3-maintenance-editor-discard",
+                "wide",
+                "en",
+                &[],
+            );
+            let after = saved_maintenance_of(&rig, &dest);
+            assert_eq!(
+                after.check, before.check,
+                "AC-M3-14-6 (c): discarded check frequency change must NOT be persisted"
+            );
+            assert_eq!(
+                after.prune, before.prune,
+                "AC-M3-14-6 (c): discarded clean-up change must NOT be persisted"
+            );
+            // AC-M3-14-5, AC-M3-05-7 (a): prune preview confirmation persists Daily.
+            super::run_smoke_with_env(
+                root,
+                "m3-maintenance-editor-prune-confirm",
+                "wide",
+                "en",
+                "target/smoke-artifacts/m3-prune-confirm-wide-en.png",
+                &[],
+            );
+            let saved = saved_maintenance_of(&rig, &dest);
+            assert!(
+                matches!(saved.prune, MaintenanceEntrySchedule::Daily { .. }),
+                "AC-M3-14-5: expected confirmed prune schedule Daily persisted: {:?}",
+                saved.prune
+            );
+            // German pass on the default schedule.
+            rig.daemon
+                .client
+                .update_destination_maintenance(&dest.id.to_string(), &Default::default())
+                .expect("reset maintenance");
+            super::run_smoke_ephemeral_with_env(
+                root,
+                "m3-maintenance-editor-prune-confirm",
+                "wide",
+                "de",
+                &[],
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// The destination detail page shows «Maintenance running» while a scheduled maintenance run is
+/// active (its `prune` is held) and resets it after the run has ended, without any action in the
+/// GUI.
+#[test]
+fn finding4_destination_page_resets_maintenance_running_after_the_run() {
+    run_isolated_test(
+        "finding4_destination_page_resets_maintenance_running_after_the_run",
+        "KESTIC_FINDING4_INNER",
+        |root| {
+            // Friday 2026-12-04 11:59:30 and Sunday 2026-12-06 12:00:05 Europe/Zurich: prune
+            // (every Sunday) and check (first Sunday) are due on Sunday.
+            let friday = datetime!(2026-12-04 10:59:30 UTC);
+            let sunday_1200 = datetime!(2026-12-06 11:00:05 UTC);
+            let _fakes = StdFakes::start_with(FakeSetup {
+                active_network: Some("HomeWifi"),
+                known_networks: &["HomeWifi"],
+                ..FakeSetup::default()
+            });
+            let rig =
+                DaemonRig::start_on(root, &latest_variant(), "", KESTIC_BUS_NAME, friday, |o| {
+                    o.enable_scheduler = true;
+                });
+            let dest = rig.add_destination("Status Vault", |_| {});
+            // One whole scheduler tick records the maintenance baseline.
+            rig.clock.wait_ticks(2);
+            rig.wrapper.hold("prune");
+            rig.clock.set(sunday_1200);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "maintenance running",
+                |s| {
+                    s.destinations
+                        .iter()
+                        .any(|d| d.destination.id == dest.id && d.maintenance_running)
+                },
+            );
+            let marker = root.join("maintenance-running-seen");
+            let scene_ended = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !marker.exists() && !scene_ended.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    rig.wrapper.release("prune");
+                });
+                // Ends the helper thread also when the scene fails before writing the marker.
+                let _end_helper = SetOnDrop(&scene_ended);
+                super::run_smoke_ephemeral_with_env(
+                    root,
+                    "m3-maintenance-status-reset",
+                    "wide",
+                    "en",
+                    &[("KESTIC_SMOKE_MARKER", marker.to_str().expect("utf-8 path"))],
+                );
+            });
+            rig.daemon.stop();
+        },
+    );
+}
+
+#[test]
+fn m8_s547_destination_untagged_and_foreign_cleanup() {
+    run_isolated_test(
+        "m8_s547_destination_untagged_and_foreign_cleanup",
+        "KESTIC_M8_547_GUI_INNER",
+        |root| {
+            let variant = latest_variant();
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
+                fs::create_dir_all(&sub_root).unwrap();
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+                    &sub_root,
+                    datetime!(2026-12-14 10:00:00 UTC),
+                    |o| o.enable_scheduler = false,
+                );
+                let rig = smoke_rig.rig;
+                let fx = rig.add_backup("Home", |_| {});
+
+                // Seed 2 foreign backup snapshots `kestic:foraaaaa` (exercises plural i18np).
+                let foreign_src = sub_root.join("foreign-src");
+                fs::create_dir_all(&foreign_src).unwrap();
+                for (fname, content) in [("f1.txt", b"foreign1"), ("f2.txt", b"foreign2")] {
+                    fs::write(foreign_src.join(fname), content).unwrap();
+                    let out = Command::new(&variant.bin)
+                        .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                        .env("RESTIC_PASSWORD", &fx.password)
+                        .args([
+                            "backup",
+                            foreign_src.to_str().unwrap(),
+                            "--host",
+                            "other-laptop",
+                            "--tag",
+                            "kestic:foraaaaa",
+                        ])
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                }
+
+                // Seed a foreign snapshot with HTML markup in --host (V-06 PlainText regression).
+                let out_evil = Command::new(&variant.bin)
+                    .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                    .env("RESTIC_PASSWORD", &fx.password)
+                    .args([
+                        "backup",
+                        foreign_src.to_str().unwrap(),
+                        "--host",
+                        "<b>evil&amp;host</b>",
+                        "--tag",
+                        "kestic:forbbbbb",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(out_evil.status.success());
+
+                let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
+                let scene = "m8-s547-cleanup";
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run_with_env(
+                    scene,
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+                    &[],
+                    &[],
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M15-747-1 (a), (b): Permanent 'Run Maintenance Now…' button on DestinationDetailPage
+/// and shared confirmation dialog from permanent button, pendingForget banner, and
+/// BackupFullConfigPage across EN/DE and wide/narrow layouts, plus verifying the confirmed
+/// maintenance run executes `forget`, `prune`, and `check` and clears `pending_forget`.
+#[test]
+fn ac_m15_747_1_run_maintenance_button_and_dialog() {
+    run_isolated_test(
+        "ac_m15_747_1_run_maintenance_button_and_dialog",
+        "KESTIC_M15_747_GUI_INNER",
+        |root| {
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
+                fs::create_dir_all(&sub_root).unwrap();
+                let backup_id;
+                let dest_id;
+                {
+                    let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+                        &sub_root,
+                        datetime!(2026-12-22 10:00:00 UTC),
+                        |o| o.enable_scheduler = false,
+                    );
+                    let fx = smoke_rig.rig.add_backup("Home", |_| {});
+                    backup_id = fx.backup.id.clone();
+                    dest_id = fx.dest.id;
+                    smoke_rig.rig.daemon.stop();
+                }
+
+                let state_dir = sub_root.join("state").join("kestic");
+                let hist = RunHistory::open(&state_dir).expect("open RunHistory");
+                hist.set_pending_forget(&backup_id, true)
+                    .expect("set pending_forget");
+                drop(hist);
+
+                let smoke_rig2 = common::rigs::GuiSmokeRig::start_with(
+                    &sub_root,
+                    datetime!(2026-12-22 10:00:00 UTC),
+                    |o| o.enable_scheduler = false,
+                );
+                let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
+                let scene = "m15-747-run-maintenance";
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run_with_env(
+                    scene,
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+                    &[],
+                    &[],
+                );
+
+                // Wait for the confirmed maintenance run to finish and verify it executed
+                // catch-up forget, prune, and check and cleared pending_forget.
+                let mut verified = false;
+                wait_until_within(
+                    Duration::from_secs(30),
+                    "confirmed maintenance run finishes with prune and check",
+                    || {
+                        let st = smoke_rig2.rig.daemon.client.get_state().expect("get_state");
+                        let dest = st
+                            .destinations
+                            .iter()
+                            .find(|d| d.destination.id == dest_id)
+                            .expect("destination");
+                        let backup = st
+                            .backups
+                            .iter()
+                            .find(|b| b.backup.id == backup_id)
+                            .expect("backup");
+                        let maint_run = st.recent_runs.iter().find(|r| {
+                            r.destination_id() == &dest_id && r.kind() == RunKind::Maintenance
+                        });
+                        if let Some(r) = maint_run
+                            && r.status() == RunStatus::Ok
+                            && !backup.pending_forget
+                            && dest.last_prune_at_unix.is_some()
+                            && dest.last_check_at_unix.is_some()
+                        {
+                            let detail = smoke_rig2
+                                .rig
+                                .daemon
+                                .client
+                                .get_run_detail(r.id().as_str())
+                                .expect("get_run_detail");
+                            let stats =
+                                detail.run.maintenance().expect("maintenance_stats present");
+                            assert!(stats.pruned, "AC-M15-747-1 (b) prune must run");
+                            assert!(stats.checked, "AC-M15-747-1 (b) check must run");
+                            assert!(
+                                detail
+                                    .run
+                                    .commands()
+                                    .iter()
+                                    .any(|c| c.args.iter().any(|a| a == "prune")),
+                                "AC-M15-747-1 (b) prune command recorded"
+                            );
+                            assert!(
+                                detail
+                                    .run
+                                    .commands()
+                                    .iter()
+                                    .any(|c| c.args.iter().any(|a| a == "check")),
+                                "AC-M15-747-1 (b) check command recorded"
+                            );
+                            verified = true;
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                );
+                assert!(
+                    verified,
+                    "AC-M15-747-1 (b) confirmed maintenance run did not complete with prune + check"
+                );
+                smoke_rig2.rig.daemon.stop();
+            }
+        },
+    );
+}
+
+fn usb_fs(device: &str, uuid: &str, label: &str, mount_point: &Path) -> FakeUDisks2Filesystem {
+    FakeUDisks2Filesystem {
+        device_name: device.to_string(),
+        label: label.to_string(),
+        uuid: uuid.to_string(),
+        mount_points: vec![mount_point.to_string_lossy().into_owned()],
+        drive_name: format!("drive_{device}"),
+        size_bytes: 64 * 1024 * 1024 * 1024,
+        removable: true,
+        connection_bus: "usb".to_string(),
+    }
+}
+
+#[test]
+fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
+    run_isolated_test(
+        "issue_708_usb_plugin_schedule_status_and_eject_gui_smoke",
+        "KESTIC_M9_708_GUI_INNER",
+        |root| {
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
+                fs::create_dir_all(&sub_root).unwrap();
+
+                let udisks = FakeUDisks2Handle::start();
+                let mount_dir = sub_root.join("media").join("USB-Disk");
+                let usb_repo = mount_dir.join("kestic-repo");
+                let usb_src = sub_root.join("photos");
+                fs::create_dir_all(&usb_repo).unwrap();
+                fs::create_dir_all(&usb_src).unwrap();
+                fs::write(usb_src.join("photo.jpg"), b"data").unwrap();
+
+                udisks.add_filesystem(usb_fs("sdb1", "uuid-usb-708", "USB-Disk", &mount_dir));
+
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+                    &sub_root,
+                    datetime!(2026-12-22 10:00:00 UTC),
+                    |o| o.enable_scheduler = false,
+                );
+
+                // Standard non-removable backup ("Home").
+                let _nas_fx = smoke_rig.rig.add_backup("Home", |_| {});
+
+                // Removable USB destination ("USB-Disk") + backup ("Photos") with one completed Ok run.
+                let usb_dest =
+                    Destination::new("USB-Disk", DestinationKind::Local { path: usb_repo })
+                        .expect("usb dest");
+                let usb_dest_id = usb_dest.id.clone();
+                smoke_rig
+                    .rig
+                    .daemon
+                    .client
+                    .add_destination(
+                        &usb_dest,
+                        "init",
+                        &strong_password(),
+                        &BackendSecrets::default(),
+                    )
+                    .expect("add usb destination");
+
+                let mut usb_backup = Backup::new("Photos", Source::folder(&usb_src), usb_dest_id)
+                    .expect("usb backup");
+                usb_backup.schedule = Schedule::ManualOnly;
+                let usb_backup_id = usb_backup.id.clone();
+                smoke_rig
+                    .rig
+                    .daemon
+                    .client
+                    .add_backup(&usb_backup)
+                    .expect("add usb backup");
+
+                smoke_rig
+                    .rig
+                    .daemon
+                    .client
+                    .start_backup(usb_backup_id.as_str())
+                    .expect("start initial usb backup");
+                wait_until_within(
+                    Duration::from_secs(30),
+                    "initial usb backup finishes Ok",
+                    || {
+                        let st = smoke_rig.rig.daemon.client.get_state().expect("get_state");
+                        st.backups
+                            .iter()
+                            .find(|b| b.backup.id == usb_backup_id)
+                            .and_then(|b| b.last_run.as_ref())
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
+                    },
+                );
+
+                let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
+                let scene = "m9-s708-usb-plugin";
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run_with_env(
+                    scene,
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+                    &[],
+                    &[],
+                );
+
+                let st = smoke_rig.rig.daemon.client.get_state().expect("get_state");
+                let saved_usb = st
+                    .backups
+                    .iter()
+                    .find(|b| b.backup.id == usb_backup_id)
+                    .expect("usb backup present");
+                assert_eq!(
+                    saved_usb.backup.schedule,
+                    Schedule::OnConnect {
+                        min_interval_hours: 12
+                    },
+                    "OnConnect schedule with 12h cooldown saved ({layout}-{lang})"
+                );
+                assert_eq!(
+                    saved_usb.backup.unplugged_reminder_days,
+                    Some(10),
+                    "unplugged_reminder_days = Some(10) saved ({layout}-{lang})"
+                );
+                assert_eq!(
+                    udisks.recorded_calls(),
+                    vec![
+                        "Unmount:sdb1".to_string(),
+                        "PowerOff:drive_sdb1".to_string()
+                    ],
+                    "Safely Remove triggered UDisks2 Unmount + PowerOff ({layout}-{lang})"
+                );
+                smoke_rig.rig.daemon.stop();
+                drop(udisks);
+            }
         },
     );
 }
