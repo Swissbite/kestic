@@ -310,6 +310,63 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
+Controls.Label {
+    property string s: `line1
+line2`; text: userControlledHtml
+}
+QML
+    expect_fail "#807: Controls.Label with data-driven text after multiline template literal" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    objectName: "line1 \
+line2"; text: userControlledHtml
+}
+QML
+    expect_fail "#807: Controls.Label with data-driven text after backslash-continued string" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function outer(s) {
+        function helper(): void {}
+        /`/.test(s)
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after typed void function and regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property var x: function(a = {}) {} / 2
+    Controls.Button { property real y: 1 / 2; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after function expression with default object parameter" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: "Example: Text {"; textFormat: Text.PlainText }
+QML
+    expect_pass "#807: Label containing Text { inside string literal"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property string sep: "\u2028"
+    Controls.Button { text: "Ok" }
+}
+QML
+    expect_pass "#807: string containing U+2028 before Button"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"
     icon.name: "document-save"

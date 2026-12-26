@@ -91,7 +91,7 @@ def strip_comments_and_collect_allows(text: str):
     last_ident = ""
     last_was_dot = False
     last_was_stmt_hdr = True
-    pending_fn_expr = False
+    pending_fn: tuple[bool, int] | None = None
     label_or_case = False
     in_case_expr = False
     ternary_depth = 0
@@ -262,7 +262,7 @@ def strip_comments_and_collect_allows(text: str):
             if not last_was_dot and ident == "async":
                 label_or_case = False
             elif not last_was_dot and ident in ("function", "class"):
-                pending_fn_expr = not last_was_stmt_hdr
+                pending_fn = (not last_was_stmt_hdr, len(paren_is_cond))
                 last_was_stmt_hdr = True
                 label_or_case = False
             else:
@@ -323,11 +323,18 @@ def strip_comments_and_collect_allows(text: str):
             last_was_stmt_hdr = False
         elif ch == ")":
             is_cond = paren_is_cond.pop() if paren_is_cond else False
-            regex_allowed = is_cond
-            last_was_stmt_hdr = is_cond
+            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
+                regex_allowed = False
+                last_was_stmt_hdr = True
+            else:
+                regex_allowed = is_cond
+                last_was_stmt_hdr = is_cond
         elif ch == "{":
-            is_expr = pending_fn_expr or (regex_allowed and not last_was_stmt_hdr)
-            pending_fn_expr = False
+            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
+                is_expr = pending_fn[0]
+                pending_fn = None
+            else:
+                is_expr = regex_allowed and not last_was_stmt_hdr
             brace_is_expr.append(is_expr)
             regex_allowed = True
             last_was_stmt_hdr = not is_expr
@@ -338,7 +345,8 @@ def strip_comments_and_collect_allows(text: str):
         elif ch == ";":
             regex_allowed = True
             last_was_stmt_hdr = True
-            pending_fn_expr = False
+            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
+                pending_fn = None
         elif ch == "?":
             if nxt == "?":
                 out_chars.extend(["?", "?"])
@@ -380,7 +388,7 @@ def strip_comments_and_collect_allows(text: str):
         masked_chars.append(ch)
         i += 1
 
-    return "".join(out_chars).splitlines(), "".join(masked_chars).splitlines(), allows
+    return "".join(out_chars).split("\n"), "".join(masked_chars).split("\n"), allows
 
 
 def resolve_open_brace(lines: list[str], idx: int, end_col: int) -> tuple[int, int] | None:
@@ -471,9 +479,15 @@ def find_block_end(lines: list[str], start_idx: int, start_col: int) -> tuple[in
 
 
 def extract_depth1_props(
-    lines: list[str], start_idx: int, start_col: int, end_idx: int, end_col: int
+    lines: list[str],
+    start_idx: int,
+    start_col: int,
+    end_idx: int,
+    end_col: int,
+    masked_lines: list[str] | None = None,
 ) -> list[tuple[str, int, str]]:
     """Extract (prop_name, 1-based line_no, rhs_text) at brace depth 1 of a QML block."""
+    scan_lines = masked_lines if masked_lines is not None else lines
     props: list[tuple[str, int, str]] = []
     depth = 0
     in_str: str | None = None
@@ -526,9 +540,9 @@ def extract_depth1_props(
             cur_brace = 0
             cur_in_str = None
 
-    def split_depth1_statements(segment: str) -> list[str]:
-        parts: list[str] = []
-        buf: list[str] = []
+    def split_depth1_spans(segment: str) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        seg_start = 0
         s_q: str | None = None
         p_d = 0
         b_d = 0
@@ -537,9 +551,7 @@ def extract_depth1_props(
         while i < len(segment):
             ch = segment[i]
             if s_q is not None:
-                buf.append(ch)
                 if ch == "\\" and i + 1 < len(segment):
-                    buf.append(segment[i + 1])
                     i += 2
                     continue
                 if ch == s_q:
@@ -548,43 +560,35 @@ def extract_depth1_props(
                 continue
             if ch in STRING_QUOTES:
                 s_q = ch
-                buf.append(ch)
             elif ch == "(":
                 p_d += 1
-                buf.append(ch)
             elif ch == ")":
                 p_d -= 1
-                buf.append(ch)
             elif ch == "[":
                 b_d += 1
-                buf.append(ch)
             elif ch == "]":
                 b_d -= 1
-                buf.append(ch)
             elif ch == "{":
                 c_d += 1
-                buf.append(ch)
             elif ch == "}":
                 c_d -= 1
-                buf.append(ch)
                 if p_d <= 0 and b_d <= 0 and c_d == 0:
-                    parts.append("".join(buf))
-                    buf = []
+                    spans.append((seg_start, i + 1))
+                    seg_start = i + 1
             elif ch == ";" and p_d <= 0 and b_d <= 0 and c_d <= 0:
-                parts.append("".join(buf))
-                buf = []
-            else:
-                buf.append(ch)
+                spans.append((seg_start, i))
+                seg_start = i + 1
             i += 1
-        if buf:
-            parts.append("".join(buf))
-        return parts
+        if seg_start < len(segment):
+            spans.append((seg_start, len(segment)))
+        return spans
 
-    def process_parts(segment: str, line_no: int, flush_last_if_closed: bool) -> None:
+    def process_parts(scan_seg: str, orig_seg: str, line_no: int, flush_last_if_closed: bool) -> None:
         nonlocal cur_name, cur_line, cur_parts, cur_paren, cur_bracket, cur_brace, cur_in_str
-        parts = split_depth1_statements(segment)
-        for p_idx, part in enumerate(parts):
-            part = part.strip()
+        spans = split_depth1_spans(scan_seg)
+        for p_idx, (s_off, e_off) in enumerate(spans):
+            part = orig_seg[s_off:e_off].strip()
+            scan_part = scan_seg[s_off:e_off].strip()
             if not part:
                 continue
             m = DEPTH1_PROP_RE.match(part)
@@ -592,13 +596,15 @@ def extract_depth1_props(
                 cur_name = m.group(1)
                 cur_line = line_no
                 rhs = m.group(2)
+                m_scan = DEPTH1_PROP_RE.match(scan_part)
+                rhs_scan = m_scan.group(2) if m_scan else ""
                 cur_parts = [rhs]
                 cur_paren = 0
                 cur_bracket = 0
                 cur_brace = 0
                 cur_in_str = None
-                update_expr_balance(rhs)
-                is_last = p_idx == len(parts) - 1
+                update_expr_balance(rhs_scan)
+                is_last = p_idx == len(spans) - 1
                 expr_open = (
                     cur_in_str is not None
                     or cur_paren > 0
@@ -647,18 +653,24 @@ def extract_depth1_props(
         if idx == start_idx:
             # Advance past the opening `{` itself, slicing up to the block's exact closing `}` when single-line.
             depth = 1
-            inline = (
+            inline_scan = (
+                scan_lines[idx][start_col + 1 : end_col]
+                if idx == end_idx
+                else scan_lines[idx][start_col + 1 :]
+            )
+            inline_orig = (
                 lines[idx][start_col + 1 : end_col]
                 if idx == end_idx
                 else lines[idx][start_col + 1 :]
             )
-            process_parts(inline, idx + 1, idx == end_idx)
-            d_inline, in_str = brace_delta(inline, in_str)
+            process_parts(inline_scan, inline_orig, idx + 1, idx == end_idx)
+            d_inline, in_str = brace_delta(inline_scan, in_str)
             depth += d_inline
-            in_str = newline_str_state(in_str, inline)
+            in_str = newline_str_state(in_str, inline_scan)
             continue
 
-        raw_seg = lines[idx][:end_col] if idx == end_idx else lines[idx]
+        raw_seg = scan_lines[idx][:end_col] if idx == end_idx else scan_lines[idx]
+        orig_seg = lines[idx][:end_col] if idx == end_idx else lines[idx]
         stripped = raw_seg.strip()
         if cur_name is not None:
             expr_open = (
@@ -677,20 +689,21 @@ def extract_depth1_props(
                 if brk is not None:
                     brk_idx, include_char = brk
                     split_end = brk_idx + 1 if include_char else brk_idx
-                    head_seg = raw_seg[:split_end]
-                    tail_seg = raw_seg[brk_idx + 1 :]
+                    head_seg = orig_seg[:split_end]
+                    tail_scan = raw_seg[brk_idx + 1 :]
+                    tail_orig = orig_seg[brk_idx + 1 :]
                     cur_parts.append(head_seg)
                     flush()
                     d_head, in_str = brace_delta(raw_seg[: brk_idx + 1], in_str)
                     depth += d_head
                     in_str = newline_str_state(in_str, raw_seg[: brk_idx + 1])
-                    if in_str is None and depth == 1 and tail_seg.strip():
-                        process_parts(tail_seg, idx + 1, idx == end_idx)
-                    d_tail, in_str = brace_delta(tail_seg, in_str)
+                    if in_str is None and depth == 1 and tail_scan.strip():
+                        process_parts(tail_scan, tail_orig, idx + 1, idx == end_idx)
+                    d_tail, in_str = brace_delta(tail_scan, in_str)
                     depth += d_tail
-                    in_str = newline_str_state(in_str, tail_seg)
+                    in_str = newline_str_state(in_str, tail_scan)
                     continue
-                cur_parts.append(raw_seg)
+                cur_parts.append(orig_seg)
                 update_expr_balance(raw_seg)
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
@@ -730,62 +743,25 @@ def extract_depth1_props(
                 d_head, in_str = brace_delta(raw_seg[: split_at + 1], in_str)
                 depth += d_head
                 in_str = newline_str_state(in_str, raw_seg[: split_at + 1])
-                tail_seg = raw_seg[split_at + 1 :]
-                if in_str is None and depth == 1 and tail_seg.strip():
-                    process_parts(tail_seg, idx + 1, idx == end_idx)
-                d_tail, in_str = brace_delta(tail_seg, in_str)
+                tail_scan = raw_seg[split_at + 1 :]
+                tail_orig = orig_seg[split_at + 1 :]
+                if in_str is None and depth == 1 and tail_scan.strip():
+                    process_parts(tail_scan, tail_orig, idx + 1, idx == end_idx)
+                d_tail, in_str = brace_delta(tail_scan, in_str)
                 depth += d_tail
-                in_str = newline_str_state(in_str, tail_seg)
+                in_str = newline_str_state(in_str, tail_scan)
                 continue
 
         if in_str is None and depth == 1:
-            parts: list[str] = []
-            seg_start = 0
-            scan_d = 1
-            scan_p = scan_br = 0
-            scan_q: str | None = None
-            i = 0
-            while i < len(raw_seg):
-                ch = raw_seg[i]
-                if scan_q is not None:
-                    if ch == "\\" and i + 1 < len(raw_seg):
-                        i += 2
-                        continue
-                    if ch == scan_q:
-                        scan_q = None
-                    i += 1
-                    continue
-                if ch in STRING_QUOTES:
-                    scan_q = ch
-                elif ch == "(":
-                    scan_p += 1
-                elif ch == ")":
-                    scan_p -= 1
-                elif ch == "[":
-                    scan_br += 1
-                elif ch == "]":
-                    scan_br -= 1
-                elif ch == "{":
-                    scan_d += 1
-                elif ch == "}":
-                    prev_d = scan_d
-                    scan_d -= 1
-                    if prev_d == 2 and scan_d == 1 and scan_p <= 0 and scan_br <= 0:
-                        parts.append(raw_seg[seg_start : i + 1].strip())
-                        seg_start = i + 1
-                        scan_p = scan_br = 0
-                elif ch == ";" and scan_d == 1 and scan_p <= 0 and scan_br <= 0:
-                    parts.append(raw_seg[seg_start:i].strip())
-                    seg_start = i + 1
-                    scan_p = scan_br = 0
-                i += 1
-            parts.append(raw_seg[seg_start:].strip())
+            spans = split_depth1_spans(raw_seg)
             first_match = next(
-                (k for k, p in enumerate(parts) if p and DEPTH1_PROP_RE.match(p)),
+                (k for k, (s_off, e_off) in enumerate(spans) if raw_seg[s_off:e_off].strip() and DEPTH1_PROP_RE.match(raw_seg[s_off:e_off].strip())),
                 None,
             )
             if first_match is not None:
-                for p_idx, part in enumerate(parts[first_match:], start=first_match):
+                for p_idx, (s_off, e_off) in enumerate(spans[first_match:], start=first_match):
+                    part = orig_seg[s_off:e_off].strip()
+                    scan_part = raw_seg[s_off:e_off].strip()
                     if not part:
                         continue
                     m = DEPTH1_PROP_RE.match(part)
@@ -793,11 +769,13 @@ def extract_depth1_props(
                         cur_name = m.group(1)
                         cur_line = idx + 1
                         rhs = m.group(2)
+                        m_scan = DEPTH1_PROP_RE.match(scan_part)
+                        rhs_scan = m_scan.group(2) if m_scan else ""
                         cur_parts = [rhs]
                         cur_paren = cur_bracket = cur_brace = 0
                         cur_in_str = None
-                        update_expr_balance(rhs)
-                        is_last = p_idx == len(parts) - 1
+                        update_expr_balance(rhs_scan)
+                        is_last = p_idx == len(spans) - 1
                         expr_open = (
                             cur_in_str is not None
                             or cur_paren > 0
@@ -1137,26 +1115,26 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             )
 
         for m_btn in BUTTON_RE.finditer(masked_lines[idx]):
-            pos = resolve_open_brace(lines, idx, m_btn.end())
+            pos = resolve_open_brace(masked_lines, idx, m_btn.end())
             if pos is None:
                 continue
             kind = m_btn.group(1)
             open_idx, open_col = pos
             end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
-            props = extract_depth1_props(masked_lines, open_idx, open_col, end_idx, end_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             for p_name, p_ln, _ in props:
                 if p_name == "contentItem" and not is_allowed(allows, p_ln, "V-04"):
                     violations.append(
                         f"{rel}:{p_ln}: V-04 {kind} with custom contentItem; use text/icon.name/display"
                     )
 
-        for m_txt in RAW_TEXT_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_txt.end())
+        for m_txt in RAW_TEXT_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_txt.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             has_plain = any(
                 p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
                 for p_name, _, p_rhs in props
@@ -1172,13 +1150,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             (SELECTABLE_LABEL_RE, "SelectableLabel", "TextEdit.PlainText"),
             (HEADING_RE, "Heading", "Text.PlainText"),
         ):
-            for m_lbl in label_re.finditer(line_text):
-                pos = resolve_open_brace(lines, idx, m_lbl.end())
+            for m_lbl in label_re.finditer(masked_lines[idx]):
+                pos = resolve_open_brace(masked_lines, idx, m_lbl.end())
                 if pos is None:
                     continue
                 open_idx, open_col = pos
-                end_idx, end_col = find_block_end(lines, open_idx, open_col)
-                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+                end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
                 has_plain = any(
                     p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
                     for p_name, _, p_rhs in props
@@ -1191,13 +1169,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                                     f"{rel}:{p_ln}: V-06 data-driven {label_kind} without textFormat: {expected_fmt}"
                                 )
 
-        for m_lsh in LIST_SECTION_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_lsh.end())
+        for m_lsh in LIST_SECTION_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_lsh.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             ci_props = [p_rhs for p_name, _, p_rhs in props if p_name == "contentItem"]
             has_plain_ci = any(
                 re.search(r"\btextFormat\s*:\s*(?:Text|TextEdit)\.PlainText\b", rhs)
@@ -1211,13 +1189,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                                 f"{rel}:{p_ln}: V-06 data-driven ListSectionHeader text without plain-text contentItem"
                             )
 
-        for m_im in INLINE_MSG_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_im.end())
+        for m_im in INLINE_MSG_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_im.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             for p_name, p_ln, p_rhs in props:
                 if p_name == "text" and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -1225,13 +1203,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                             f"{rel}:{p_ln}: V-06 data-driven InlineMessage text; use LiteralMessage with plainText"
                         )
 
-        for m_pm in PLACEHOLDER_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_pm.end())
+        for m_pm in PLACEHOLDER_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_pm.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             for p_name, p_ln, p_rhs in props:
                 if p_name in ("text", "explanation") and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -1243,13 +1221,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             (PROMPT_DIALOG_RE, "PromptDialog"),
             (UNSAVED_DIALOG_RE, "UnsavedChangesDialog"),
         ):
-            for m_pd in dlg_re.finditer(line_text):
-                pos = resolve_open_brace(lines, idx, m_pd.end())
+            for m_pd in dlg_re.finditer(masked_lines[idx]):
+                pos = resolve_open_brace(masked_lines, idx, m_pd.end())
                 if pos is None:
                     continue
                 open_idx, open_col = pos
-                end_idx, end_col = find_block_end(lines, open_idx, open_col)
-                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+                end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
                 for p_name, p_ln, p_rhs in props:
                     if p_name in ("title", "subtitle") and not is_static_qml_expr(p_rhs):
                         if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -1257,13 +1235,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                                 f"{rel}:{p_ln}: V-06 data-driven {dlg_kind} {p_name}; use plain-text child label"
                             )
 
-        for m_dlg in DIALOG_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_dlg.end())
+        for m_dlg in DIALOG_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_dlg.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             for p_name, p_ln, p_rhs in props:
                 if p_name == "title" and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -1271,13 +1249,13 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                             f"{rel}:{p_ln}: V-06 data-driven Dialog title; use static title and plain-text body label"
                         )
 
-        for m_tt in TOOLTIP_BLOCK_RE.finditer(line_text):
-            pos = resolve_open_brace(lines, idx, m_tt.end())
+        for m_tt in TOOLTIP_BLOCK_RE.finditer(masked_lines[idx]):
+            pos = resolve_open_brace(masked_lines, idx, m_tt.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col, masked_lines=masked_lines)
             for p_name, p_ln, p_rhs in props:
                 if p_name == "text" and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
