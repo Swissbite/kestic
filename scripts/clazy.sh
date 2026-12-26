@@ -89,10 +89,18 @@ fi
 
 manifest="$src/smoke/manifest.txt"
 if [[ -f "$manifest" ]]; then
-    mapfile -t manifest_cpps < <(grep -E '\.cpp$' "$manifest" | sed 's|^src/||')
+    mapfile -t manifest_entries < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$manifest" | grep -vE '^(#|$)')
+    mapfile -t manifest_cpps < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.cpp$' | sed 's|^src/||' || true)
+    mapfile -t manifest_hs < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.h$' | sed 's|^src/||' || true)
     for m in "${manifest_cpps[@]}"; do
         if ! printf '%s\n' "${sources[@]}" | grep -qxF "$m"; then
             echo "clazy: gui/src/$m in manifest.txt is missing from the compilation database" >&2
+            exit 1
+        fi
+    done
+    for h in "${manifest_hs[@]}"; do
+        if [[ ! -f "$src/$h" ]]; then
+            echo "clazy: gui/src/$h in manifest.txt does not exist on disk" >&2
             exit 1
         fi
     done
@@ -102,6 +110,9 @@ if [[ -f "$manifest" ]]; then
             exit 1
         fi
     done
+elif compgen -G "$src/smoke/*.cpp" > /dev/null; then
+    echo "clazy: gui/src/smoke/*.cpp exist but gui/src/smoke/manifest.txt is missing" >&2
+    exit 1
 fi
 
 # Diagnostics in headers count for the headers below gui/src/, also through the copies cxx-qt

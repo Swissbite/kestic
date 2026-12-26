@@ -322,13 +322,13 @@ ActionScrollablePage {
                     Controls.Label {
                         objectName: "dryRunTotalFiles"
                         Kirigami.FormData.label: i18n("Files to back up:")
-                        text: page.GuiHelpers.formatCount(page.dryRunResult ? page.dryRunResult.total_files : 0)
+                        text: GuiHelpers.formatCount(page.dryRunResult ? page.dryRunResult.total_files : 0)
                         textFormat: Text.PlainText
                     }
                     Controls.Label {
                         objectName: "dryRunTotalSize"
                         Kirigami.FormData.label: i18n("Total size:")
-                        text: page.GuiHelpers.formatBytes(page.dryRunResult ? page.dryRunResult.total_bytes : 0)
+                        text: GuiHelpers.formatBytes(page.dryRunResult ? page.dryRunResult.total_bytes : 0)
                         textFormat: Text.PlainText
                     }
                     Controls.Label {
@@ -336,16 +336,16 @@ ActionScrollablePage {
                         Kirigami.FormData.label: i18n("Changes:")
                         text: page.dryRunResult
                             ? i18n("%1 new · %2 changed · %3 unchanged",
-                                   page.GuiHelpers.formatCount(page.dryRunResult.files_new),
-                                   page.GuiHelpers.formatCount(page.dryRunResult.files_changed),
-                                   page.GuiHelpers.formatCount(page.dryRunResult.files_unmodified))
+                                   GuiHelpers.formatCount(page.dryRunResult.files_new),
+                                   GuiHelpers.formatCount(page.dryRunResult.files_changed),
+                                   GuiHelpers.formatCount(page.dryRunResult.files_unmodified))
                             : ""
                         textFormat: Text.PlainText
                     }
                     Controls.Label {
                         Kirigami.FormData.label: i18n("Estimated data added:")
                         textFormat: Text.PlainText
-                        text: page.GuiHelpers.formatBytes(page.dryRunResult ? page.dryRunResult.data_added : 0)
+                        text: GuiHelpers.formatBytes(page.dryRunResult ? page.dryRunResult.data_added : 0)
                     }
                 }
 
@@ -372,7 +372,7 @@ ActionScrollablePage {
                         }
                         Controls.Label {
                             textFormat: Text.PlainText
-                            text: page.GuiHelpers.formatBytes(modelData.bytes || 0)
+                            text: GuiHelpers.formatBytes(modelData.bytes || 0)
                             opacity: 0.8
                         }
                     }
@@ -424,7 +424,7 @@ ActionScrollablePage {
                     level: 3
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
-                    text: i18n("Files (%1)", page.GuiHelpers.formatCount(page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0))
+                    text: i18n("Files (%1)", GuiHelpers.formatCount(page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0))
                     textFormat: Text.PlainText
                 }
 
@@ -535,7 +535,7 @@ ActionScrollablePage {
                     ? page.retentionPreviewData.snapshots : []
                 visible: rows.length > 0
                 timeline: rows.length > 0
-                    ? page.rootWindow.parseJsonOr(page.GuiHelpers.retentionTimelinePreview(JSON.stringify(rows), page.retentionJson), ({}))
+                    ? page.rootWindow.parseJsonOr(GuiHelpers.retentionTimelinePreview(JSON.stringify(rows), page.retentionJson), ({}))
                     : ({})
             }
 

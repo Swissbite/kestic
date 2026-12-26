@@ -211,6 +211,23 @@ if printf '{"reason":"build-finished","success":true}\n' | "$check" --root "$ws"
     fail "Cargo's messages without kestic-gui's build script pass"
 fi
 
+# Smoke manifest.txt checks: comment/whitespace handling, missing-from-manifest, missing-from-db.
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '%s\n' "$CLEAN_LOOP" > "$ws/gui/src/smoke/smoke_x.cpp"
+database "$tmp/db.json" qt_bridge.cpp smoke_a.cpp smoke/smoke_x.cpp
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "smoke/*.cpp without manifest.txt passes"
+fi
+printf '# src/smoke/removed.cpp\n  src/smoke/smoke_x.cpp  \n' > "$ws/gui/src/smoke/manifest.txt"
+if ! "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "valid manifest.txt with comment and whitespace fails: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_missing.cpp\n' >> "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt entry missing from compilation database passes"
+fi
+
 if [[ "$failures" -ne 0 ]]; then
     echo "$failures check(s) of clazy.sh failed" >&2
     exit 1

@@ -31,7 +31,7 @@ Kirigami.Dialog {
     property int pendingRequest: -1
 
     readonly property string ruleProblem: newPasswordField.text.length > 0
-        ? dialog.GuiHelpers.passwordProblem(newPasswordField.text)
+        ? GuiHelpers.passwordProblem(newPasswordField.text)
         : ""
     readonly property bool passwordsMismatch: confirmPasswordField.text.length > 0
         && confirmPasswordField.text !== newPasswordField.text

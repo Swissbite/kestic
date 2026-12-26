@@ -950,25 +950,25 @@ pub(crate) mod qobject {
     impl cxx_qt::Threading for KesticApp {}
 }
 
-pub(crate) mod backups;
-pub(crate) mod daemon_call;
+mod backups;
+mod daemon_call;
 use daemon_call::Finish;
 pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
-pub(crate) mod destinations;
-pub(crate) mod diagnostics;
-pub(crate) mod file_chooser;
-pub(crate) mod forms;
-pub(crate) mod handbook;
-pub(crate) mod previews;
-pub(crate) mod recovery_kit;
-pub(crate) mod restic_install;
+mod destinations;
+mod diagnostics;
+mod file_chooser;
+mod forms;
+mod handbook;
+mod previews;
+mod recovery_kit;
+mod restic_install;
 pub(crate) mod restore;
 mod revisions;
-pub(crate) mod schedules;
-pub(crate) mod state;
+mod schedules;
+mod state;
 use state::KesticAppRust;
-pub(crate) mod system_settings;
-pub(crate) mod window;
+mod system_settings;
+mod window;
 
 use crate::i18n::dbus_error_text;

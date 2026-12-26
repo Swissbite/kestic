@@ -259,7 +259,7 @@ int scenario_restore_mapping(const Ctx& c) {
     CHECK(wait_for_preview(r.model), "the preview at the mapped folder is done");
     CHECK(r.model->property("can_restore").toBool(), "the mapped folder can be restored into");
     repaint_fully(w);
-    return shot(c, 6627);
+    return shot(c);
 }
 
 // Checks that the target-folder and original-location path rows in `RestoreDialog` use the
@@ -659,7 +659,7 @@ int scenario_restore_chips(const Ctx& c) {
     scroll_into_view(chips);
     CHECK(wait_until([&] { return shown_in_its_flickables(chips); }, 400), "the chips are scrolled into view for the screenshot");
     repaint_fully(w);
-    return shot(c, 6575);
+    return shot(c);
 }
 
 // The content of the file at `path` (empty when it cannot be read).

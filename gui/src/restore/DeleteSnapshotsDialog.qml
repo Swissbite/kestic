@@ -112,7 +112,7 @@ Kirigami.Dialog {
                 dialog.startRequest = 0;
                 if (!dialog.visible || !dialog.previewLoading) {
                     if (ok && result !== "") {
-                        dialog.GuiHelpers.cancelDeleteSnapshotsPreview(result);
+                        GuiHelpers.cancelDeleteSnapshotsPreview(result);
                     }
                     return;
                 }

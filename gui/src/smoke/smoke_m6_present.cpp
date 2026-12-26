@@ -504,7 +504,7 @@ int run_dialog_checks(QQuickWindow* w, const QString& lang) {
     settle(w);
     const QString open_rules = lang == QLatin1String("de") ? QStringLiteral("Ausschluss-Regeln öffnen…") : QStringLiteral("Open Exclude Rules…");
     CHECK_EQ(text_of_named(w, "runFixAction"), open_rules, "(d) the banner's action");
-    const QString add = eval_qml(w, QStringLiteral("appBackend.recoveryActionLabel('add_to_excludes')")).toString();
+    const QString add = eval_qml(w, QStringLiteral("GuiHelpers.recoveryActionLabel('add_to_excludes')")).toString();
     int adds = 0;
     const auto item_list = descendants(lookup(w, "runDetailPage"));
     for (QQuickItem* item : item_list) {

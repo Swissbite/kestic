@@ -88,8 +88,8 @@ inline bool requests_at_once_at(const char* file, int line, const char* method, 
     return true;
 }
 
-#define requests_at_once(method, call) \
-    ::kestic::smoke::requests_at_once_at(__FILE__, __LINE__, (method), (call))
+#define requests_at_once(method, ...) \
+    ::kestic::smoke::requests_at_once_at(__FILE__, __LINE__, (method), __VA_ARGS__)
 
 // Waits until the connection test of the form `prefix` (its «Testing the connection…» line) has
 // answered, at most `limit_ms`.

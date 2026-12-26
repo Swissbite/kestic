@@ -51,7 +51,7 @@ ColumnLayout {
                 icon.name: "help-contents-symbolic"
                 text: Texts.label("help")
                 onTriggered: {
-                    const fallback = banner.GuiHelpers.openHelpForErrorKind("restic_unavailable");
+                    const fallback = GuiHelpers.openHelpForErrorKind("restic_unavailable");
                     if (fallback !== "" && banner.hostWindow && typeof banner.hostWindow.openHandbookUrlDialog === "function") {
                         banner.hostWindow.openHandbookUrlDialog(fallback);
                     }

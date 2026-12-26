@@ -32,7 +32,7 @@ using ::kestic::smoke::shot;
 using m3::Scenario;
 using m3::ScenarioFn;
 
-inline int shot(const Ctx& c, [[maybe_unused]] int code) {
+inline int shot(const Ctx& c) {
     return ::kestic::smoke::shot(c.window, c.out_path);
 }
 

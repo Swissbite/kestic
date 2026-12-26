@@ -849,7 +849,7 @@ Kirigami.ScrollablePage {
             icon.name: "edit-copy-symbolic"
             text: i18n("Copy Snapshot ID")
             onTriggered: {
-                page.GuiHelpers.copyToClipboard(snapshotMenu.snapshotId);
+                GuiHelpers.copyToClipboard(snapshotMenu.snapshotId);
                 page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }

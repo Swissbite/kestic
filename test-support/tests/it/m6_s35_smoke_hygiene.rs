@@ -179,6 +179,8 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
         "SMOKE_CLICK(",
         "SMOKE_FAIL(",
         "smoke_fail(",
+        "recorded_request_at_once(",
+        "shot(",
     ];
 
     let mut codes: HashMap<u64, Vec<String>> = HashMap::new();

@@ -71,7 +71,7 @@ ColumnLayout {
         var checks = form.draft.envChecks();
         for (var i = 0; i < count; ++i) {
             if (i >= checks.length) continue;
-            var alone = JSON.parse(form.GuiHelpers.genericFieldsErrors("", JSON.stringify([checks[i]])));
+            var alone = JSON.parse(GuiHelpers.genericFieldsErrors("", JSON.stringify([checks[i]])));
             var row = envRepeater.itemAt(i);
             if (alone.env !== "" && row) return row.nameField;
         }
@@ -100,7 +100,7 @@ ColumnLayout {
     // gets a dialog of its own.
     function chooseFolder() {
         folderDialogComponent.createObject(form, {
-            currentFolder: form.GuiHelpers.folderDialogStart(form.draft.location)
+            currentFolder: GuiHelpers.folderDialogStart(form.draft.location)
         }).open();
     }
 
@@ -113,7 +113,7 @@ ColumnLayout {
             onAccepted: {
                 var reply = {};
                 try {
-                    reply = JSON.parse(form.GuiHelpers.localFolderFromUrl(selectedFolder.toString()));
+                    reply = JSON.parse(GuiHelpers.localFolderFromUrl(selectedFolder.toString()));
                 } catch (e) {
                     reply = {};
                 }
@@ -1099,9 +1099,9 @@ ColumnLayout {
                 icon.name: "help-contents-symbolic"
                 text: Texts.label("help")
                 visible: !form.draft.testFeedbackOk
-                    && form.GuiHelpers.connectionTestHasHelp(form.appBackend.connection_test_error_kind)
+                    && GuiHelpers.connectionTestHasHelp(form.appBackend.connection_test_error_kind)
                 onTriggered: {
-                    var fallbackUrl = form.GuiHelpers.openHelpForConnectionTest(form.appBackend.connection_test_error_kind);
+                    var fallbackUrl = GuiHelpers.openHelpForConnectionTest(form.appBackend.connection_test_error_kind);
                     if (fallbackUrl !== "" && form.hostWindow && typeof form.hostWindow.openHandbookUrlDialog === "function") {
                         form.hostWindow.openHandbookUrlDialog(fallbackUrl);
                     }

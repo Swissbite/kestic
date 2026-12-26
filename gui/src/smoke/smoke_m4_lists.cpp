@@ -124,7 +124,7 @@ int scenario_restore_tab(const Ctx& c) {
         auto* stack = w->property("pageStack").value<QObject*>();
         CHECK(stack != nullptr && stack->property("depth").toInt() == 1,
             "narrow mode does not push restorePlaceholderPage");
-        return shot(c, 10503);
+        return shot(c);
     }
     QQuickItem* placeholder = visible_item(w, "restorePlaceholderPage");
     CHECK(placeholder != nullptr, "(a) restorePlaceholderPage shown in wide mode");
@@ -148,7 +148,7 @@ int scenario_restore_tab(const Ctx& c) {
     // stil-und-texte.md §13.3: no label twice in a window; the snapshot list refreshes both.
     CHECK(wait_until([&] { return visible_buttons_labelled(w, refresh) == 1; }, 2000),
         qPrintable(QStringLiteral("one «Refresh» beside the snapshot list: %1").arg(visible_buttons_labelled(w, refresh))));
-    return shot(c, 10502);
+    return shot(c);
 }
 
 // Checks that every row of the snapshot list carries `hint` and that the hint is drawn.
@@ -303,7 +303,7 @@ int scenario_foreign_tag(const Ctx& c) {
     CHECK(heading.split(QLatin1Char('\n')).value(1).endsWith(QStringLiteral("Tag kestic:x9")),
         qPrintable(QStringLiteral("(a) the heading names the tag: %1").arg(heading)));
     CHECK(!heading.contains(QStringLiteral("ID x9")), qPrintable(QStringLiteral("(a) the ID is gone: %1").arg(heading)));
-    return shot(c, 14736);
+    return shot(c);
 }
 
 // The compare page and its model.
@@ -473,7 +473,7 @@ int scenario_restore_keyboard(const Ctx& c) {
     CHECK(wait_until([&] { return is_closed(r.dialog); }, 3000), "Esc closes the restore dialog");
     CHECK(wait_until([&] { return focused_snapshot_row(w) != nullptr; }, 2000),
         "focus returns to the snapshot list");
-    return shot(c, 5224);
+    return shot(c);
 }
 
 // Row of the change whose path ends with `suffix`, or -1.
@@ -611,7 +611,7 @@ int scenario_compare_identical(const Ctx& c) {
         loc(c.lang, "No differences", "Keine Unterschiede"), "(a) text instead of an empty list");
     CHECK(visible_item(w, "compareErrorMessage") == nullptr, "no error shown");
     CHECK(wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
-    return shot(c, 10528);
+    return shot(c);
 }
 
 /// AC-M4-05-24 (c) in the GUI: started with `--show-restore` (the tray's «Restore Files…»
@@ -638,7 +638,7 @@ int scenario_show_restore(const Ctx& c) {
         "(c) the main window shows the restore area");
     finish_incubation(w);
     CHECK(wait_until([&] { return !pages_moving(w); }, 2000), "tab switch settles");
-    return shot(c, 6402);
+    return shot(c);
 }
 
 /// AC-M4-05-22 (b, c): the setting «restic source» shows «· recommended: <tested version>»
@@ -996,7 +996,7 @@ int scenario_breakpoint(const Ctx& c) {
         }
     }
     CHECK(names == 4, "(b) the four names of the folder checked");
-    return shot(c, 7520);
+    return shot(c);
 }
 
 // Where the Tab stop `it` lies: the header with the navigation, or the header, content or
@@ -1224,7 +1224,7 @@ int scenario_focus_in_view(const Ctx& c) {
         qPrintable(QStringLiteral("Tab reaches the last row: ") + focus_name(w)));
     CHECK(wait_until([&] { return shown_in_its_flickables(row) && inside_window(w, row); }, 200),
         "a control that gets the focus by Tab is scrolled into view");
-    return shot(c, 8208);
+    return shot(c);
 }
 
 const Scenario kScenarios[] = {

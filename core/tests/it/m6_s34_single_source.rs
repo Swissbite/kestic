@@ -79,7 +79,7 @@ fn ac_m6_34_1_retention_page_has_no_domain_logic() {
     }
     for call in ["retentionFormJson", "retentionFormState"] {
         assert!(
-            page.contains(&format!("appBackend.{call}(")),
+            page.contains(&format!("GuiHelpers.{call}(")),
             "(b) the page calls {call}"
         );
     }
@@ -143,8 +143,13 @@ fn ac_m6_34_2_editor_pages_have_no_domain_logic() {
             "(b) {path} normalises: {normalising:?}"
         );
         for call in calls {
+            let prefix = if *call == "scheduleFormJson" {
+                "appBackend"
+            } else {
+                "GuiHelpers"
+            };
             assert!(
-                page.contains(&format!("appBackend.{call}(")),
+                page.contains(&format!("{prefix}.{call}(")),
                 "(b) {path} calls {call}"
             );
         }

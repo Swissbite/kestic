@@ -357,7 +357,7 @@ WizardPage {
         var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
         var existing = base.folders ? base.folders.slice() : [];
         var merged = page.rootWindow.parseJsonOr(
-            page.GuiHelpers.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
+            GuiHelpers.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
             null
         );
         if (merged && JSON.stringify(merged) !== JSON.stringify(existing)) {
@@ -369,7 +369,7 @@ WizardPage {
 
     function addExcludedFolderUrl(urlString) {
         var res = page.rootWindow.parseJsonOr(
-            page.GuiHelpers.localFolderFromUrl(urlString),
+            GuiHelpers.localFolderFromUrl(urlString),
             null
         );
         if (res && res.path && res.path.length > 0) {
@@ -607,7 +607,7 @@ WizardPage {
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
                 var reply = page.rootWindow.parseJsonOr(
-                    page.GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
+                    GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
                     null
                 );
                 if (reply && reply.path && reply.path.length > 0) {
@@ -1066,7 +1066,7 @@ WizardPage {
                                 if (page.draftDryRunState === "done") {
                                     return i18np("%2 (%1 file)", "%2 (%1 files)",
                                         page.draftDryRunFiles,
-                                        page.GuiHelpers.formatBytes(page.draftDryRunBytes));
+                                        GuiHelpers.formatBytes(page.draftDryRunBytes));
                                 }
                                 return i18n("Size estimate unavailable");
                             }

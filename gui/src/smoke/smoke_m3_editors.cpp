@@ -665,14 +665,10 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
     wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 3000);
 
     // (a) defaults: «Clean up: Sundays 12:00» and «Verify: first Sunday of the month 12:00».
-    QString summary;
-    QMetaObject::invokeMethod(
-        c.backend,
-        "formatMaintenanceSummaryJson",
-        Qt::DirectConnection,
-        Q_RETURN_ARG(QString, summary),
-        Q_ARG(QString, QStringLiteral("{\"prune\":{\"kind\":\"weekly\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0},\"check\":{\"kind\":\"monthly\",\"nth\":\"first\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0}}"))
-    );
+    const QString summary = eval_qml(
+        w,
+        QStringLiteral("GuiHelpers.formatMaintenanceSummaryJson('{\"prune\":{\"kind\":\"weekly\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0},\"check\":{\"kind\":\"monthly\",\"nth\":\"first\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0}}')")
+    ).toString();
     CHECK(summary.contains(loc(c.lang, "Clean up: Sundays at 12:00", "Aufräumen: sonntags 12:00")), "(a) clean-up default summary");
     CHECK(summary.contains(loc(c.lang, "Verify: first Sunday of the month at 12:00", "Prüfen: erster Sonntag im Monat 12:00")),
           "(a) verify default summary");
@@ -724,18 +720,10 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
         "preview result text"
     );
     const QString real_preview_text = result->property("text").toString();
-    QString localized_preview;
-    const QString sample_summary_json = QStringLiteral(
-        "{\"delete_packs\":1234,\"keep_packs\":5678,"
-        "\"freed_summary\":\"to delete: 1234 packs (1.3 MiB)\","
-        "\"transparent_command\":\"\"}"
-    );
-    QMetaObject::invokeMethod(
-        c.backend,
-        "maintenancePreviewText",
-        Q_RETURN_ARG(QString, localized_preview),
-        Q_ARG(QString, sample_summary_json)
-    );
+    const QString localized_preview = eval_qml(
+        w,
+        QStringLiteral("GuiHelpers.maintenancePreviewText('{\"delete_packs\":1234,\"keep_packs\":5678,\"freed_summary\":\"to delete: 1234 packs (1.3 MiB)\",\"transparent_command\":\"\"}')")
+    ).toString();
     page->setProperty("previewSummaryText", localized_preview);
     CHECK(!result->property("text").toString().contains(QLatin1String("MiB")), "preview must not show raw MiB");
     CHECK_EQ(result->property("text").toString(),

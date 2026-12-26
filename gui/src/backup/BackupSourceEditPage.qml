@@ -145,7 +145,7 @@ EditorPage {
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
                 var reply = page.rootWindow.parseJsonOr(
-                    page.GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
+                    GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
                     null
                 );
                 if (reply && reply.path && reply.path.length > 0) {

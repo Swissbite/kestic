@@ -104,14 +104,16 @@ int rows_of(QObject* model) {
 }
 
 // requests_at_once for `call`, which also records the request it returns under `method`.
-bool recorded_request_at_once(QMap<QString, int>& requests, [[maybe_unused]] int code, const char* method,
+bool recorded_request_at_once_at(const char* file, int line, QMap<QString, int>& requests, const char* method,
     const std::function<int()>& call) {
-    return requests_at_once(method, [&]() {
+    return requests_at_once_at(file, line, method, [&]() {
         const int request = call();
         requests.insert(QLatin1String(method), request);
         return request;
     });
 }
+#define recorded_request_at_once(requests, method, ...) \
+    recorded_request_at_once_at(__FILE__, __LINE__, (requests), (method), __VA_ARGS__)
 
 } // namespace
 
@@ -166,7 +168,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             *dry_run = 0;
             QMetaObject::invokeMethod(backend, "startBackupDryRun", Q_RETURN_ARG(int, *dry_run), Q_ARG(QString, bid),
                 Q_ARG(QString, QString()));
-            QMetaObject::invokeMethod(backend, "forgetDaemonCall", Q_ARG(int, *dry_run));
+            eval_qml(window, QStringLiteral("GuiHelpers.forgetDaemonCall(%1)").arg(*dry_run));
             QMetaObject::invokeMethod(browse, "open", Q_ARG(QString, dest), Q_ARG(QString, snapshot), Q_ARG(QString, source));
             break;
         case 1:
@@ -342,14 +344,14 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
         bool ok = true;
         switch ((*step)++) {
         case 0:
-            ok = recorded_request_at_once(*requests, 102, "lintExcludes", [&]() {
+            ok = recorded_request_at_once(*requests, "lintExcludes", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "lintExcludes", Q_RETURN_ARG(int, r), Q_ARG(QString, excludes));
                 return r;
             });
             break;
         case 1:
-            ok = recorded_request_at_once(*requests, 103, "testExcludePath", [&]() {
+            ok = recorded_request_at_once(*requests, "testExcludePath", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "testExcludePath", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, excludes), Q_ARG(QString, QStringLiteral("/tmp/a.tmp")));
@@ -357,7 +359,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 2:
-            ok = recorded_request_at_once(*requests, 104, "formatExcludeRuleForItem", [&]() {
+            ok = recorded_request_at_once(*requests, "formatExcludeRuleForItem", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "formatExcludeRuleForItem", Q_RETURN_ARG(int, r),
                     Q_ARG(QString, source + QStringLiteral("/file.txt")));
@@ -365,14 +367,14 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 3:
-            ok = recorded_request_at_once(*requests, 105, "detectSource", [&]() {
+            ok = recorded_request_at_once(*requests, "detectSource", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "detectSource", Q_RETURN_ARG(int, r), Q_ARG(QString, source));
                 return r;
             });
             break;
         case 4:
-            ok = recorded_request_at_once(*requests, 106, "checkNestedSources", [&]() {
+            ok = recorded_request_at_once(*requests, "checkNestedSources", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "checkNestedSources", Q_RETURN_ARG(int, r), Q_ARG(QString, QString()),
                     Q_ARG(QString, source), Q_ARG(QString, dest));
@@ -380,7 +382,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 5:
-            ok = recorded_request_at_once(*requests, 107, "startBackupDryRun", [&]() {
+            ok = recorded_request_at_once(*requests, "startBackupDryRun", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "startBackupDryRun", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, QString()));
@@ -388,7 +390,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 6:
-            ok = recorded_request_at_once(*requests, 108, "startRetentionPreview", [&]() {
+            ok = recorded_request_at_once(*requests, "startRetentionPreview", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "startRetentionPreview", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, retention));
@@ -396,7 +398,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 7:
-            ok = recorded_request_at_once(*requests, 109, "testDestination", [&]() {
+            ok = recorded_request_at_once(*requests, "testDestination", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "testDestination", Q_RETURN_ARG(int, r), Q_ARG(QString, fields),
                     Q_ARG(QString, QStringLiteral("init")), Q_ARG(QString, QStringLiteral("probe-password")),
@@ -405,7 +407,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 8:
-            ok = recorded_request_at_once(*requests, 110, "applyResticSource", [&]() {
+            ok = recorded_request_at_once(*requests, "applyResticSource", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "applyResticSource", Q_RETURN_ARG(int, r),
                     Q_ARG(QString, QStringLiteral("automatic")), Q_ARG(QString, QString()));

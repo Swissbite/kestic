@@ -245,7 +245,7 @@ int scenario_browse_path_row(const Ctx& c) {
         return rc;
     }
     QMetaObject::invokeMethod(lookup<QObject>(w, "browsePathFlick"), "showEnd");
-    return shot(c, 10466);
+    return shot(c);
 }
 
 /// AC-M4-03-2 (c) and AC-M4-03-5: while the top folder with 1 000 entries loads, the view keeps
@@ -332,7 +332,7 @@ int scenario_browse_too_large(const Ctx& c) {
             .arg(QLocale().toString(1000)),
         "(c) text names the number of entries");
     CHECK(visible_item(w, "browseEmptyMessage") == nullptr, "not shown as an empty folder");
-    return shot(c, 5515);
+    return shot(c);
 }
 
 /// M4-S03: going back from a folder that still loads (restic ls held) cancels its query; the
@@ -356,7 +356,7 @@ int scenario_browse_leave(const Ctx& c) {
     CHECK(click_ui_item(w, back, "breadcrumb back"), "back button could not be clicked");
     CHECK(wait_until([&] { return visible_item(w, "restoreBrowsePage") == nullptr; }, 3000),
         "the browse page closes");
-    return shot(c, 5614);
+    return shot(c);
 }
 
 // Index of the hit row that holds the keyboard focus, or -1.
@@ -552,7 +552,7 @@ int scenario_search_none(const Ctx& c) {
         loc(c.lang, "No hits for ‘nirgends’", "Keine Treffer für „nirgends“"), "(a) no-hits text");
     CHECK(visible_item(w, "searchErrorMessage") == nullptr, "(b) no error shown");
     CHECK(wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
-    return shot(c, 5814);
+    return shot(c);
 }
 
 /// M4-S04: «Cancel» stops a running search (restic find held); the page says the search was
@@ -582,7 +582,7 @@ int scenario_search_cancel(const Ctx& c) {
     CHECK_EQ(s.model->property("state").toString(), QStringLiteral("cancelled"), "search cancelled");
     CHECK(visible_item(w, "searchCancelButton") == nullptr, "«Cancel» gone");
     CHECK(wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
-    return shot(c, 5912);
+    return shot(c);
 }
 
 // The selection state of the header check box of the folder list (0, 1 or 2).
@@ -774,7 +774,7 @@ int scenario_search_field_fixed(const Ctx& c) {
         qPrintable(QStringLiteral("(a) the search field is in the visible area of the page: %1..%2 of %3")
             .arg(r.top()).arg(r.bottom()).arg(page->height())));
     CHECK(!lies_in(field, flick), "(b) the search field is not part of the scrolling content");
-    return shot(c, 8023);
+    return shot(c);
 }
 
 // (e) The header with the search field of the snapshot list and the header of the hits beside

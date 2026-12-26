@@ -182,7 +182,7 @@ void send_mouse(QWindow* window, QPointF scene, Qt::MouseButton button, QEvent::
 // quits the event loop with 1.
 extern bool g_smoke_failed;
 void smoke_fail_at(const char* tag, const char* file, int line, const QString& msg);
-#define smoke_fail(tag, msg) ::kestic::smoke::smoke_fail_at((tag), __FILE__, __LINE__, (msg))
+#define smoke_fail(tag, ...) ::kestic::smoke::smoke_fail_at((tag), __FILE__, __LINE__, __VA_ARGS__)
 
 // Ends the smoke run successfully. Prints and fails with exit code 3 when `warnings` (optional)
 // holds QML warnings, then saves the screenshot of `shot` to `out_path` (optional, exit code 10 on
@@ -222,8 +222,8 @@ void poll_backup_run_at(
     int line,
     const std::function<void()>& on_finished
 );
-#define poll_backup_run(window, tag, on_finished) \
-    ::kestic::smoke::poll_backup_run_at((window), (tag), __FILE__, __LINE__, (on_finished))
+#define poll_backup_run(window, tag, ...) \
+    ::kestic::smoke::poll_backup_run_at((window), (tag), __FILE__, __LINE__, __VA_ARGS__)
 
 // One step of a timed smoke scenario: `run` fires `delay_ms` after the previous step.
 struct SmokeStep {
