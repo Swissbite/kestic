@@ -1032,6 +1032,7 @@ fn usb_fs(device: &str, uuid: &str, label: &str, mount_point: &Path) -> FakeUDis
     }
 }
 
+/// Issue #708 offscreen GUI smoke test (`AC-M9-708-1`, `AC-M9-708-3`): USB plug-in schedule option/reminder and eject/unplugged status.
 #[test]
 fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
     run_isolated_test(

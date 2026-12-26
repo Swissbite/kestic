@@ -97,20 +97,12 @@ int destination_repository_checks(QQuickWindow* w, const QString& lang, const QS
 }
 
 
-struct RuleCodes {
-    int c_shown;
-    int c_text;
-    int c_locked;
-    int c_hidden;
-    int c_open;
-};
-
 // AC-M6-38-2 in one password field `field_name`: each of `refused` shows `message` in
 // `error_name` (a) and keeps `locked` (Next or Save) disabled (b); `accepted` hides the warning
 // and, when `unlocks`, enables `locked` again. Typing in the password of an existing repository
 // asks for a new connection test; `verify_draft` stands for a passed one after each entry.
 int check_password_rule(QQuickWindow* w, const char* field_name, const char* error_name, QObject* locked,
-    const char* confirm_name, const QString& message, bool unlocks, [[maybe_unused]] const RuleCodes& rc, QObject* verify_draft = nullptr) {
+    const char* confirm_name, const QString& message, bool unlocks, QObject* verify_draft = nullptr) {
     QQuickItem* field = lookup(w, field_name);
     QQuickItem* confirm = confirm_name ? lookup(w, confirm_name) : nullptr;
     CHECK2(field != nullptr, locked != nullptr, qPrintable(QStringLiteral("%1 or its button missing").arg(QLatin1String(field_name))));
@@ -145,7 +137,7 @@ int check_password_rule(QQuickWindow* w, const char* field_name, const char* err
 }
 
 int check_password_relaxed(QQuickWindow* w, const char* field_name, const char* error_name, QObject* unlocked,
-    [[maybe_unused]] const RuleCodes& rc, QObject* verify_draft = nullptr) {
+    QObject* verify_draft = nullptr) {
     QQuickItem* field = lookup(w, field_name);
     CHECK2(field != nullptr, unlocked != nullptr, qPrintable(QStringLiteral("%1 or its button missing").arg(QLatin1String(field_name))));
     const QStringList accepted = { QStringLiteral(" secret"), QStringLiteral("secret "), QStringLiteral("se\tcret"),
@@ -167,7 +159,7 @@ int check_password_relaxed(QQuickWindow* w, const char* field_name, const char* 
 }
 
 // Closes «Add Destination» and waits until it is gone, so that the next one is a new wizard.
-int close_wizard(QQuickWindow* w, [[maybe_unused]] int code) {
+int close_wizard(QQuickWindow* w) {
     QMetaObject::invokeMethod(w, "closeWizardLayer");
     CHECK(wait_until([&] {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -229,7 +221,7 @@ int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QStrin
         "the password of the existing repository is not shown in «New Backup»");
     QObject* next = lookup<QObject>(w, "wizBackupNextButton");
     CHECK_RC(check_password_relaxed(w, "wizBackupDestRepoPasswordField", "wizBackupDestRepoPasswordRuleError", next,
-        { 14894, 14895, 14896, 14897, 14898 }, draft));
+        draft));
     CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-backup-")));
 
     lookup(w, "wizBackupDestRepoPasswordField")->setProperty("text", QString());
@@ -240,7 +232,7 @@ int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QStrin
         "the password step of «New Backup» is not shown");
     lookup<QObject>(w, "wizBackupDestKitSheet")->setProperty("stored", true);
     CHECK_RC(check_password_rule(w, "wizBackupDestPasswordField", "wizBackupDestPasswordRuleError", next,
-        "wizBackupDestPasswordConfirmField", message, true, { 14846, 14847, 14848, 14849, 14844 }));
+        "wizBackupDestPasswordConfirmField", message, true));
     QMetaObject::invokeMethod(w, "closeWizardLayer");
     CHECK(wait_until([&] {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -265,10 +257,10 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     CHECK(wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmField") == 1; }, 3000),
         "the password step is not shown");
     CHECK_RC(check_password_rule(w, "wizDestPasswordField", "wizDestPasswordRuleError", next,
-        "wizDestPasswordConfirmField", message, true, { 14853, 14854, 14855, 14856, 14857 }));
+        "wizDestPasswordConfirmField", message, true));
     show_on_page(w, "addDestinationWizard", lookup(w, "wizDestPasswordRuleError"));
     CHECK_RC(shot(w, out_path));
-    CHECK_RC(close_wizard(w, 14859));
+    CHECK_RC(close_wizard(w));
 
     wizard = open_folder_wizard(w, "connect");
     CHECK(wizard != nullptr, "«Add Destination» did not open to connect");
@@ -277,9 +269,9 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     CHECK(wait_until([&] { return m3::count_visible(w, "wizDestRepoPasswordField") == 1; }, 3000),
         "the password of the existing repository is not shown");
     CHECK_RC(check_password_relaxed(w, "wizDestRepoPasswordField", "wizDestRepoPasswordRuleError", next,
-        { 14862, 14863, 14864, 14865, 14866 }, draft));
+        draft));
     CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-connect-")));
-    CHECK_RC(close_wizard(w, 14868));
+    CHECK_RC(close_wizard(w));
 
     CHECK_RC(new_backup_rule_checks(w, message, out_path));
 
@@ -293,33 +285,21 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     QObject* edit_draft = edit_page ? edit_page->property("draft").value<QObject*>() : nullptr;
     CHECK(edit_draft != nullptr, "the edit page has no draft");
     CHECK_RC(check_password_relaxed(w, "destEditRepoPasswordField", "destEditRepoPasswordRuleError", save,
-        { 14871, 14872, 14873, 14874, 14875 }, edit_draft));
+        edit_draft));
     CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-edit-")));
 
     call(w, "openUpdatePasswordDialog", { dest_id, QStringLiteral("NAS") });
     QObject* dialog = lookup<QObject>(w, "updatePasswordDialog");
     CHECK(dialog != nullptr && wait_until([&] { return is_open(dialog); }, 2000), "«Update Saved Password» did not open");
     QObject* verify = lookup<QObject>(w, "updatePasswordSaveAction");
-    CHECK_RC(check_password_relaxed(w, "updatePasswordField", nullptr, verify,
-        { 14881, 14882, 14883, 14884, 14885 }));
+    CHECK_RC(check_password_relaxed(w, "updatePasswordField", nullptr, verify));
     return shot(w, other_shot(out_path, "-wizard-", "-dialog-"));
 }
 
 
-struct RestHttpHintCodes {
-    int fields;
-    int https_no_hint;
-    int http_hint_vis;
-    int http_hint_txt;
-    int http_no_err;
-    int http_test_en;
-    int http_below;
-    int switch_no_hint;
-};
-
 int check_rest_http_hint_form(QQuickWindow* w, const char* prefix, const char* page,
     const QString& http_url, const QString& https_url, const QString& hint_text,
-    const QString& shot_path, [[maybe_unused]] int shot_code, [[maybe_unused]] const RestHttpHintCodes& c) {
+    const QString& shot_path) {
     const QByteArray field_name = QByteArray(prefix) + "LocationField";
     const QByteArray error_name = QByteArray(prefix) + "LocationError";
     const QByteArray hint_name = QByteArray(prefix) + "RestHttpHint";
@@ -385,7 +365,7 @@ int rest_http_hint_checks(QQuickWindow* w, const QString& lang, const QString& o
     }, 2000), "REST form did not open");
     lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("NAS"));
     CHECK_RC(check_rest_http_hint_form(w, "wizDest", "addDestinationWizard", http_url, https_url, hint_text,
-        out_path, 14676, { 14677, 14678, 14679, 14680, 14681, 14682, 14683, 14684 }));
+        out_path));
     QMetaObject::invokeMethod(w, "closeWizardLayer");
     wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 2000);
 
@@ -395,8 +375,7 @@ int rest_http_hint_checks(QQuickWindow* w, const QString& lang, const QString& o
         return !pages_moving(w) && m3::count_visible(w, "destEditLocationField") == 1;
     }, 3000), "edit page did not open");
     return check_rest_http_hint_form(w, "destEdit", "destinationEditPage", http_url, https_url, hint_text,
-        other_shot(out_path, "-wizard-", "-edit-"), 14686,
-        { 14687, 14688, 14689, 14690, 14691, 14692, 14693, 14694 });
+        other_shot(out_path, "-wizard-", "-edit-"));
 }
 
 } // namespace

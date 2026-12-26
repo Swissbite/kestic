@@ -339,7 +339,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_META_RUN_ID");
     CHECK(!run_id.isEmpty(), "KESTIC_SMOKE_META_RUN_ID missing");
 
-    auto shot_named = [&](const QString& kind, [[maybe_unused]] int code) {
+    auto shot_named = [&](const QString& kind) {
         QString path = out_path;
         path.replace(QStringLiteral("m6-forms-meta-pending"), kind);
         return shot(w, path);
@@ -355,7 +355,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK_EQ(row_lbl->property("text").toString(),
              de ? QStringLiteral("Metadaten ausstehend") : QStringLiteral("Metadata pending"),
              "backup row meta pending text");
-    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-backups"), 17505));
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-backups")));
 
     const QString backup_id = backup_id_at(w, 0);
     CHECK(!backup_id.isEmpty(), "no backup in model");
@@ -373,7 +373,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
              de ? QStringLiteral("Metadaten ausstehend: Backup-Beschreibung wird beim nächsten Kontakt gespeichert")
                 : QStringLiteral("Metadata pending: backup description will be saved on next contact"),
              "backup detail meta pending banner text");
-    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-detail"), 17509));
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-detail")));
 
     a11y::switch_tab(w, 3);
     const QString expected_row_title = de
@@ -395,7 +395,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
           "runRowTitle renders plain text");
     CHECK(row_summaries.first()->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
           "runRowSummary renders plain text");
-    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-history"), 17512));
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-history")));
 
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
@@ -767,7 +767,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
     QObject* cmd_dlg = window->findChild<QObject*>(QStringLiteral("showCommandDialog"));
     SMOKE_CHECK("M6", cmd_dlg != nullptr, "showCommandDialog missing");
-    auto trigger_and_check = [&]([[maybe_unused]] int c_missing, [[maybe_unused]] int c_open, [[maybe_unused]] int c_text, QObject* action_or_btn,
+    auto trigger_and_check = [&](QObject* action_or_btn,
         const char* method, const QStringList& expected_substrings, const char* label) {
         SMOKE_CHECK("M6", action_or_btn != nullptr,
             QStringLiteral("%1 missing").arg(QLatin1String(label)));
@@ -811,9 +811,9 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         maint_action = window->findChild<QObject*>(QStringLiteral("maintenanceShowCommandAction"));
         return maint_action != nullptr && !pages_moving(window);
     }, 10000), "maintenanceShowCommandAction missing");
-    trigger_and_check(17709, 17710, 17711, maint_action, "trigger",
+    trigger_and_check(maint_action, "trigger",
         { QStringLiteral(" prune"), QStringLiteral(" check") }, "maintenanceShowCommandAction");
-    trigger_and_check(17712, 17713, 17714, window->findChild<QObject*>(QStringLiteral("prunePreviewShowCommandAction")),
+    trigger_and_check(window->findChild<QObject*>(QStringLiteral("prunePreviewShowCommandAction")),
         "trigger", { QStringLiteral(" prune"), QStringLiteral("--dry-run") }, "prunePreviewShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
 
@@ -826,7 +826,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         dest_detail = window->findChild<QObject*>(QStringLiteral("destinationDetailPage"));
         return dest_detail != nullptr && !pages_moving(window);
     }, 10000), "destinationDetailPage missing");
-    trigger_and_check(17716, 17717, 17718, window->findChild<QObject*>(QStringLiteral("destLockShowCommandAction")),
+    trigger_and_check(window->findChild<QObject*>(QStringLiteral("destLockShowCommandAction")),
         "trigger", { QStringLiteral(" list locks"), QStringLiteral(" cat lock '<lock-id>'"), QStringLiteral(" unlock") },
         "destLockShowCommandAction");
 
@@ -837,7 +837,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         kit_action = window->findChild<QObject*>(QStringLiteral("recoveryKitShowCommandAction"));
         return kit_action != nullptr && !pages_moving(window);
     }, 10000), "recoveryKitShowCommandAction missing");
-    trigger_and_check(17720, 17721, 17722, kit_action, "trigger",
+    trigger_and_check(kit_action, "trigger",
         { QStringLiteral(" key list "), QStringLiteral(" key add "), QStringLiteral(" key remove ") },
         "recoveryKitShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
@@ -849,7 +849,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         adopt_action = window->findChild<QObject*>(QStringLiteral("adoptShowCommandAction"));
         return adopt_action != nullptr && !pages_moving(window);
     }, 10000), "adoptShowCommandAction missing");
-    trigger_and_check(17724, 17725, 17726, adopt_action, "trigger",
+    trigger_and_check(adopt_action, "trigger",
         { QStringLiteral(" snapshots"), QStringLiteral(" dump "), QStringLiteral(" tag "),
           QStringLiteral(" backup --stdin "), QStringLiteral(" forget --tag 'kestic-meta:") },
         "adoptShowCommandAction");
@@ -871,7 +871,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         r_snap_action = window->findChild<QObject*>(QStringLiteral("restoreSnapshotsShowCommandAction"));
         return r_snap_action != nullptr && !pages_moving(window);
     }, 10000), "restoreSnapshotsShowCommandAction missing");
-    trigger_and_check(17736, 17737, 17738, r_snap_action, "trigger", { QStringLiteral(" snapshots") },
+    trigger_and_check(r_snap_action, "trigger", { QStringLiteral(" snapshots") },
         "restoreSnapshotsShowCommandAction");
 
     QMetaObject::invokeMethod(window, "openSnapshotBrowser",
@@ -882,7 +882,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         browse_action = window->findChild<QObject*>(QStringLiteral("restoreBrowseShowCommandAction"));
         return browse_action != nullptr && !pages_moving(window);
     }, 10000), "restoreBrowseShowCommandAction missing");
-    trigger_and_check(17740, 17741, 17742, browse_action, "trigger", { QStringLiteral(" ls ") },
+    trigger_and_check(browse_action, "trigger", { QStringLiteral(" ls ") },
         "restoreBrowseShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
 
@@ -894,7 +894,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         search_btn = window->findChild<QObject*>(QStringLiteral("restoreSearchShowCommandButton"));
         return search_btn != nullptr && !pages_moving(window);
     }, 10000), "restoreSearchShowCommandButton missing");
-    trigger_and_check(17744, 17745, 17746, search_btn, "click", { QStringLiteral(" find ") },
+    trigger_and_check(search_btn, "click", { QStringLiteral(" find ") },
         "restoreSearchShowCommandButton");
     QMetaObject::invokeMethod(window, "popSubPage");
 
@@ -906,14 +906,14 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         compare_btn = window->findChild<QObject*>(QStringLiteral("restoreCompareShowCommandButton"));
         return compare_btn != nullptr && !pages_moving(window);
     }, 10000), "restoreCompareShowCommandButton missing");
-    trigger_and_check(17748, 17749, 17750, compare_btn, "click", { QStringLiteral(" diff ") },
+    trigger_and_check(compare_btn, "click", { QStringLiteral(" diff ") },
         "restoreCompareShowCommandButton");
     QMetaObject::invokeMethod(window, "popSubPage");
 
     QObject* restore_dlg = window->findChild<QObject*>(QStringLiteral("restoreDialog"));
     SMOKE_CHECK("M6", restore_dlg != nullptr, "restoreDialog missing");
     restore_dlg->setProperty("destinationId", dest_id);
-    trigger_and_check(17752, 17753, 17754, window->findChild<QObject*>(QStringLiteral("restoreShowCommandAction")),
+    trigger_and_check(window->findChild<QObject*>(QStringLiteral("restoreShowCommandAction")),
         "trigger", { QStringLiteral(" restore ") }, "restoreShowCommandAction");
 
     // 6. Wizard summaries (`AddDestinationWizard` and `NewBackupWizard`).
@@ -933,7 +933,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
             draft->setProperty("location", QStringLiteral("/tmp/wiz-repo"));
         }
     }
-    trigger_and_check(17756, 17757, 17758, wiz_dest_btn, "click",
+    trigger_and_check(wiz_dest_btn, "click",
         { QStringLiteral(" init"), QStringLiteral(" key add --new-password-file '<password-file>'") },
         "wizDestShowCommandButton");
     QMetaObject::invokeMethod(window, "closeWizardLayer");
@@ -1005,24 +1005,24 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
             return 12872;
         }
     }
-    auto check_eq = [&]([[maybe_unused]] int code, const QString& actual, const QString& expected, const char* what) -> bool {
+    auto check_eq = [&](const QString& actual, const QString& expected, const char* what) -> bool {
         if (actual != expected) {
             smoke_fail("M6", QStringLiteral("%1: expected '%2', got '%3'").arg(QLatin1String(what), expected, actual));
             return false;
         }
         return true;
     };
-    if (!check_eq(12873, role_value(logs, 0, "lineText").toString(),
+    if (!check_eq(role_value(logs, 0, "lineText").toString(),
                   m3::loc(lang, "Snapshots listed: 2 snapshots", "Snapshots abgerufen: 2 Snapshots"),
                   "(510-1a) snapshots summary")) return 12873;
-    if (!check_eq(12874, role_value(logs, 1, "lineText").toString(),
+    if (!check_eq(role_value(logs, 1, "lineText").toString(),
                   m3::loc(lang, "Locks listed: 1 lock", "Sperren abgerufen: 1 Sperre"),
                   "(510-1a) locks summary")) return 12874;
-    if (!check_eq(12875, role_value(logs, 2, "lineText").toString(),
+    if (!check_eq(role_value(logs, 2, "lineText").toString(),
                   m3::loc(lang, "restic output: empty list", "restic-Ausgabe: leere Liste"),
                   "(510-1b) empty list summary")) return 12875;
     for (int r = 0; r < 3; ++r) {
-        if (!check_eq(12882, role_value(logs, r, "level").toString(), QStringLiteral("info"),
+        if (!check_eq(role_value(logs, r, "level").toString(), QStringLiteral("info"),
                       "(510-1a) JSON array row level")) return 12882;
     }
 

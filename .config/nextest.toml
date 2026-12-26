@@ -4,6 +4,23 @@
 # Tune nextest concurrency so heavy multi-process GUI smoke and restic
 # integration suites do not saturate all 20 CPU threads or exhaust workstation RAM.
 
+experimental = ["wrapper-scripts"]
+
+[scripts.wrapper.isolate-dbus]
+command = [
+    "env",
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent",
+    "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent",
+]
+
+# Isolate all workspace unit tests (`kind(lib)` across core/daemon/i18n/etc. and
+# `kind(bin)` including `kestic-gui` and `kestic-build-stamp`) from the host session
+# and system D-Bus buses so unit tests never emit real desktop notifications or query
+# host services. Integration tests (`kind(test)`) keep spawning their own private bus.
+[[profile.default.scripts]]
+filter = "kind(lib) | kind(bin)"
+run-wrapper = "isolate-dbus"
+
 [profile.default]
 # Cap overall concurrency below physical core count so the IDE, desktop session,
 # and test child processes (Qt offscreen, daemon, restic) stay responsive.

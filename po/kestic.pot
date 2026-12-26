@@ -19,16 +19,16 @@ msgstr ""
 msgid "Stops the running backup cleanly before sleep"
 msgstr ""
 
-#: daemon/src/service/backup/runner.rs
-msgid "%1: Backup cannot start"
-msgstr ""
-
-#: daemon/src/service/backup/runner.rs
+#: daemon/src/service/backup/finalize.rs
 msgid "%1: Backup finished with warning"
 msgstr ""
 
-#: daemon/src/service/backup/runner.rs
+#: daemon/src/service/backup/finalize.rs
 msgid "Backed up; destination was locked, retention runs later"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "%1: Backup cannot start"
 msgstr ""
 
 #: daemon/src/service/backup/runner.rs
@@ -68,9 +68,21 @@ msgid "Backup on “%1” finished"
 msgstr ""
 
 #: daemon/src/service/removable.rs
+msgid "Backup partition on “%1” unmounted"
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "Could not safely remove “%1”"
+msgstr ""
+
+#: daemon/src/service/removable.rs
 msgid ""
 "Drive ‘%1’ does not match the saved destination. Backups are paused until "
 "the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/removable.rs
+msgid "Other partitions on the drive are still mounted."
 msgstr ""
 
 #: daemon/src/service/removable.rs
@@ -99,18 +111,6 @@ msgstr[1] ""
 
 #: daemon/src/service/restore/runner.rs
 msgid "Restoring from %1"
-msgstr ""
-
-#: daemon/src/service/runtime.rs
-msgid "Backup partition on “%1” unmounted"
-msgstr ""
-
-#: daemon/src/service/runtime.rs
-msgid "Could not safely remove “%1”"
-msgstr ""
-
-#: daemon/src/service/runtime.rs
-msgid "Other partitions on the drive are still mounted."
 msgstr ""
 
 #: daemon/src/service/runtime.rs
@@ -295,10 +295,6 @@ msgid ""
 msgstr ""
 
 #: gui/src/backend/destinations.rs
-msgid "Could not test the recovery kit."
-msgstr ""
-
-#: gui/src/backend/destinations.rs
 msgid "Drive safely removed. You can unplug it now."
 msgstr ""
 
@@ -312,20 +308,6 @@ msgstr ""
 
 #: gui/src/backend/destinations.rs
 msgid "Saved password updated"
-msgstr ""
-
-#: gui/src/backend/destinations.rs
-msgid "This passphrase does not open the backups."
-msgstr ""
-
-#: gui/src/backend/destinations.rs
-msgid ""
-"This password opens the backups, but it belongs to a different key than your "
-"recovery kit."
-msgstr ""
-
-#: gui/src/backend/destinations.rs
-msgid "This recovery kit opens the backups."
 msgstr ""
 
 #: gui/src/backend/diagnostics.rs
@@ -403,6 +385,24 @@ msgstr ""
 
 #: gui/src/backend/forms.rs
 msgid "the size limit"
+msgstr ""
+
+#: gui/src/backend/recovery_kit.rs
+msgid "Could not test the recovery kit."
+msgstr ""
+
+#: gui/src/backend/recovery_kit.rs
+msgid "This passphrase does not open the backups."
+msgstr ""
+
+#: gui/src/backend/recovery_kit.rs
+msgid ""
+"This password opens the backups, but it belongs to a different key than your "
+"recovery kit."
+msgstr ""
+
+#: gui/src/backend/recovery_kit.rs
+msgid "This recovery kit opens the backups."
 msgstr ""
 
 #: gui/src/backend/restore.rs
@@ -6241,432 +6241,698 @@ msgstr ""
 msgid "Step %1 of %2 · %3"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "%1 already contains files"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 backups failed"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 backups need attention"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 backups overdue"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 day ago"
-msgid_plural "%1 days ago"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%1 does not exist; choose a folder"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 error"
-msgid_plural "%1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%1 hour ago"
-msgid_plural "%1 hours ago"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%1 is not a folder"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 is not writable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1 minute ago"
-msgid_plural "%1 minutes ago"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%1 of %2 backups waiting"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1%"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "%1: Backup failed"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "%1: Maintenance failed"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "%1: backing up · %2"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1: backing up · looking through files"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1: restoring"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%1: restoring · %2"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "%2: backing up · %3 · %1 error"
-msgid_plural "%2: backing up · %3 · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%2: backing up · looking through files · %1 error"
-msgid_plural "%2: backing up · looking through files · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%2: restoring · %1 error"
-msgid_plural "%2: restoring · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "%2: restoring · %3 · %1 error"
-msgid_plural "%2: restoring · %3 · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "1 Hour"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "1 backup failed"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "1 backup needs attention"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "1 backup overdue"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "1 backup waiting"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "3 Hours"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "A file with this name already exists. Choose another name."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"A remaining key went missing during the key change. Check your keys right "
-"away."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "A restore from this destination is running or waiting."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "AC power"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "AC power (battery %1)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Add to Exclude Rules…"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "All Backups"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "All data backed up"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"An earlier backup password is still in the repository. Remove the old key "
-"first."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"An earlier recovery kit key is still in the repository. Remove it first."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Another run is already active on this destination."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Anyone can read the password in this kit. Print it, or keep it on a "
-"separate, safe medium, not in a backed-up folder."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Back Up Now"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Backed up with warning"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Backed up – except some files that Kestic could not read."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Backed up, retention not applied yet"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Background service unavailable."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Backup command failed"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Backup could not start because source or destination is unavailable."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is "
-"added."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Cancelled by user"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Cannot back up ‘%1’: destination is unreachable."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Cannot back up ‘%1’: run conditions are not met."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Cannot back up ‘%1’: source is unavailable."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Cannot read the restic version (%1)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Cannot release the lock: another program still uses the repository."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Cannot safely restore to %1. Choose ‘Into a new folder’ instead."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Changed elsewhere in the meantime; nothing was saved."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Check the preview again before restoring; it is missing or outdated."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Checking the signature and checksum of restic…"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Completed"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Condition not met: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Configure restic Source…"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Could not add the new key. Your existing keys stay unchanged."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Could not download restic. Check the internet connection and try again."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Could not save restic in the data folder of Kestic."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Could not save the new password in your password store. The old password "
-"stays valid."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Could not verify the new key. Check the destination before trying again."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Currently running: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Currently running: %1 (%2)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Currently running: %2 (%3) · %1 error"
-msgid_plural "Currently running: %2 (%3) · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "Currently running: %2 · %1 error"
-msgid_plural "Currently running: %2 · %1 errors"
-msgstr[0] ""
-msgstr[1] ""
-
-#: i18n/src/messages.rs
-msgid "Custom restic path is invalid (%1): %2"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Custom restic path is invalid: %1 cannot be started"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Custom restic path is invalid: %1 does not exist"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Custom restic path is invalid: %1 is not a file"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Custom restic path is invalid: no permission to access %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Deleted destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Destination name not found (DNS)"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid "Destination unreachable"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Details"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Downloading restic…"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
 msgid ""
 "Enter one of these variables in this destination: %1. Kestic uses no other "
 "access data."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"Enter the access data again. Kestic uses saved access data only for the "
-"server they were entered for."
+#: i18n/src/messages/errors.rs
+msgid "Login to the destination failed"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/errors.rs
+msgid "Repository is locked"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "Repository is missing"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "Saved password does not match"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "Source unavailable"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The address must not contain a user name or password. Enter them in the "
+"‘Username’ and ‘Server password’ fields."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "The chosen folder does not exist in the snapshot"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The destination only allows appending. Retention cannot remove old snapshots "
+"here."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The folder on the server is not writable. SFTP servers such as Synology show "
+"only shared folders (/<share>/… instead of /volume1/…)."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The password store (KWallet) is locked. Kestic cannot access the "
+"destinations."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The path must not contain ‘..’ as a folder name. Enter the path to the "
+"repository without it."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "The server identifies itself differently than before"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid ""
+"The server’s certificate is not trusted. Install the server’s certificate "
+"authority in the system."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "The snapshot no longer exists at the destination"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "There is a different repository at this address (ID %1, expected %2)."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "There is a different repository at this address."
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "This folder cannot be used for the restore"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "Unknown error (code %1)"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "Unknown server"
+msgstr ""
+
+#: i18n/src/messages/errors.rs
+msgid "restic is unavailable or too old."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "%1 already contains files"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "%1 does not exist; choose a folder"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "%1 is not a folder"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "%1 is not writable"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "A file with this name already exists. Choose another name."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Anyone can read the password in this kit. Print it, or keep it on a "
+"separate, safe medium, not in a backed-up folder."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
 msgid ""
 "Existing folders at this location get the permissions and modification time "
 "from the snapshot. This also happens when no file is overwritten."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "First make the destination reachable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "First unlock the password store"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "First update the saved password"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Folder"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Installing restic…"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Internal error in the background service."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Interrupted because Kestic was stopped"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Interrupted by system sleep"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Invalid input."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/restore_and_kit.rs
 msgid "Kestic cannot check the backed-up folders yet. Try again in a moment."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Kestic recovery kit for ‘%1’"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "New"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Not overwritten"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Nothing in the snapshot matches the selection."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Nothing restored"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Overwritten"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Owners and groups are not restored; the files will belong to you."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Recovery kit saved inside a backed-up folder. Move it to a password manager "
+"or separate medium and delete this copy afterwards."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Recovery kit saved to “%1” and verified, but this folder is part of a "
+"backup. Move the kit to a separate drive, delete this copy, and safely eject "
+"the drive."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Recovery kit saved to “%1” and verified. Safely eject the drive now so the "
+"kit stays separate from this computer."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Recovery passphrase: %1"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Repository address: %1"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Restored"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Restoring to %1 would overwrite Kestic’s own settings and history. Deselect "
+"Kestic’s folder or restore into a new folder."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Restoring to %1 would write into the repository of a destination"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Server access: user %1 with your SSH key"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Server access: user name %1 and the server password"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"Some files that are overwritten have further hard links; restic replaces "
+"them, and the other names keep the old content."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Storage access: the values of these variables: %1"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Storage access: your S3 access key ID and secret access key"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"The chosen folder contains symbolic links where the snapshot has files or "
+"folders; restic may replace such a link, but it never writes through it."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "The kit could not be saved: %1"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"The saved kit could not be verified because the path is not a regular file."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "The saved kit could not be verified when reading it back: %1"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "The saved kit did not match when reading it back, so it was removed."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "The selected removable drive is no longer available."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "There is no recovery kit to save yet."
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid "Unchanged"
+msgstr ""
+
+#: i18n/src/messages/restore_and_kit.rs
+msgid ""
+"With this passphrase, the backups can be read without this computer and "
+"without the saved password, also with restic alone: restic -r %1 snapshots"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "%1 day ago"
+msgid_plural "%1 days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/schedule.rs
+msgid "%1 hour ago"
+msgid_plural "%1 hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/schedule.rs
+msgid "%1 minute ago"
+msgid_plural "%1 minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/schedule.rs
+msgid "AC power"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "AC power (battery %1)"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Add to Exclude Rules…"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Cannot back up ‘%1’: destination is unreachable."
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Cannot back up ‘%1’: run conditions are not met."
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Cannot back up ‘%1’: source is unavailable."
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Completed"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Condition not met: %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Configure restic Source…"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Destination name not found (DNS)"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Last successful: %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Never backed up successfully"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Next backup: %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Permanent error, needs fixing"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Release Lock…"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Run conditions not met"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Source unavailable: different drive"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Source unavailable: drive not mounted"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Source unavailable: folder is empty"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Today"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Tomorrow"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Update Saved Password…"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: AC power"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: allowed network"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: another run on this destination"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: destination unreachable"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: network"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: next attempt at %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: source unavailable"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: unavailable"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Waiting: unmetered connection"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "Yesterday"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "allowed network (%1)"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "another run on this destination"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "check the login with ‘Edit Connection…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "check the path with ‘Edit Connection…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "choose ‘Configure restic Source…’"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "choose ‘Unlock…’"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "choose ‘Unlock…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "choose ‘Update Saved Password…’ on its card"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "connect the destination or check the network"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "connect the source"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "destination reachable"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "just now"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "network connection"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "open the backup and look at its last run"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "source available"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "start it with ‘Back Up Now’ on its card"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and check the "
+"server’s new key"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and trust the "
+"server"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "today %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "tomorrow %1"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "unmetered connection"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "waiting time before next attempt"
+msgstr ""
+
+#: i18n/src/messages/schedule.rs
+msgid "yesterday %1"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"A remaining key went missing during the key change. Check your keys right "
+"away."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "A restore from this destination is running or waiting."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"An earlier backup password is still in the repository. Remove the old key "
+"first."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"An earlier recovery kit key is still in the repository. Remove it first."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Another run is already active on this destination."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Background service unavailable."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Backup could not start because source or destination is unavailable."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is "
+"added."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Cannot read the restic version (%1)"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Cannot release the lock: another program still uses the repository."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Changed elsewhere in the meantime; nothing was saved."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Check the preview again before restoring; it is missing or outdated."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Checking the signature and checksum of restic…"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Could not add the new key. Your existing keys stay unchanged."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Could not download restic. Check the internet connection and try again."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Could not save restic in the data folder of Kestic."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"Could not save the new password in your password store. The old password "
+"stays valid."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"Could not verify the new key. Check the destination before trying again."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Custom restic path is invalid (%1): %2"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Custom restic path is invalid: %1 cannot be started"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Custom restic path is invalid: %1 does not exist"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Custom restic path is invalid: %1 is not a file"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Custom restic path is invalid: no permission to access %1"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Downloading restic…"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid ""
+"Enter the access data again. Kestic uses saved access data only for the "
+"server they were entered for."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "First make the destination reachable"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "First unlock the password store"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "First update the saved password"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Installing restic…"
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Internal error in the background service."
+msgstr ""
+
+#: i18n/src/messages/service.rs
+msgid "Invalid input."
+msgstr ""
+
+#: i18n/src/messages/service.rs
 msgid ""
 "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, "
 "percent sign, dollar sign or control character. SFTP destinations do not "
 "work while HOME or XDG_DATA_HOME points to such a folder."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Kestic cannot write to the folder: %1"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, "
 "digits and underscores. Names starting with RESTIC_PASSWORD, "
@@ -6674,755 +6940,489 @@ msgid ""
 "PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Kestic recovery kit for ‘%1’"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Kestic refused to remove this key to protect your access."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Last run cancelled"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Last run interrupted"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Last successful: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Login to the destination failed"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Looking for the latest restic release…"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Maintaining %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Maintenance running"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is "
 "missing or cannot be used."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Never backed up successfully"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "New"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Next backup: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "No backup here."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "No backup password entered or saved."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "No backups configured yet"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Not backed up yet"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Not overwritten"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Nothing in the snapshot matches the selection."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Nothing restored"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Overwritten"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Owners and groups are not restored; the files will belong to you."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Pause Schedules"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Paused since %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Paused since %1 (until %2)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Permanent error, needs fixing"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Reachable"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"Recovery kit saved inside a backed-up folder. Move it to a password manager "
-"or separate medium and delete this copy afterwards."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Recovery kit saved to “%1” and verified, but this folder is part of a "
-"backup. Move the kit to a separate drive, delete this copy, and safely eject "
-"the drive."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Recovery kit saved to “%1” and verified. Safely eject the drive now so the "
-"kit stays separate from this computer."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Recovery passphrase: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Release Lock…"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Remove or reassign all backups on this destination first."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Repository address: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Repository is locked"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Repository is missing"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Restored"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"Restoring to %1 would overwrite Kestic’s own settings and history. Deselect "
-"Kestic’s folder or restore into a new folder."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Restoring to %1 would write into the repository of a destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Resume Schedules"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Retry"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Run conditions not met"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Safely Remove"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Saved password does not match"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Schedules paused"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Schedules paused · %1 backups waiting"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Schedules paused · 1 backup waiting"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Server access: user %1 with your SSH key"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Server access: user name %1 and the server password"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Servers behind a jump host are not supported yet."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"Some files that are overwritten have further hard links; restic replaces "
-"them, and the other names keep the old content."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Source unavailable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Source unavailable: different drive"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Source unavailable: drive not mounted"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Source unavailable: folder is empty"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Storage access: the values of these variables: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Storage access: your S3 access key ID and secret access key"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"The address must not contain a user name or password. Enter them in the "
-"‘Username’ and ‘Server password’ fields."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"The chosen folder contains symbolic links where the snapshot has files or "
-"folders; restic may replace such a link, but it never writes through it."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "The chosen folder does not exist in the snapshot"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"The destination only allows appending. Retention cannot remove old snapshots "
-"here."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The destination rejected the login. Check the access data and test again."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The download was redirected to a server that does not belong to restic’s "
 "releases. Nothing was installed."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The downloaded restic does not match its checksum. Nothing was installed."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The downloaded restic reports another version than its release. Nothing was "
 "installed."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The drive is still in use."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The folder is not writable."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"The folder on the server is not writable. SFTP servers such as Synology show "
-"only shared folders (/<share>/… instead of /volume1/…)."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The item no longer exists."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The keys of this destination could not be changed as planned."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "The kit could not be saved: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The mounted folder is still in use."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The new key did not open the repository. Your old password stays valid."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The new password is active and saved, but the old key could not be removed "
 "yet."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The new recovery kit is active, but the earlier kit key could not be removed "
 "yet."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The old key could not be removed from the repository yet."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The password must be at most 1024 bytes long."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The password must not start or end with a space or contain control "
 "characters (line break, tab)."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"The password store (KWallet) is locked. Kestic cannot access the "
-"destinations."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"The path must not contain ‘..’ as a folder name. Enter the path to the "
-"repository without it."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The recovery kit was changed elsewhere in the meantime. Open the page again."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The repository URL contains the secret parameter ‘%1’. Enter it as a secret "
 "variable instead."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The repository URL must start with b2:, azure:, gs:, swift: or rclone:."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The restic release is incomplete or not in the expected form. Nothing was "
 "installed."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The restic release is older than the version Kestic needs or already has. "
 "Nothing was installed."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"The saved kit could not be verified because the path is not a regular file."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "The saved kit could not be verified when reading it back: %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "The saved kit did not match when reading it back, so it was removed."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The saved password does not match. Update the saved password first."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "The selected removable drive is no longer available."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The server accepts the login but does not offer SFTP. Turn on SFTP on the "
 "server (in sshd_config: Subsystem sftp) and test again."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "The server does not respond. Check the address and test again."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "The server identifies itself differently than before"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The server identifies itself differently than before. This can be an attack. "
 "Ask the operator of the server. Old entry: %1"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The server rejected the login with your SSH key. Copy your public key to the "
 "server with ssh-copy-id, or load the key into the ssh-agent. Then test again."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid ""
-"The server’s certificate is not trusted. Install the server’s certificate "
-"authority in the system."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The signature of the restic release is not valid. Nothing was installed."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "The snapshot no longer exists at the destination"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The ssh configuration gives this server the name ‘%1’, which Kestic cannot "
 "enter in known_hosts. Check HostName and HostKeyAlias in the ssh "
 "configuration."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "The temporary runtime folder is missing or unsafe. Kestic cannot change keys "
 "right now."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "There is a different repository at this address (ID %1, expected %2)."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "There is a different repository at this address."
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "There is no recovery kit to save yet."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "This destination is read-only."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "This destination needs the program ‘%1’, which is not installed. Install it "
 "with ‘sudo apt install %1’ and test again."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "This destination was changed elsewhere during the key change."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "This folder already contains a restic repository. Choose ‘Connect existing "
 "repository’ instead."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "This folder cannot be used for the restore"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "This folder is on a CIFS/SMB network share. restic advises against "
 "repositories on such shares. Use ‘NAS / Server via SSH’ instead."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "This location is already used by another destination."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "This location is already used by destination ‘%1’."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "This password is already used by a key in this destination."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "This password uses an environment variable. Change it via the shell "
 "environment."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Today"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Tomorrow"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Unchanged"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Unknown error (code %1)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Unknown server"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Unknown server. Compare its fingerprint and trust it to continue."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Unknown server: test the connection and trust the server first."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Until I Resume"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Until Tomorrow"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Update Saved Password…"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Waiting until no run or preview uses restic any more…"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Waiting: AC power"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: allowed network"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: another run on this destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: destination unreachable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: network"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: next attempt at %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: source unavailable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: unavailable"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "Waiting: unmetered connection"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"With this passphrase, the backups can be read without this computer and "
-"without the saved password, also with restic alone: restic -r %1 snapshots"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "Wrong password: the repository rejected this password."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "Yesterday"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "allowed network (%1)"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "another run on this destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "check the login with ‘Edit Connection…’ on the destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "check the path with ‘Edit Connection…’ on the destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "choose ‘Configure restic Source…’"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "choose ‘Unlock…’"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "choose ‘Unlock…’ on the destination"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "choose ‘Update Saved Password…’ on its card"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "connect the destination or check the network"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "connect the source"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "destination reachable"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "gpgv is missing. Kestic needs it to check the signature of restic. Install "
 "the package gpgv."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "just now"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "network connection"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "open the backup and look at its last run"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "restic %1 is already the latest version."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "restic %1 is installed."
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "restic %1 is too old; Kestic needs at least %2"
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "restic is unavailable or too old."
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "restic not found; at least %1 required"
 msgstr ""
 
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid "restic offers no Linux build for this processor."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "source available"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "ssh did not finish reading its configuration in time. Check the commands the "
 "ssh configuration runs (Match exec) and test again."
 msgstr ""
 
-#: i18n/src/messages.rs
-msgid "start it with ‘Back Up Now’ on its card"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"test the connection with ‘Edit Connection…’ on the destination and check the "
-"server’s new key"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid ""
-"test the connection with ‘Edit Connection…’ on the destination and trust the "
-"server"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "today %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "tomorrow %1"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "unmetered connection"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "waiting time before next attempt"
-msgstr ""
-
-#: i18n/src/messages.rs
-msgid "yesterday %1"
-msgstr ""
-
-#: i18n/src/messages.rs
+#: i18n/src/messages/service.rs
 msgid ""
 "‘%1’ is a network address, not a folder on this computer. restic cannot use "
 "it; choose a local or mounted folder."
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1 backups failed"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1 backups need attention"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1 backups overdue"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "%1 of %2 backups waiting"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1: backing up · %2"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1: backing up · looking through files"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1: restoring"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%1: restoring · %2"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "1 Hour"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "1 backup failed"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "1 backup needs attention"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "1 backup overdue"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "1 backup waiting"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "3 Hours"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "All Backups"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "All data backed up"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Back Up Now"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Currently running: %1"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Currently running: %1 (%2)"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages/status.rs
+msgid "Deleted destination"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Details"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Folder"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Interrupted because Kestic was stopped"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Interrupted by system sleep"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Last run cancelled"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Last run interrupted"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Maintaining %1"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Maintenance running"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "No backups configured yet"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Not backed up yet"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Pause Schedules"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Paused since %1"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Paused since %1 (until %2)"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Resume Schedules"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Retry"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Safely Remove"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Schedules paused"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Schedules paused · %1 backups waiting"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Schedules paused · 1 backup waiting"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Until I Resume"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "Until Tomorrow"
+msgstr ""
+
+#: i18n/src/messages/types.rs
+msgid "%1%"
 msgstr ""
 
 #: packaging/kestic.notifyrc

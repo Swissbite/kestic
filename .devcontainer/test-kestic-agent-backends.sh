@@ -53,6 +53,8 @@ case "$1" in
                 printf '%s\n' "${FAKE_LABEL_BACKEND:-}" ;;
             *kestic.agent.volume*)
                 printf '%s\n' "${FAKE_LABEL_VOLUME:-}" ;;
+            *kestic.agent.readonly*)
+                printf '%s\n' "${FAKE_LABEL_READONLY:-}" ;;
         esac ;;
     run)
         touch "$FAKE_DIR/started"
@@ -441,6 +443,121 @@ else
         fail "kestic-agent-inner.sh wanted_tag='$actual_wanted', expected '$expected_main_tag' (tag.sh origin/main)"
     fi
 fi
+
+# --- 10. Read-only review mode (#847) ----------------------------------------
+if KESTIC_AGENT_NAME=kestic-review-42 "$here/kestic-agent.sh" review not-a-number next-release 2>/dev/null; then
+    fail "review: accepted non-numeric PR number"
+fi
+
+rm -f "$tmp/started" "$tmp/podman.log"
+KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release >/dev/null || fail "review: fresh container launch failed"
+grep -qx 'kestic.agent.readonly=true' "$tmp/podman.log" \
+    || fail "review: missing kestic.agent.readonly=true label"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
+    || fail "review: KESTIC_AGENT_READONLY=1 not forwarded to podman run/exec"
+run_ro_count="$(grep -cx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" || true)"
+[[ "$run_ro_count" -ge 2 ]] \
+    || fail "review: expected KESTIC_AGENT_READONLY=1 on both podman run and podman exec (got $run_ro_count)"
+grep -qx 'review' "$tmp/podman.log" \
+    || fail "review: did not invoke kestic-agent review"
+
+touch "$tmp/started"
+if FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=false \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release 2>/dev/null; then
+    fail "review: allowed reusing a running non-readonly container"
+fi
+if FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" start 42 next-release 2>/dev/null; then
+    fail "start: allowed reusing a running readonly review container"
+fi
+FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release >/dev/null \
+    || fail "review: rejected matching running readonly container"
+rm -f "$tmp/podman.log"
+FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" exec true >/dev/null \
+    || fail "exec: rejected running readonly container"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
+    || fail "exec: did not forward KESTIC_AGENT_READONLY=1 on readonly container"
+rm -f "$tmp/started"
+
+# pre-push hook blocks all pushes when KESTIC_AGENT_READONLY=1 or true
+for ref in refs/heads/agent/issue-42 refs/tags/v1.0.0 refs/heads/main; do
+    if printf 'local sha %s remote\n' "$ref" | KESTIC_AGENT_READONLY=1 "$here/git-hooks/pre-push" 2>/dev/null; then
+        fail "pre-push: allowed push to $ref under KESTIC_AGENT_READONLY=1"
+    fi
+done
+if printf 'local sha refs/heads/agent/issue-42 remote\n' | KESTIC_AGENT_READONLY=true "$here/git-hooks/pre-push" 2>/dev/null; then
+    fail "pre-push: allowed push under KESTIC_AGENT_READONLY=true"
+fi
+if printf 'local sha refs/heads/agent/issue-42 remote\n' | env -u KESTIC_AGENT_READONLY "$here/git-hooks/pre-push" 2>/dev/null; then
+    :
+else
+    fail "pre-push: blocked normal branch push without KESTIC_AGENT_READONLY"
+fi
+if printf 'local sha refs/heads/main remote\n' | env -u KESTIC_AGENT_READONLY "$here/git-hooks/pre-push" 2>/dev/null; then
+    fail "pre-push: allowed push to main without KESTIC_AGENT_READONLY"
+fi
+
+# kestic-agent-inner.sh review passes -e KESTIC_AGENT_READONLY=1, does not PATCH or write state/issue
+review_inner_tmp="$tmp/review-inner"
+mkdir -p "$review_inner_tmp/bin" "$review_inner_tmp/home/.kestic-agent" "$review_inner_tmp/driver"
+cat > "$review_inner_tmp/driver/driver.sh" <<'DRV'
+AGENT_DISPLAY_NAME="Fake"
+agent_setup() { :; }
+agent_login() { :; }
+agent_launch_cmd() { AGENT_CMD=(fake-agent "$1" "$2" "$3"); }
+agent_limit_reset() { echo 0; }
+DRV
+cat > "$review_inner_tmp/bin/tmux" <<'TMUX'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$REVIEW_TEST_LOG/tmux.log"
+case "$1" in
+    has-session) exit 1 ;;
+    *) exit 0 ;;
+esac
+TMUX
+cat > "$review_inner_tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$REVIEW_TEST_LOG/gh.log"
+exit 0
+GH
+chmod +x "$review_inner_tmp/bin/tmux" "$review_inner_tmp/bin/gh"
+printf 'ghs_FakeReviewToken\n' > "$review_inner_tmp/token"
+cat > "$review_inner_tmp/run.sh" <<'RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+source_script="$1"
+# Override setup() to avoid network/git clone in unit test
+body="$(sed 's/^        setup$/        :/' "$source_script")"
+bash -c "$body" -- review 42 next-release
+RUN
+chmod +x "$review_inner_tmp/run.sh"
+REVIEW_TEST_LOG="$review_inner_tmp" HOME="$review_inner_tmp/home" \
+    PATH="$review_inner_tmp/bin:$PATH" \
+    KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+    KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+    "$review_inner_tmp/run.sh" "$here/kestic-agent-inner.sh" >/dev/null \
+    || fail "kestic-agent-inner.sh review failed"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: missing -e KESTIC_AGENT_READONLY=1 in tmux new-session"
+if [[ -e "$review_inner_tmp/home/.kestic-agent/issue" ]]; then
+    fail "kestic-agent-inner.sh review: must not write PR number to STATE_DIR/issue"
+fi
+if [[ -e "$review_inner_tmp/gh.log" ]] && grep -q 'PATCH' "$review_inner_tmp/gh.log"; then
+    fail "kestic-agent-inner.sh review: must not PATCH issue status"
+fi
+grep -q 'pull/42/head:refs/remotes/origin/pr/42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit PR fetch refspec"
+grep -q 'kestic-agent thread <issue> 42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing kestic-agent thread <issue> <pr> args"
+grep -q '{{PASS}}' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt should reference {{PASS}}"
 
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2

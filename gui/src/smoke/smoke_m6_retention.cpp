@@ -79,8 +79,8 @@ QSet<QObject*> accessible_objects(QQuickWindow* window) {
 }
 
 // The dark runs (`KESTIC_SMOKE_ICON_THEME`) use the icons of Breeze Dark, as Plasma does with
-// that colour scheme: 0, or `code`.
-int icon_theme_checks([[maybe_unused]] int code) {
+// that colour scheme.
+int icon_theme_checks() {
     const QString icon_theme = qEnvironmentVariable("KESTIC_SMOKE_ICON_THEME");
     if (!icon_theme.isEmpty()) {
         CHECK_EQ(QIcon::themeName(), icon_theme, "the icon theme of the colour scheme");
@@ -100,7 +100,7 @@ bool toggle_rule(QQuickWindow* w, const char* name, QQuickItem* timeline, int la
 // chart, its lanes, bands and marks, the details on focus and hover, the sentence, «Show as
 // List…» and the chart hidden from screen readers; then it follows changes of the rules.
 int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    CHECK_RC(icon_theme_checks(2940));
+    CHECK_RC(icon_theme_checks());
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(page != nullptr, "the retention page did not open");
     QQuickItem* timeline = item(w, "retentionTimeline");
@@ -271,7 +271,7 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
 // count first, a sample of the band stands before every lane name and the help text explains
 // the bands.
 int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    CHECK_RC(icon_theme_checks(2989));
+    CHECK_RC(icon_theme_checks());
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(page != nullptr, "the retention page did not open");
     QQuickItem* timeline = item(w, "retentionTimeline");
@@ -458,7 +458,7 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
 // destination's snapshots: (a) what stays, what goes (dashed) and the reasons, (b) before
 // «Save».
 int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_path) {
-    CHECK_RC(icon_theme_checks(2964));
+    CHECK_RC(icon_theme_checks());
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(page != nullptr, "the retention page did not open");
     const QString saved = page->property("savedPolicyJson").toString();

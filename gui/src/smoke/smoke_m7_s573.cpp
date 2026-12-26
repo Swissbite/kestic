@@ -755,7 +755,7 @@ struct TransitionCtx {
         return idx >= 0 && idx < pages.count() ? qobject_cast<QQuickItem*>(pages.at(idx)) : nullptr;
     }
 
-    int assert_fits_width(QQuickItem* item, const char* label, [[maybe_unused]] int code) const {
+    int assert_fits_width(QQuickItem* item, const char* label) const {
         CHECK(item != nullptr && item->isVisible() && item->width() > 0.0,
               qPrintable(QStringLiteral("%1 missing or invisible").arg(QLatin1String(label))));
         const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
@@ -765,11 +765,11 @@ struct TransitionCtx {
         return 0;
     }
 
-    int assert_loading_placeholder(const char* name, const QString& expected, int code) const {
+    int assert_loading_placeholder(const char* name, const QString& expected) const {
         QQuickItem* ph = lookup(w, name);
         CHECK(ph != nullptr && ph->isVisible() && ph->opacity() >= 0.999,
               qPrintable(QStringLiteral("%1 not visible/opaque").arg(QLatin1String(name))));
-        CHECK_RC(assert_fits_width(ph, name, code));
+        CHECK_RC(assert_fits_width(ph, name));
         CHECK_EQ(ph->property("text").toString(), expected, name);
         QList<QQuickItem*> children;
         collect_visual_descendants(ph, children);
@@ -904,7 +904,7 @@ struct TransitionCtx {
         }, 5000);
     }
 
-    int pop_and_check_root(const char* root_name, const char* focus_obj, [[maybe_unused]] int code) const {
+    int pop_and_check_root(const char* root_name, const char* focus_obj) const {
         send_key(w, Qt::Key_Escape);
         CHECK(wait_until([&] {
             finish_incubation(w);
@@ -1048,10 +1048,10 @@ static int cross_tab_narrow_run_detail_hold(const TransitionCtx& c) {
         QQuickItem* rd = lookup(c.w, "runDetailPage");
         return rd && rd->property("showLoadingIndicator").toBool();
     }, 2000), "delayed loading indicator did not activate");
-    CHECK_RC(c.assert_loading_placeholder("runCommandsLoadingPlaceholder", c.loading_text, 66311));
+    CHECK_RC(c.assert_loading_placeholder("runCommandsLoadingPlaceholder", c.loading_text));
     rd_tabs->setProperty("currentIndex", 1);
     QCoreApplication::processEvents();
-    CHECK_RC(c.assert_loading_placeholder("runLogLoadingPlaceholder", c.loading_text, 66312));
+    CHECK_RC(c.assert_loading_placeholder("runLogLoadingPlaceholder", c.loading_text));
     QFile::remove(c.run_detail_hold);
     CHECK(wait_until([&] {
         QQuickItem* rd = lookup(c.w, "runDetailPage");
@@ -1063,7 +1063,7 @@ static int cross_tab_narrow_run_detail_hold(const TransitionCtx& c) {
     QCoreApplication::processEvents();
     CHECK(wait_until([&] { return holds_focus(c.w, lookup(c.w, "runDetailPage")); }, 3000),
           "focus did not land inside runDetailPage");
-    return c.pop_and_check_root("historyPage", "runListItem", 66315);
+    return c.pop_and_check_root("historyPage", "runListItem");
 }
 
 static int cross_tab_narrow_backups_and_dest(const TransitionCtx& c) {
@@ -1080,7 +1080,7 @@ static int cross_tab_narrow_backups_and_dest(const TransitionCtx& c) {
         }));
     CHECK(wait_until([&] { return holds_focus(c.w, lookup(c.w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (push)");
-    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem", 66324));
+    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem"));
 
     c.w->resize(1000, 600);
     CHECK(wait_until([&] { finish_incubation(c.w); return !c.w->property("narrowMode").toBool(); }, 3000),
@@ -1106,7 +1106,7 @@ static int cross_tab_narrow_backups_and_dest(const TransitionCtx& c) {
         }));
     CHECK(wait_until([&] { return holds_focus(c.w, lookup(c.w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (reuse)");
-    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem", 66332));
+    CHECK_RC(c.pop_and_check_root("backupsListPage", "backupListItem"));
 
     CHECK(QMetaObject::invokeMethod(c.w, "switchTab", Q_ARG(QVariant, 2)), "switchTab(2) failed");
     CHECK(wait_until([&] {
@@ -1121,7 +1121,7 @@ static int cross_tab_narrow_backups_and_dest(const TransitionCtx& c) {
         }));
     CHECK(wait_until([&] { return holds_focus(c.w, lookup(c.w, "destinationDetailPage")); }, 3000),
           "focus did not land inside destinationDetailPage");
-    return c.pop_and_check_root("destinationsListPage", "destinationListItem", 66344);
+    return c.pop_and_check_root("destinationsListPage", "destinationListItem");
 }
 
 static int cross_tab_narrow_snapshots_and_browse(const TransitionCtx& c) {
@@ -1141,7 +1141,7 @@ static int cross_tab_narrow_snapshots_and_browse(const TransitionCtx& c) {
         }));
     CHECK(c.backend->property("restore_snapshots_loading").toBool(),
           "restore_snapshots_loading should be true while held");
-    CHECK_RC(c.assert_loading_placeholder("restoreSnapshotsLoading", c.loading_snaps_text, 66355));
+    CHECK_RC(c.assert_loading_placeholder("restoreSnapshotsLoading", c.loading_snaps_text));
     if (!c.loading_shot.isEmpty()) {
         CHECK_RC(shot(c.w, c.loading_shot));
     }
@@ -1166,7 +1166,7 @@ static int cross_tab_narrow_snapshots_and_browse(const TransitionCtx& c) {
             send_key(c.w, Qt::Key_Return);
             return lookup(c.w, "restoreBrowsePage") != nullptr;
         }));
-    CHECK_RC(c.assert_loading_placeholder("browseLoadingPlaceholder", c.loading_text, 66362));
+    CHECK_RC(c.assert_loading_placeholder("browseLoadingPlaceholder", c.loading_text));
     QFile::remove(c.ls_hold);
     CHECK(wait_until([&] {
         finish_incubation(c.w);
@@ -1179,7 +1179,7 @@ static int cross_tab_narrow_snapshots_and_browse(const TransitionCtx& c) {
         return c.stack->property("depth").toInt() == 2 && c.stack->property("currentIndex").toInt() == 1
             && lookup(c.w, "restoreSnapshotsPage") != nullptr;
     }, 5000), "Esc from restoreBrowsePage did not return to restoreSnapshotsPage");
-    return c.pop_and_check_root("restorePage", "restoreBackupListItem", 66359);
+    return c.pop_and_check_root("restorePage", "restoreBackupListItem");
 }
 
 static int cross_tab_transition_checks(

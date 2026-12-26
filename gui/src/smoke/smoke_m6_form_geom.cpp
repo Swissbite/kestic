@@ -25,21 +25,11 @@ namespace kestic::smoke {
 
 namespace {
 
-struct FormCheckCodes {
-    int c_fields;
-    int c_enabled;
-    int c_no_err;
-    int c_err_vis;
-    int c_err_txt;
-    int c_test_dis;
-    int c_lock_dis;
-};
-
 // AC-M6-18-2 in the form `prefix` (`wizDest` or `destEdit`): the address `login_url` shows
 // `message` below the field, and «Test Connection» and `locked` (Next or Save) are disabled; the
 // same address without the login (`plain_url`) enables «Test Connection» first.
 int check_rest_login_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
-    const QString& plain_url, const QString& login_url, const QString& message, [[maybe_unused]] const FormCheckCodes& fc) {
+    const QString& plain_url, const QString& login_url, const QString& message) {
     const QByteArray field_name = QByteArray(prefix) + "LocationField";
     const QByteArray error_name = QByteArray(prefix) + "LocationError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
@@ -84,8 +74,7 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
         return !pages_moving(w) && m3::count_visible(w, "wizDestLocationField") == 1;
     }, 2000), "REST form did not open");
     lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("NAS"));
-    CHECK_RC(check_rest_login_form(w, "wizDest", "addDestinationWizard", next, plain_url, login_url, message,
-        { 1810, 1811, 1812, 1813, 1814, 1815, 1816 }));
+    CHECK_RC(check_rest_login_form(w, "wizDest", "addDestinationWizard", next, plain_url, login_url, message));
     CHECK_RC(shot(w, out_path));
     QMetaObject::invokeMethod(w, "closeWizardLayer");
     wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 2000);
@@ -96,8 +85,7 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
         return !pages_moving(w) && m3::count_visible(w, "destEditLocationField") == 1;
     }, 3000), "edit page did not open");
     QObject* save = lookup<QObject>(w, "saveDestinationAction");
-    CHECK_RC(check_rest_login_form(w, "destEdit", "destinationEditPage", save, plain_url, login_url, message,
-        { 1830, 1831, 1832, 1833, 1834, 1835, 1836 }));
+    CHECK_RC(check_rest_login_form(w, "destEdit", "destinationEditPage", save, plain_url, login_url, message));
     return shot(w, other_shot(out_path, "-wizard-", "-edit-"));
 }
 
@@ -105,7 +93,7 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
 // `message` below the path field, and «Test Connection» and `locked` (Next or Save) are disabled;
 // a path with `..` inside a folder name (`dotted_path`) enables «Test Connection» first.
 int check_sftp_parent_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
-    const QString& dotted_path, const QString& parent_path, const QString& message, [[maybe_unused]] const FormCheckCodes& fc) {
+    const QString& dotted_path, const QString& parent_path, const QString& message) {
     const QByteArray field_name = QByteArray(prefix) + "SftpPathField";
     const QByteArray error_name = QByteArray(prefix) + "SftpPathError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
@@ -152,8 +140,7 @@ int sftp_parent_checks(QQuickWindow* w, const QString& lang, const QString& out_
     lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("Server"));
     lookup(w, "wizDestHostField")->setProperty("text", QStringLiteral("backup.invalid"));
     lookup(w, "wizDestSftpUserField")->setProperty("text", QStringLiteral("anna"));
-    CHECK_RC(check_sftp_parent_form(w, "wizDest", "addDestinationWizard", next, dotted_path, parent_path, message,
-        { 1910, 1911, 1912, 1913, 1914, 1915, 1916 }));
+    CHECK_RC(check_sftp_parent_form(w, "wizDest", "addDestinationWizard", next, dotted_path, parent_path, message));
     QQuickItem* wiz_err = lookup(w, "wizDestSftpPathError");
     wait_until([&] { return wiz_err && wiz_err->property("opacity").toDouble() >= 0.99; }, 2000);
     show_on_page(w, "addDestinationWizard", wiz_err);
@@ -167,8 +154,7 @@ int sftp_parent_checks(QQuickWindow* w, const QString& lang, const QString& out_
         return !pages_moving(w) && m3::count_visible(w, "destEditSftpPathField") == 1;
     }, 3000), "edit page did not open");
     QObject* save = lookup<QObject>(w, "saveDestinationAction");
-    CHECK_RC(check_sftp_parent_form(w, "destEdit", "destinationEditPage", save, dotted_path, parent_path, message,
-        { 1930, 1931, 1932, 1933, 1934, 1935, 1936 }));
+    CHECK_RC(check_sftp_parent_form(w, "destEdit", "destinationEditPage", save, dotted_path, parent_path, message));
     QQuickItem* edit_err = lookup(w, "destEditSftpPathError");
     wait_until([&] { return edit_err && edit_err->property("opacity").toDouble() >= 0.99; }, 2000);
     show_on_page(w, "destinationEditPage", edit_err);
@@ -348,7 +334,7 @@ int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& o
 int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString fingerprint = qEnvironmentVariable("KESTIC_SMOKE_SFTP_FINGERPRINT");
     CHECK(!fingerprint.isEmpty(), "KESTIC_SMOKE_SFTP_FINGERPRINT not set");
-    CHECK_RC(open_sftp_form_and_test(w, { 2050, 2051, 2052, 2053, 2054, 2055, 2056, 2057 }));
+    CHECK_RC(open_sftp_form_and_test(w));
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyDialog");
     CHECK(wait_until([&] { return is_open(dialog); }, 15000), "«Trust This Server?» did not open");
     wait_until([&] { return dialog->property("opacity").toDouble() >= 0.99; }, 1000);
@@ -372,17 +358,8 @@ int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& ou
 // The folder dialog `dialog_name` after a click on «Choose» (`button_name`) on the page
 // `page_name`: `*start` gets the folder it opens at; the dialog is closed again. Each click
 // creates a dialog of its own, which closing destroys.
-struct DialogCodes {
-    int c_missing;
-    int c_inside;
-    int c_click;
-    int c_opened;
-    int c_closed;
-    int c_start;
-};
-
 int folder_dialog_start_of(QQuickWindow* w, const char* page_name, const char* button_name,
-    const char* dialog_name, QUrl* start, [[maybe_unused]] const DialogCodes& dc) {
+    const char* dialog_name, QUrl* start) {
     QQuickItem* button = lookup(w, button_name);
     CHECK2(button != nullptr, lookup<QObject>(w, dialog_name) == nullptr, "«Choose» missing or a folder dialog left over");
     show_on_page(w, page_name, button);
@@ -410,24 +387,16 @@ int folder_dialog_start_of(QQuickWindow* w, const char* page_name, const char* b
 
 // Checks that the folder dialog behind `button_name` opens at the local folder `expected`.
 int check_dialog_start(QQuickWindow* w, const char* page_name, const char* button_name,
-    const char* dialog_name, const QString& expected, const DialogCodes& dc, const char* what) {
+    const char* dialog_name, const QString& expected, const char* what) {
     QUrl start;
-    CHECK_RC(folder_dialog_start_of(w, page_name, button_name, dialog_name, &start, dc));
+    CHECK_RC(folder_dialog_start_of(w, page_name, button_name, dialog_name, &start));
     CHECK_EQ(start.toString(), QUrl::fromLocalFile(expected).toString(), what);
     return 0;
 }
 
 // Moves from the step «destination type» of «Add Destination» with the card `card` to the
 // step «destination details».
-struct DetailsCodes {
-    int c_card;
-    int c_click;
-    int c_next;
-    int c_next_click;
-    int c_opened;
-};
-
-int open_destination_details(QQuickWindow* w, const char* card_name, [[maybe_unused]] const DetailsCodes& oc) {
+int open_destination_details(QQuickWindow* w, const char* card_name) {
     QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
     QQuickItem* card = nullptr;
     CHECK(wait_until([&] {
@@ -459,7 +428,7 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString dest_path = qEnvironmentVariable("KESTIC_SMOKE_DEST_PATH");
     CHECK(!mount.isEmpty() && !dest_id.isEmpty() && !dest_path.isEmpty(), "KESTIC_SMOKE_* not set");
-    CHECK_RC(open_destination_details(w, "wizDestTypeCard_drive", { 2101, 2102, 2103, 2104, 2105 }));
+    CHECK_RC(open_destination_details(w, "wizDestTypeCard_drive"));
     QQuickItem* drive = nullptr;
     CHECK(wait_until([&] { return (drive = lookup(w, "wizDestDrive_0")) != nullptr && drive->isVisible(); }, 3000),
           "the drive is not offered");
@@ -468,7 +437,7 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
     QQuickItem* location = lookup(w, "wizDestLocationField");
     CHECK(wait_until([&] { return location && location->property("text").toString() == mount; }, 2000),
           "choosing the drive did not set the path");
-    CHECK_RC(check_dialog_start(w, "addDestinationWizard", "wizDestChooseFolderButton", "wizDestFolderDialog", mount, { 2110, 2111, 2112, 2113, 2114, 2115 },
+    CHECK_RC(check_dialog_start(w, "addDestinationWizard", "wizDestChooseFolderButton", "wizDestFolderDialog", mount,
         "(a) the folder dialog does not open at the mount point of the drive"));
     show_on_page(w, "addDestinationWizard", location);
     CHECK_RC(shot(w, out_path));
@@ -480,7 +449,7 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
         QQuickItem* field = lookup(w, "destEditLocationField");
         return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == dest_path;
     }, 3000), "edit page did not open with the path of the destination");
-    CHECK_RC(check_dialog_start(w, "destinationEditPage", "destEditChooseFolderButton", "destEditFolderDialog", dest_path, { 2120, 2121, 2122, 2123, 2124, 2125 },
+    CHECK_RC(check_dialog_start(w, "destinationEditPage", "destEditChooseFolderButton", "destEditFolderDialog", dest_path,
         "(b) the folder dialog does not open at the current path"));
     return 0;
 }
@@ -488,15 +457,15 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
 // AC-M6-31-2 (a) for the folder dialog behind `button_name` that fills `field_name`: with the
 // field empty it opens in the home folder, with `folder` in the field at `folder`.
 int check_empty_then_set(QQuickWindow* w, const char* page_name, const char* field_name, const char* button_name,
-    const char* dialog_name, const QString& folder, [[maybe_unused]] int c_field, const DialogCodes& empty, const DialogCodes& set) {
+    const char* dialog_name, const QString& folder) {
     const QString home = qEnvironmentVariable("HOME");
     QQuickItem* field = lookup(w, field_name);
     CHECK(field != nullptr, "the field of the folder is missing");
     field->setProperty("text", QString());
-    CHECK_RC(check_dialog_start(w, page_name, button_name, dialog_name, home, empty,
+    CHECK_RC(check_dialog_start(w, page_name, button_name, dialog_name, home,
         "(a) without a value the folder dialog does not open in the home folder"));
     field->setProperty("text", folder);
-    return check_dialog_start(w, page_name, button_name, dialog_name, folder, set,
+    return check_dialog_start(w, page_name, button_name, dialog_name, folder,
         "(a) the folder dialog does not open at the current value");
 }
 
@@ -510,10 +479,9 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
     const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
     CHECK(!folder.isEmpty() && !backup_id.isEmpty() && !source.isEmpty() && !qEnvironmentVariable("HOME").isEmpty(),
           "KESTIC_SMOKE_* or HOME not set");
-    CHECK_RC(open_destination_details(w, "wizDestTypeCard_folder", { 2131, 2132, 2133, 2134, 2135 }));
+    CHECK_RC(open_destination_details(w, "wizDestTypeCard_folder"));
     CHECK_RC(check_empty_then_set(w, "addDestinationWizard", "wizDestLocationField", "wizDestChooseFolderButton",
-        "wizDestFolderDialog", folder, 2140,
-        { 2150, 2151, 2152, 2153, 2154, 2155 }, { 2160, 2161, 2162, 2163, 2164, 2165 }));
+        "wizDestFolderDialog", folder));
     close_wizard(w);
 
     QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
@@ -522,8 +490,7 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
         return !pages_moving(w) && m3::count_visible(w, "wizBackupSourceField") == 1;
     }, 3000), "«New Backup» did not open");
     CHECK_RC(check_empty_then_set(w, "newBackupWizard", "wizBackupSourceField", "wizBackupChooseSourceButton",
-        "wizBackupSourceDialog", folder, 2171,
-        { 2181, 2182, 2183, 2184, 2185, 2186 }, { 2191, 2192, 2193, 2194, 2195, 2196 }));
+        "wizBackupSourceDialog", folder));
     close_wizard(w);
 
     QMetaObject::invokeMethod(w, "openBackupSourcePage", Q_ARG(QVariant, backup_id));
@@ -532,12 +499,11 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
         QQuickItem* field = lookup(w, "sourcePathField");
         return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == source;
     }, 3000), "the source page did not open with the source of the backup");
-    CHECK_RC(check_dialog_start(w, "backupSourceEditPage", "chooseSourceFolderButton", "sourceFolderDialog", source, { 2203, 2204, 2205, 2206, 2207, 2208 },
+    CHECK_RC(check_dialog_start(w, "backupSourceEditPage", "chooseSourceFolderButton", "sourceFolderDialog", source,
         "(a) the folder dialog does not open at the source of the backup"));
     CHECK_RC(shot(w, out_path));
     return check_empty_then_set(w, "backupSourceEditPage", "sourcePathField", "chooseSourceFolderButton",
-        "sourceFolderDialog", folder, 2211,
-        { 2221, 2222, 2223, 2224, 2225, 2226 }, { 2231, 2232, 2233, 2234, 2235, 2236 });
+        "sourceFolderDialog", folder);
 }
 
 

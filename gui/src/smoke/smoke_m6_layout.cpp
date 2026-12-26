@@ -428,7 +428,7 @@ int check_excludes_narrow_viewport(QQuickWindow* w, QQuickItem* flick, const QSt
               .arg(col ? right_in_flick(col) : -1.0)
               .arg(vp_w)));
 
-    auto check_inside = [&]([[maybe_unused]] int code, const char* name, bool check_unclipped_width) -> int {
+    auto check_inside = [&](const char* name, bool check_unclipped_width) -> int {
         QQuickItem* it = named(w, QString::fromLatin1(name));
         CHECK(it && it->isVisible() && it->width() > 0.0,
               qPrintable(QStringLiteral("[%1] %2 missing or not visible").arg(mode_label, QLatin1String(name))));
@@ -445,17 +445,17 @@ int check_excludes_narrow_viewport(QQuickWindow* w, QQuickItem* flick, const QSt
         return 0;
     };
 
-    CHECK_RC(check_inside(65911, "addExcludeFolderButton", true));
-    CHECK_RC(check_inside(65912, "excludeCachesCheckbox", false));
-    CHECK_RC(check_inside(65913, "oneFileSystemCheckbox", false));
-    CHECK_RC(check_inside(65914, "excludeTrashCheckbox", false));
-    CHECK_RC(check_inside(65915, "excludeLargerThanCheckbox", false));
-    CHECK_RC(check_inside(65916, "sizeLimitNumberField", true));
-    CHECK_RC(check_inside(65917, "sizeLimitUnitCombo", true));
-    CHECK_RC(check_inside(65918, "ignoreCaseCheckbox", false));
-    CHECK_RC(check_inside(65919, "excludeIfPresentField", false));
-    CHECK_RC(check_inside(65920, "testExcludePathField", false));
-    CHECK_RC(check_inside(65921, "testExcludePathButton", true));
+    CHECK_RC(check_inside("addExcludeFolderButton", true));
+    CHECK_RC(check_inside("excludeCachesCheckbox", false));
+    CHECK_RC(check_inside("oneFileSystemCheckbox", false));
+    CHECK_RC(check_inside("excludeTrashCheckbox", false));
+    CHECK_RC(check_inside("excludeLargerThanCheckbox", false));
+    CHECK_RC(check_inside("sizeLimitNumberField", true));
+    CHECK_RC(check_inside("sizeLimitUnitCombo", true));
+    CHECK_RC(check_inside("ignoreCaseCheckbox", false));
+    CHECK_RC(check_inside("excludeIfPresentField", false));
+    CHECK_RC(check_inside("testExcludePathField", false));
+    CHECK_RC(check_inside("testExcludePathButton", true));
 
     QQuickItem* spin = named(w, QStringLiteral("sizeLimitNumberField"));
     QQuickItem* combo = named(w, QStringLiteral("sizeLimitUnitCombo"));

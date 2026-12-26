@@ -72,8 +72,7 @@ QString passphrase_in(const QString& text) {
 
 // Opens the detail page of `dest_id` and waits until its «Security» row stops saying «Kit
 // missing» when `with_kit`, or says it otherwise.
-int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString& dest_id, bool with_kit, [[maybe_unused]] int code,
-    [[maybe_unused]] int row_code) {
+int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString& dest_id, bool with_kit) {
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     CHECK(wait_until([&] {
         finish_incubation(w);
@@ -181,7 +180,7 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK(wait_until([&] { return wizard_closed(w); }, 90000), "«Add Destination» did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(!dest_id.isEmpty(), "the destination is not listed");
-    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true, 16023, 16036));
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true));
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-detail-")));
 
     QQuickItem* row = lookup(w, "recoveryKitRow");
@@ -248,7 +247,7 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(wait_until([&] { return wizard_closed(w); }, 3000), "«Close» did not close the wizard");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(!dest_id.isEmpty(), "the destination is not saved");
-    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, false, 16054, 16055));
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, false));
 
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_id));
     settle(w);
@@ -433,7 +432,7 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     }, 90000), "the wizard did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(!dest_id.isEmpty(), "the destination is not listed");
-    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true, 16068, 16069));
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true));
     return shot(w, out_path);
 }
 

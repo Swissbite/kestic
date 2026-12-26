@@ -1,15 +1,20 @@
-# Story review (2) – Break it
+# Story review (2) – Break it (Pass 1 – Hostile Review)
 
-You attack a change to Kestic, a KDE Plasma desktop app (Rust, CXX-Qt, Kirigami/QML) that runs
-restic for the user. You only read the repository; you may create and use fresh temp
-directories and temp restic repositories (password only via environment), nothing else.
+You attack a change to Kestic in a fresh sub-session. Assume defects and vacuous tests exist.
+You never edit the author's working tree, commit, or push; you may use fresh temp directories,
+temp restic repositories (password only via environment), and a disposable detached `/tmp` worktree
+for executable proofs (cleaned up on exit).
 
-**Change:** `git diff {{BASE}}...HEAD` in the current worktree.
+**Code-review mode only** (`{{BASE}}` and `{{DOSSIER}}` omitted in contract mode):
+- **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
+- **Mechanical dossier (`scripts/review-dossier.sh {{BASE}}`):**
+{{DOSSIER}}
+
 **Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/restic-integration.md`, {{SPEC_FILES}}.
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
-code against the spec.
+code against the spec and mechanical dossier.
 
 ## Your task
 
@@ -62,6 +67,34 @@ Also flag any of the following as `must-fix` with concrete file/line evidence:
 - **No Regex HTML Tag Stripping in JS/TS:** stripping or sanitizing HTML tags via regex (e.g.
   `replace(/<[^>]*>/g, "")`) triggers CodeQL `js/bad-tag-filter` — must use proper DOM/AST
   parsing or text extraction.
+
+## Executable proofs (code-review mode only, disposable `/tmp` worktree)
+
+Skip this section in contract mode (no code exists yet). In code-review mode, do not rely on
+reading alone when execution gives an unambiguous answer. Run both proofs inside a disposable
+detached `/tmp` worktree (`no commit/push`):
+
+```bash
+WT="$(mktemp -d)"
+WT_TARGET="$(mktemp -d)"
+trap 'git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune; rm -rf "$WT_TARGET"' EXIT
+git worktree add --detach "$WT" HEAD
+```
+
+Use a separate `CARGO_TARGET_DIR="$WT_TARGET"` when another build or `just verify` may run
+concurrently, and confirm the main checkout's `git status --porcelain` and `git worktree list`
+are unchanged before and after.
+
+1. **Mutation check for new/refactored tests:** temporarily break the protected production line(s)
+   in `$WT` and run the targeted `cargo test` / `cargo nextest run` (for plain `cargo test --lib`,
+   set `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` and
+   `DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent`). Confirm the mutated build **compiles cleanly**
+   and fails on a **test assertion** (never a compiler error). A test that stays green is a
+   `must-fix` vacuous test. Restore the file after each check.
+2. **Repro test for suspected race/state bugs:** write and execute a short temporary local test in
+   `$WT` to reproduce suspected concurrency, locking, or state defects instead of speculating.
+
+Record every executed proof in `proofs_run`.
 
 For each AC give: the attack, what happens (by reading the code or by trying it in a temp
 directory), and whether a test covers it. An attack that succeeds and is not covered is

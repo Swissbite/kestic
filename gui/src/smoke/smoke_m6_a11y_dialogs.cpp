@@ -25,8 +25,8 @@ namespace {
 using namespace a11y;
 using m3::loc;
 
-// Prints each finding of a scene and fails with `code` when there is one.
-int report([[maybe_unused]] int code, const char* what, const QStringList& found) {
+// Prints each finding of a scene and fails when there is one.
+int report(const char* what, const QStringList& found) {
     for (const QString& f : found) {
         std::fprintf(stderr, "M6-S41 %s: %s\n", what, qPrintable(f));
     }
@@ -778,13 +778,13 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
         }, missing);
     }
 
-    CHECK_RC(report(1610, "AC-M6-40-11 a dialog was not reached", missing));
-    CHECK_RC(report(1611, "AC-M6-40-11 (a) a footer button has no role", f.roles));
-    CHECK_RC(report(1612, "AC-M6-40-11 (b) the confirming button does not lie left of «Cancel»", f.confirm_first));
-    CHECK_RC(report(1613, "AC-M6-40-11 (c) the confirming button does not lie right of «Cancel»", f.confirm_last));
-    CHECK_RC(report(1616, "AC-M6-40-11 clicking the footer buttons", clicks));
-    CHECK_RC(report(1614, "AC-M6-40-11 (d) the footer of the assistant has another order", wizards));
-    CHECK_RC(report(1617, "AC-M6-40-11 (b) «Cancel» is not the default button", f.cancel_default));
+    CHECK_RC(report("AC-M6-40-11 a dialog was not reached", missing));
+    CHECK_RC(report("AC-M6-40-11 (a) a footer button has no role", f.roles));
+    CHECK_RC(report("AC-M6-40-11 (b) the confirming button does not lie left of «Cancel»", f.confirm_first));
+    CHECK_RC(report("AC-M6-40-11 (c) the confirming button does not lie right of «Cancel»", f.confirm_last));
+    CHECK_RC(report("AC-M6-40-11 clicking the footer buttons", clicks));
+    CHECK_RC(report("AC-M6-40-11 (d) the footer of the assistant has another order", wizards));
+    CHECK_RC(report("AC-M6-40-11 (b) «Cancel» is not the default button", f.cancel_default));
     return 0;
 }
 
@@ -833,10 +833,10 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     call(w, "closeWizardLayer");
     call(w, "openNewBackupWizard", { false });
     check_step(w, lang, "newBackupWizard", 1, 3, f.inside, progress);
-    CHECK_RC(report(1510, "AC-M6-41-4 (a) no element of the dialog has the focus", f.inside));
-    CHECK_RC(report(1511, "AC-M6-41-4 (b) «Cancel» lacks the focus", f.cancel));
-    CHECK_RC(report(1512, "AC-M6-41-4 (c) the focus does not return", f.back));
-    CHECK_RC(report(1513, "AC-M6-41-4 (d) the progress lacks its name", progress));
+    CHECK_RC(report("AC-M6-41-4 (a) no element of the dialog has the focus", f.inside));
+    CHECK_RC(report("AC-M6-41-4 (b) «Cancel» lacks the focus", f.cancel));
+    CHECK_RC(report("AC-M6-41-4 (c) the focus does not return", f.back));
+    CHECK_RC(report("AC-M6-41-4 (d) the progress lacks its name", progress));
     return shot(w, out_path);
 }
 
@@ -1010,8 +1010,8 @@ int escape_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
             }
         }
     }
-    CHECK_RC(report(1521, "AC-M6-41-5 (a) Escape closed more than the top popup", top));
-    CHECK_RC(report(1522, "AC-M6-41-5 (b) Escape does not close the popup", each));
+    CHECK_RC(report("AC-M6-41-5 (a) Escape closed more than the top popup", top));
+    CHECK_RC(report("AC-M6-41-5 (b) Escape does not close the popup", each));
     return shot(w, out_path);
 }
 
@@ -1154,9 +1154,9 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     if (!row || outcome.isEmpty() || !described.contains(outcome) || !described.contains(size)) {
         rows << QStringLiteral("the row is described \"%1\", not by \"%2\" and \"%3\"").arg(described, outcome, size);
     }
-    CHECK_RC(report(1542, "AC-M6-41-7 (a) the current row shows no focus ring", ring));
-    CHECK_RC(report(1543, "AC-M6-41-7 (b) the row is not named by path, result and size", rows));
-    CHECK_RC(report(1544, "AC-M6-41-7 (c) option or button lacks folder, reason or consequence", options));
+    CHECK_RC(report("AC-M6-41-7 (a) the current row shows no focus ring", ring));
+    CHECK_RC(report("AC-M6-41-7 (b) the row is not named by path, result and size", rows));
+    CHECK_RC(report("AC-M6-41-7 (c) option or button lacks folder, reason or consequence", options));
     Q_UNUSED(lang);
     return shot(w, out_path);
 }
@@ -1347,8 +1347,8 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
         described << QStringLiteral("schedule: the interval is described \"%1\", not \"%2\"")
                          .arg(interval ? description_of(interval) : QStringLiteral("(missing)"), interval_error);
     }
-    CHECK_RC(report(1557, "AC-M6-41-9 (a) the error is not the description of its field", described));
-    CHECK_RC(report(1558, "AC-M6-41-9 (b) Enter does not focus the first invalid field", first));
+    CHECK_RC(report("AC-M6-41-9 (a) the error is not the description of its field", described));
+    CHECK_RC(report("AC-M6-41-9 (b) Enter does not focus the first invalid field", first));
     return shot(w, out_path);
 }
 

@@ -368,7 +368,7 @@ int scenario_cifs_note(const Ctx& c) {
 
 // Fills the S3 form with the server of KESTIC_SMOKE_S3_* and the secret key `secret`, then
 // runs «Test Connection» and waits for its banner.
-int test_s3_connection(QQuickWindow* w, const QString& secret, [[maybe_unused]] int c_en, [[maybe_unused]] int c_click, [[maybe_unused]] int c_ban) {
+int test_s3_connection(QQuickWindow* w, const QString& secret) {
     lookup(w, "wizDestSecretKeyField")->setProperty("text", secret);
     QQuickItem* test = lookup(w, "wizDestTestButton");
     CHECK(wait_until([&] { return test && test->isEnabled(); }, 2000), "«Test Connection» not enabled");
@@ -457,7 +457,7 @@ int scenario_s3_form(const Ctx& c) {
     // A wrong secret key: the right one reversed.
     QString wrong_secret = secret;
     std::reverse(wrong_secret.begin(), wrong_secret.end());
-    CHECK_RC(test_s3_connection(w, wrong_secret, 5420, 5421, 5422));
+    CHECK_RC(test_s3_connection(w, wrong_secret));
     QQuickItem* banner = lookup(w, "wizDestFeedbackBanner");
     // AC-M5-02-3 (a)
     CHECK_EQ(banner->property("plainText").toString(),
@@ -486,7 +486,7 @@ int scenario_s3_form(const Ctx& c) {
     CHECK(wait_until([&] { return lookup(w, "wizDestSecretKeyField")->hasActiveFocus(); }, 2000),
           "AC-M5-02-3 (a): «Check Keys» does not lead to the secret key");
 
-    CHECK_RC(test_s3_connection(w, secret, 5440, 5441, 5442));
+    CHECK_RC(test_s3_connection(w, secret));
     CHECK(wait_until([&] { return next->isEnabled(); }, 2000), "«Next» disabled after a passed test");
     // The bucket of the scenario does not exist yet: the result names it.
     CHECK_EQ(banner->property("plainText").toString(),

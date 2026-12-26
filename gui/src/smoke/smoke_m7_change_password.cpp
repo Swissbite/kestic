@@ -21,7 +21,7 @@ namespace {
 
 using a11y::settle;
 
-int open_dest_detail(QQuickWindow* w, const QString& dest_id, [[maybe_unused]] int code_row) {
+int open_dest_detail(QQuickWindow* w, const QString& dest_id) {
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     QQuickItem* row = nullptr;
     CHECK(wait_until([&] {
@@ -42,7 +42,7 @@ int check_disabled_states(
     const QString& rej_id
 ) {
     if (!ro_id.isEmpty()) {
-        CHECK_RC(open_dest_detail(w, ro_id, 17301));
+        CHECK_RC(open_dest_detail(w, ro_id));
         QQuickItem* row = lookup(w, "changeRepoPasswordRow");
         QQuickItem* reason = lookup(w, "changeRepoPasswordReasonLabel");
         CHECK(row && !row->isEnabled(), "(a) read-only destination must disable row");
@@ -50,7 +50,7 @@ int check_disabled_states(
             "(a) read-only destination must show disabled reason");
     }
     if (!env_id.isEmpty()) {
-        CHECK_RC(open_dest_detail(w, env_id, 17304));
+        CHECK_RC(open_dest_detail(w, env_id));
         QQuickItem* row = lookup(w, "changeRepoPasswordRow");
         QQuickItem* reason = lookup(w, "changeRepoPasswordReasonLabel");
         CHECK(row && !row->isEnabled(), "(a) password_via_env must disable row");
@@ -62,7 +62,7 @@ int check_disabled_states(
             qPrintable(QStringLiteral("(a) password_via_env hint missing env/shell: %1").arg(reason_text)));
     }
     if (!rej_id.isEmpty()) {
-        CHECK_RC(open_dest_detail(w, rej_id, 17350));
+        CHECK_RC(open_dest_detail(w, rej_id));
         QQuickItem* row = lookup(w, "changeRepoPasswordRow");
         QQuickItem* reason = lookup(w, "changeRepoPasswordReasonLabel");
         CHECK(row && !row->isEnabled(), "(a) passwordRejected must disable row");
@@ -157,7 +157,7 @@ int change_password_checks(QQuickWindow* w, const QString& lang, const QString& 
     const QString blocked_only = qEnvironmentVariable("KESTIC_SMOKE_BLOCKED_ONLY");
     if (blocked_only == QLatin1String("1")) {
         CHECK(!dest_id.isEmpty(), "KESTIC_SMOKE_DEST_ID missing for blocked check");
-        CHECK_RC(open_dest_detail(w, dest_id, 17371));
+        CHECK_RC(open_dest_detail(w, dest_id));
         QQuickItem* row = lookup(w, "changeRepoPasswordRow");
         QQuickItem* reason = lookup(w, "changeRepoPasswordReasonLabel");
         CHECK(row && !row->isEnabled(), "(a) blocking_kind must disable row");
@@ -177,7 +177,7 @@ int change_password_checks(QQuickWindow* w, const QString& lang, const QString& 
     CHECK_RC(check_disabled_states(w, lang, ro_id, env_id, rej_id));
 
     // 2) Writable destination: open detail, check unlocking disables row, check row a11y, open dialog.
-    CHECK_RC(open_dest_detail(w, dest_id, 17307));
+    CHECK_RC(open_dest_detail(w, dest_id));
     CHECK_RC(check_unlocking_disables_row(w, gate_dir));
     QQuickItem* row = lookup(w, "changeRepoPasswordRow");
     CHECK(row && row->isEnabled(), "(a) writable destination enables row");
