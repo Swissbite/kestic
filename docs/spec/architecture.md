@@ -233,8 +233,8 @@ Binding layout for new and split modules across all milestones. Rationale: [ADR 
 
 | Area | Modules in `daemon/src/service/<area>/` |
 | --- | --- |
-| `backup` | `previews`, `runner` |
-| `destination` | `availability`, `connect`, `host_keys`, `update` |
+| `backup` | `finalize`, `previews`, `runner` |
+| `destination` | `availability`, `connect`, `host_keys`, `unlock`, `update` |
 | `restore` | `mount`, `preview`, `runner`, `snapshot_queries`, `snapshots` |
 | `run` | `progress`, `supervision` |
 | `state` | `cache`, `claims`, `ephemeral`, `summary` |

@@ -9,7 +9,8 @@ use super::backup::previews::{
 };
 use super::backup::runner::{load_dest_secrets, secret_strs};
 use super::destination::availability::{
-    DestinationClaimGuard, drain_queued_backups_async, unlockable_stale_lock_count,
+    DestinationClaimGuard, drain_after_claim_release, release_claim_and_drain,
+    unlockable_stale_lock_count,
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error, parse_destination_id,
@@ -17,10 +18,9 @@ use super::error::{
 };
 use super::maintenance::run_standalone_prune_step;
 use super::removable::{
-    maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    probe_removable_if_tracked, trigger_pending_removable_reprobe,
+    probe_and_apply_removable_if_tracked, probe_removable_if_tracked,
+    trigger_pending_removable_reprobe,
 };
-use super::restore::runner::start_pending_restores;
 use super::run::supervision::{
     RunSupervision, SupervisionConfig, finish_run_with_status, write_run_log_best_effort,
 };
@@ -302,9 +302,7 @@ pub(crate) fn delete_snapshots_async(
     ) {
         Ok(ok) => ok,
         Err(err) => {
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            drain_after_claim_release(shared, &d_id);
             return Err(err);
         }
     };
@@ -316,14 +314,7 @@ pub(crate) fn delete_snapshots_async(
     ) {
         Ok(g) => g,
         Err(err) => {
-            {
-                let mut guard = shared.lock_unpoisoned();
-                guard.release_claim(&d_id, &mut ctx.claim_guard);
-                guard.push_state();
-            }
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            release_claim_and_drain(shared, &d_id, &mut ctx.claim_guard);
             return Err(err);
         }
     };
@@ -385,14 +376,7 @@ pub(crate) fn delete_snapshots_async(
         Ok(launched) => launched,
         Err(err) => {
             drop(dir_guard);
-            {
-                let mut guard = shared.lock_unpoisoned();
-                guard.release_claim(&d_id, &mut ctx.claim_guard);
-                guard.push_state();
-            }
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            release_claim_and_drain(shared, &d_id, &mut ctx.claim_guard);
             return Err(err);
         }
     };
@@ -717,8 +701,6 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         emit_status_changed(&conn, &state_dto);
     }
 
-    start_pending_restores(&args.shared_worker, &dest.id);
-    drain_queued_backups_async(&args.shared_worker);
-    maybe_emit_removable_safe_notice(&args.shared_worker, &dest.id);
+    drain_after_claim_release(&args.shared_worker, &dest.id);
     trigger_pending_removable_reprobe(&args.shared_worker, &dest.id);
 }
