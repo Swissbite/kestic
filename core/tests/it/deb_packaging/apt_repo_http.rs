@@ -12,32 +12,41 @@ use super::metainfo::{assert_dep11_valid, assert_scaled_png};
 use super::{
     TEST_PASSPHRASE, builder_script, cached_fixture_dir, cached_passphrase_gpg_key,
     cached_primary_gpg_key, cached_secondary_gpg_key, copy_dir_recursive, deb_cache_key_suffix,
-    empty_gnupghome, find_deb_package, sha256_hex, update_hash_with_file,
+    empty_gnupghome, find_deb_package, sha256_hex, start_local_http_server, update_hash_with_file,
 };
 use kestic_test_support::password::assert_no_markerless_secret;
-use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::workspace_root;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 struct CachedAptRepo {
     repo_dir: PathBuf,
+    tarball: PathBuf,
+    sha256sums: PathBuf,
     build_output: PathBuf,
 }
 
 struct CachedDummyTarball {
     tarball: PathBuf,
-    sha256sums: PathBuf,
 }
 
-/// One signed APT repository built from the real `.deb` with an empty-passphrase disposable key
-/// and `--screenshots-tsv`, cached across processes and keyed by all builder inputs.
+fn write_sha256sums(dir: &Path) {
+    let out = Command::new("sha256sum")
+        .arg("apt-repo.tar.gz")
+        .current_dir(dir)
+        .output()
+        .expect("sha256sum apt-repo.tar.gz");
+    assert!(out.status.success(), "sha256sum apt-repo.tar.gz failed");
+    fs::write(dir.join("SHA256SUMS"), &out.stdout).expect("write SHA256SUMS");
+}
+
+/// One signed APT repository (plus `apt-repo.tar.gz` and `SHA256SUMS`) built from the real `.deb`
+/// with an empty-passphrase disposable key and `--screenshots-tsv`, cached across processes.
 fn cached_real_apt_repo() -> &'static CachedAptRepo {
     static REPO: OnceLock<CachedAptRepo> = OnceLock::new();
     REPO.get_or_init(|| {
@@ -50,15 +59,20 @@ fn cached_real_apt_repo() -> &'static CachedAptRepo {
 
         let mut hasher = Sha256::new();
         hasher.update(deb_cache_key_suffix().as_bytes());
-        update_hash_with_file(&mut hasher, "builder", &builder_script());
-        update_hash_with_file(&mut hasher, "metainfo", &metainfo);
-        update_hash_with_file(&mut hasher, "svg", &svg);
-        update_hash_with_file(&mut hasher, "tsv", &tsv);
-        update_hash_with_file(&mut hasher, "sec", &key.sec_asc);
+        for (lbl, p) in [
+            ("builder", builder_script()),
+            ("metainfo", metainfo),
+            ("svg", svg.clone()),
+            ("tsv", tsv.clone()),
+            ("sec", key.sec_asc.clone()),
+        ] {
+            update_hash_with_file(&mut hasher, lbl, &p);
+        }
         let cache_key = format!("apt-repo-real-{}", &sha256_hex(&hasher.finalize())[..16]);
 
         let dir = cached_fixture_dir(&cache_key, |staging| {
             let repo_dir = staging.join("repo");
+            let tarball = staging.join("apt-repo.tar.gz");
             let out = Command::new("python3")
                 .arg(builder_script())
                 .args(["build", "--deb"])
@@ -71,6 +85,8 @@ fn cached_real_apt_repo() -> &'static CachedAptRepo {
                 .arg(&tsv)
                 .args(["--gpg-key"])
                 .arg(&key.sec_asc)
+                .args(["--tarball"])
+                .arg(&tarball)
                 .output()
                 .expect("build cached real APT repo");
             let combined = format!(
@@ -83,9 +99,12 @@ fn cached_real_apt_repo() -> &'static CachedAptRepo {
                 "cached real APT repo build failed:\n{combined}"
             );
             fs::write(staging.join("build.log"), combined).expect("write cached build.log");
+            write_sha256sums(staging);
         });
         CachedAptRepo {
             repo_dir: dir.join("repo"),
+            tarball: dir.join("apt-repo.tar.gz"),
+            sha256sums: dir.join("SHA256SUMS"),
             build_output: dir.join("build.log"),
         }
     })
@@ -172,18 +191,9 @@ fn cached_dummy_apt_tarball() -> &'static CachedDummyTarball {
                 String::from_utf8_lossy(&build.stderr)
             );
             fs::remove_dir_all(&repo_dir).expect("remove dummy repo dir");
-
-            let sha_out = Command::new("sha256sum")
-                .arg("apt-repo.tar.gz")
-                .current_dir(staging)
-                .output()
-                .expect("sha256sum dummy tarball");
-            assert!(sha_out.status.success(), "sha256sum dummy tarball failed");
-            fs::write(staging.join("SHA256SUMS"), &sha_out.stdout).expect("write SHA256SUMS");
         });
         CachedDummyTarball {
             tarball: dir.join("apt-repo.tar.gz"),
-            sha256sums: dir.join("SHA256SUMS"),
         }
     })
 }
@@ -201,42 +211,6 @@ fn run_unpack(tarball: &Path, dest: &Path, verify_key: &Path, sha256sums: Option
         cmd.args(["--sha256sums"]).arg(sums);
     }
     cmd.output().expect("run build-apt-repo.py unpack")
-}
-
-/// Starts a local HTTP/1.1 static server on `127.0.0.1:0` serving `root`; killed on drop.
-fn start_local_http_server(root: &Path) -> (KillOnDrop, u16) {
-    let py = r#"
-import http.server, socketserver, sys
-root = sys.argv[1]
-class Handler(http.server.SimpleHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    def __init__(self, *a, **kw):
-        super().__init__(*a, directory=root, **kw)
-    def log_message(self, *a):
-        pass
-class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    daemon_threads = True
-srv = Server(("127.0.0.1", 0), Handler)
-print(srv.server_address[1], flush=True)
-srv.serve_forever()
-"#;
-    let mut child = Command::new("python3")
-        .args(["-u", "-c", py])
-        .arg(root)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn local http server");
-    let mut line = String::new();
-    let stdout = child.stdout.take().expect("http server stdout");
-    BufReader::new(stdout)
-        .read_line(&mut line)
-        .expect("read http server port");
-    let port: u16 = line
-        .trim()
-        .parse()
-        .unwrap_or_else(|e| panic!("invalid port {line:?}: {e}"));
-    (KillOnDrop::new(child), port)
 }
 
 /// AC-M7-276-3: `scripts/build-apt-repo.py build` produces a complete signed suite APT repository
@@ -850,14 +824,13 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
     let tmp = short_tempdir("kestic-276-5");
     let primary = cached_primary_gpg_key();
     let wrong_gpg = &cached_secondary_gpg_key().pub_gpg;
-    let cached = cached_dummy_apt_tarball();
-    let tarball = &cached.tarball;
-    let sums = &cached.sha256sums;
+    let real = cached_real_apt_repo();
+    let dummy_tarball = &cached_dummy_apt_tarball().tarball;
 
-    // (a) Valid unpack with both .asc and .gpg keys + --sha256sums
+    // (a) Valid unpack on the real `.deb` tarball with both .asc and .gpg keys + --sha256sums
     for (tag, key) in [("asc", &primary.pub_asc), ("gpg", &primary.pub_gpg)] {
         let dest = tmp.path().join(format!("dest-{tag}"));
-        let out = run_unpack(tarball, &dest, key, Some(sums));
+        let out = run_unpack(&real.tarball, &dest, key, Some(&real.sha256sums));
         assert!(
             out.status.success(),
             "(a) unpack with {tag} failed:\n{}",
@@ -875,12 +848,12 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
         assert_eq!(dmode, 0o755, "(a) unpacked dir mode must be 0755");
     }
 
-    // (b) Existing dest preserved on wrong key, bad SHA256SUMS, and symlink dest refused
+    // (b) Existing dest preserved on failure scenarios using the minimal dummy `.deb` tarball
     let preserved = tmp.path().join("preserved-dest");
     fs::create_dir_all(&preserved).expect("mkdir preserved");
     fs::write(preserved.join("sentinel.txt"), "original\n").expect("write sentinel");
 
-    let fail_key = run_unpack(tarball, &preserved, wrong_gpg, None);
+    let fail_key = run_unpack(dummy_tarball, &preserved, wrong_gpg, None);
     assert!(
         !fail_key.status.success(),
         "(b) unpack must reject wrong key"
@@ -897,7 +870,7 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
         "0000000000000000000000000000000000000000000000000000000000000000  apt-repo.tar.gz\n",
     )
     .expect("write bad sums");
-    let fail_sums = run_unpack(tarball, &preserved, &primary.pub_gpg, Some(&bad_sums));
+    let fail_sums = run_unpack(dummy_tarball, &preserved, &primary.pub_gpg, Some(&bad_sums));
     assert!(
         !fail_sums.status.success(),
         "(b) unpack must reject bad SHA256SUMS"
@@ -909,7 +882,7 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
 
     let sym_dest = tmp.path().join("sym-dest");
     symlink(&preserved, &sym_dest).expect("symlink dest");
-    let fail_sym = run_unpack(tarball, &sym_dest, &primary.pub_gpg, None);
+    let fail_sym = run_unpack(dummy_tarball, &sym_dest, &primary.pub_gpg, None);
     assert!(
         !fail_sym.status.success(),
         "(b) unpack must refuse symlink dest"
@@ -920,7 +893,12 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
     );
 
     // Symlinked ancestor directory, regular-file dest, leading-blank .asc key, stdlib-only check
-    assert_unpack_extra_guards(tmp.path(), tarball, &primary.pub_asc, &primary.pub_gpg);
+    assert_unpack_extra_guards(
+        tmp.path(),
+        dummy_tarball,
+        &primary.pub_asc,
+        &primary.pub_gpg,
+    );
 }
 
 fn assert_unpack_extra_guards(tmp: &Path, tarball: &Path, pub_asc: &Path, pub_gpg: &Path) {

@@ -242,15 +242,23 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             !raw.contains("/_astro/"),
             "{rel}: offline HTML must not reference /_astro/"
         );
+        let style_start = raw
+            .find("<style")
+            .unwrap_or_else(|| panic!("{rel}: offline HTML must inline <style>"));
+        let style_end = raw[style_start..]
+            .find("</style>")
+            .map_or_else(|| panic!("{rel}: unclosed <style>"), |i| style_start + i);
+        let style_block = &raw[style_start..style_end];
         assert!(
-            raw.contains("<style>")
-                && raw.contains(".page-toc")
-                && raw.contains("@media")
-                && raw.contains("scrollbar-width")
-                && raw.contains("[aria-current=location]")
-                && raw.contains("--docs-callout-bg")
-                && raw.contains("prefers-reduced-motion"),
-            "{rel}: offline HTML must inline docs.css styles and transitions"
+            style_block.contains(".page-toc")
+                && style_block.contains("@media")
+                && style_block.contains("1180px")
+                && style_block.contains("1179.98px")
+                && style_block.contains("scrollbar-width")
+                && style_block.contains("[aria-current=location]")
+                && style_block.contains("--docs-callout-bg")
+                && style_block.contains("prefers-reduced-motion"),
+            "{rel}: offline HTML <style> must inline docs.css responsive breakpoints and styles"
         );
         assert!(
             raw.contains("DOMParser")

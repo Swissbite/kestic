@@ -15,18 +15,18 @@ mod docs_html;
 mod manpage;
 mod metainfo;
 
+use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::{find_kestic_binary, find_target_dir, workspace_root};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::UNIX_EPOCH;
 
 const DROPIN_REL: &str =
     "usr/lib/systemd/user/app-net.daester.Kestic.daemon@autostart.service.d/shutdown.conf";
@@ -68,10 +68,26 @@ pub(super) fn kill_gpg_agent(gnupghome: &Path) {
 /// stay under the 108-byte `AF_UNIX` limit), exports `(sec.asc, pub.asc, pub.gpg)` into `out_dir`,
 /// stops `gpg-agent`, and drops the temp homedir before returning.
 fn generate_test_gpg_key_into(out_dir: &Path, name: &str, email: &str, passphrase: &str) {
+    struct GpgAgentGuard<'a>(&'a Path);
+    impl Drop for GpgAgentGuard<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                let _ = Command::new("gpgconf")
+                    .arg("--homedir")
+                    .arg(self.0)
+                    .args(["--kill", "gpg-agent"])
+                    .status();
+            } else {
+                kill_gpg_agent(self.0);
+            }
+        }
+    }
+
     let temp = short_tempdir("kestic-gpg-gen");
     let home = temp.path().join("h");
     fs::create_dir_all(&home).expect("create gnupg home");
     fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).expect("chmod 700 gnupg");
+    let _agent_guard = GpgAgentGuard(&home);
 
     let mut batch = format!(
         "Key-Type: eddsa\nKey-Curve: ed25519\nKey-Usage: sign\nName-Real: {name}\nName-Email: {email}\nExpire-Date: 0\n"
@@ -164,8 +180,6 @@ fn generate_test_gpg_key_into(out_dir: &Path, name: &str, email: &str, passphras
             String::from_utf8_lossy(&out.stderr)
         );
     }
-
-    kill_gpg_agent(&home);
 }
 
 fn cached_gpg_key(slot: &str, name: &str, email: &str, passphrase: &str) -> TestGpgKey {
@@ -251,18 +265,20 @@ pub(super) fn find_deb_package() -> PathBuf {
 }
 
 pub(super) fn deb_cache_key_suffix() -> String {
-    let deb_path = find_deb_package();
-    let meta = fs::metadata(&deb_path).expect("stat .deb package");
-    let mtime_nanos = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    let deb_name = deb_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("kestic.deb");
-    format!("{deb_name}-{}-{mtime_nanos}", meta.len())
+    static SUFFIX: OnceLock<String> = OnceLock::new();
+    SUFFIX
+        .get_or_init(|| {
+            let deb_path = find_deb_package();
+            let deb_name = deb_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("kestic.deb");
+            let mut hasher = Sha256::new();
+            update_hash_with_file(&mut hasher, "deb", &deb_path);
+            let digest = sha256_hex(&hasher.finalize());
+            format!("{deb_name}-{}", &digest[..16])
+        })
+        .clone()
 }
 
 pub(super) fn sha256_hex(bytes: &[u8]) -> String {
@@ -433,6 +449,42 @@ pub(super) fn tool_home(var: &str, default_below_home: &str) -> PathBuf {
         || PathBuf::from(std::env::var_os("HOME").expect("HOME set")).join(default_below_home),
         PathBuf::from,
     )
+}
+
+/// Starts a local HTTP/1.1 static server on `127.0.0.1:0` serving `root`; killed on drop.
+pub(super) fn start_local_http_server(root: &Path) -> (KillOnDrop, u16) {
+    let py = r#"
+import http.server, socketserver, sys
+root = sys.argv[1]
+class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=root, **kw)
+    def log_message(self, *a):
+        pass
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+srv = Server(("127.0.0.1", 0), Handler)
+print(srv.server_address[1], flush=True)
+srv.serve_forever()
+"#;
+    let mut child = Command::new("python3")
+        .args(["-u", "-c", py])
+        .arg(root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn local http server");
+    let mut line = String::new();
+    let stdout = child.stdout.take().expect("http server stdout");
+    BufReader::new(stdout)
+        .read_line(&mut line)
+        .expect("read http server port");
+    let port: u16 = line
+        .trim()
+        .parse()
+        .unwrap_or_else(|e| panic!("invalid port {line:?}: {e}"));
+    (KillOnDrop::new(child), port)
 }
 
 /// `Depends`, `Recommends` and `Suggests` of the `.deb` as lists of package names, alternatives

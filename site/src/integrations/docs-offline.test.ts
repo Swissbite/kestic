@@ -631,23 +631,64 @@ test("verifyOfflineHtmlDir enforces pre-paint js marker, no hidden on theme togg
   );
 });
 
+function mediaBlockContains(css: string, query: string, needle: string): boolean {
+  const header = `@media ${query}`;
+  let idx = 0;
+  while ((idx = css.indexOf(header, idx)) !== -1) {
+    const openBrace = css.indexOf("{", idx + header.length);
+    if (openBrace === -1) return false;
+    let depth = 0;
+    for (let i = openBrace; i < css.length; i += 1) {
+      if (css[i] === "{") depth += 1;
+      else if (css[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          if (css.slice(openBrace + 1, i).includes(needle)) return true;
+          idx = i + 1;
+          break;
+        }
+      }
+    }
+    if (depth !== 0) return false;
+  }
+  return false;
+}
+
 test("docs.css .page-toc breakpoints match docs-nav.ts matchMedia query", () => {
   const docsCss = fs.readFileSync(new URL("../styles/docs.css", import.meta.url), "utf8");
   const docsNav = fs.readFileSync(new URL("../scripts/docs-nav.ts", import.meta.url), "utf8");
 
+  assert.equal(
+    mediaBlockContains(
+      "@media (min-width: 1180px) { .sidebar { color: blue; } .page-toc { position: sticky; } }",
+      "(min-width: 1180px)",
+      ".page-toc {",
+    ),
+    true,
+    "preceding rule inside @media block must still match",
+  );
+  assert.equal(
+    mediaBlockContains(
+      "@media (max-width: 1179.98px) { .unrelated { color: red; } }\n.page-toc { grid-column: 2; }",
+      "(max-width: 1179.98px)",
+      ".page-toc {",
+    ),
+    false,
+    ".page-toc outside @media block must not match across closing brace",
+  );
   assert.match(
     docsNav,
     /window\.matchMedia\("\(min-width: 1180px\)"\)/,
     "docs-nav.ts must keep the wide viewport query at (min-width: 1180px)",
   );
-  assert.match(
-    docsCss,
-    /@media \(min-width: 1180px\)\s*\{[^}]*\.page-toc\s*\{/s,
+  assert.equal(
+    mediaBlockContains(docsCss, "(min-width: 1180px)", ".page-toc {"),
+    true,
     "docs.css must style desktop .page-toc inside @media (min-width: 1180px)",
   );
-  assert.match(
-    docsCss,
-    /@media \(max-width: 1179\.98px\)\s*\{[\s\S]*?\.page-toc\s*\{/,
+  assert.equal(
+    mediaBlockContains(docsCss, "(max-width: 1179.98px)", ".page-toc {"),
+    true,
     "docs.css must style mobile/drawer .page-toc inside @media (max-width: 1179.98px)",
   );
 });
