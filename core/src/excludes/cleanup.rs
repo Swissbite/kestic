@@ -3,7 +3,7 @@
 
 //! Detecting and cleaning up non-existent folder entries in `ExcludeRules::folders` and `ExcludeRules::lines`.
 
-use crate::exclude_import::unescape_exclude_path;
+use super::import::unescape_exclude_path;
 use crate::excludes::{ExcludeLineKind, classify_exclude_line, expand_folder_rule_path};
 use crate::model::Backup;
 use crate::mount::{MountInspector, check_source_status_with, parse_mountinfo};

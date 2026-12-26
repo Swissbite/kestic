@@ -41,14 +41,24 @@ fn restore_files() -> Vec<PathBuf> {
 }
 
 /// The restore texts of `kestic-i18n`: the messages of a restore's outcomes, notes, target
-/// checks and result, which `messages.rs` keeps together at its end.
+/// checks and result, plus recovery kit texts.
 fn shared_restore_source() -> String {
-    let src = fs::read_to_string(workspace_root().join("i18n/src/messages.rs"))
-        .expect("read i18n/src/messages.rs");
-    let start = src
-        .find("impl RestoreOutcome {")
-        .expect("the restore messages start with `impl RestoreOutcome`");
-    src[start..].to_string()
+    let src = fs::read_to_string(workspace_root().join("i18n/src/messages/restore_and_kit.rs"))
+        .expect("read i18n/src/messages/restore_and_kit.rs");
+    for expected in [
+        "impl RestoreOutcome {",
+        "impl RestoreNoteCode {",
+        "impl RestoreTargetCode {",
+        "fn restored_message()",
+        "fn nothing_restored_message()",
+        "const KIT_TITLE",
+    ] {
+        assert!(
+            src.contains(expected),
+            "restore_and_kit.rs missing `{expected}`"
+        );
+    }
+    src
 }
 
 /// The text codes and `GuiText` names `src` uses (`Texts.label("code")`,

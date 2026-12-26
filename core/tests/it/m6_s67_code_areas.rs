@@ -262,3 +262,97 @@ fn ac_m6_67_6_d_every_qml_file_lies_in_an_area() {
         "(d) QML files outside the areas of architecture.md: {outside:?}"
     );
 }
+
+/// Returns `true` if `src` contains an inline `mod tests {` or `#[cfg(…test…)]` preceding
+/// an inline `mod <name> {`.
+fn has_inline_cfg_test_mod(src: &str) -> bool {
+    let mut in_cfg_test = false;
+    let mut pending_inline_mod = false;
+    for raw_line in src.lines() {
+        let code = raw_line.split("//").next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        if pending_inline_mod {
+            if compact.starts_with('{') {
+                return true;
+            }
+            pending_inline_mod = false;
+        }
+        if compact.starts_with("#[cfg(") && compact.contains("test") {
+            in_cfg_test = true;
+            if let Some(after_attr) = compact.split_once(")]").map(|(_, rest)| rest)
+                && !after_attr.is_empty()
+                && inline_mod_decl(after_attr)
+            {
+                return true;
+            }
+            continue;
+        }
+        if compact.starts_with("#[") {
+            continue;
+        }
+        if compact.contains("modtests{") || (in_cfg_test && inline_mod_decl(&compact)) {
+            return true;
+        }
+        if in_cfg_test && compact.contains("mod") && !compact.ends_with(';') {
+            pending_inline_mod = true;
+            continue;
+        }
+        in_cfg_test = false;
+    }
+    false
+}
+
+fn inline_mod_decl(compact: &str) -> bool {
+    let rest = if let Some(r) = compact.strip_prefix("pub(crate)") {
+        r
+    } else if let Some(r) = compact.strip_prefix("pub(super)") {
+        r
+    } else if let Some(r) = compact.strip_prefix("pub") {
+        r
+    } else {
+        compact
+    };
+    rest.starts_with("mod") && rest.contains('{')
+}
+
+#[test]
+fn inline_cfg_test_mod_detector_catches_all_forms() {
+    for sample in [
+        "#[cfg(test)] mod helpers {}",
+        "#[cfg(test)]\n#[rustfmt::skip]\nmod helpers {}",
+        "pub(crate) mod tests {}",
+        "#[cfg(test)]\nmod helpers { // inline\n}",
+        "#[cfg(test)]\nmod helpers\n{}",
+        "#[cfg(all(test, unix))]\nmod helpers {}",
+    ] {
+        assert!(has_inline_cfg_test_mod(sample), "missed: {sample}");
+    }
+    assert!(!has_inline_cfg_test_mod("#[cfg(test)]\nmod tests;"));
+    assert!(!has_inline_cfg_test_mod("mod civil_date_serde {\n}"));
+}
+
+/// Issue #804 (4): no inline `mod tests {` (or `#[cfg(test)] mod <name> {`) remains in
+/// `core/src/` or `i18n/src/`.
+#[test]
+fn no_inline_mod_tests_in_core_and_i18n() {
+    for (dir, min_files) in [("core/src", 50), ("i18n/src", 2)] {
+        let mut files = Vec::new();
+        rust_files(&workspace_root().join(dir), &mut files);
+        assert!(files.len() >= min_files, "sources of {dir} not found");
+        let inline: Vec<String> = files
+            .iter()
+            .filter(|f| {
+                let src = fs::read_to_string(f).expect("read source");
+                has_inline_cfg_test_mod(&src)
+            })
+            .map(|f| f.display().to_string())
+            .collect();
+        assert!(
+            inline.is_empty(),
+            "inline #[cfg(test)] module blocks remain in {dir}: {inline:?}"
+        );
+    }
+}

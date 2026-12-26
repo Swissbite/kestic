@@ -36,12 +36,35 @@ fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
 }
 
+fn read_model_sources() -> String {
+    let root = workspace_root();
+    let mut model_files = vec![root.join("core/src/model.rs")];
+    for entry in fs::read_dir(root.join("core/src/model")).expect("read core/src/model") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs")
+            && path.file_name().and_then(|n| n.to_str()) != Some("tests.rs")
+        {
+            model_files.push(path);
+        }
+    }
+    assert!(
+        model_files.len() >= 5,
+        "expected model.rs plus >= 4 submodules, got {}",
+        model_files.len()
+    );
+    model_files
+        .iter()
+        .map(|p| fs::read_to_string(p).expect("read model source"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// AC-M7-503-1 (a), (b): `Destination` stores recovery kit state cohesively as
 /// `Option<RecoveryKitState>` and preserves full TOML backwards-compatibility with flat
 /// `recovery_kit_*` keys (including pending-only state).
 #[test]
 fn ac_m7_503_1_recovery_kit_state_toml_compat() {
-    let model_src = read("core/src/model.rs");
+    let model_src = read_model_sources();
     assert!(
         model_src.contains("pub recovery_kit: Option<RecoveryKitState>"),
         "(a) Destination must store cohesive `recovery_kit: Option<RecoveryKitState>`"

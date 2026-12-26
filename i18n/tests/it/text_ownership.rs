@@ -57,9 +57,25 @@ const ALL_SOURCES: &[(&str, &str)] = &[
 ];
 
 fn shared_msgids() -> BTreeSet<String> {
-    let src = fs::read_to_string(workspace_root().join("i18n/src/messages.rs"))
-        .expect("read i18n/src/messages.rs");
-    msgid_literals(&src).into_iter().collect()
+    let root = workspace_root();
+    let mut files = vec![root.join("i18n/src/messages.rs")];
+    for entry in fs::read_dir(root.join("i18n/src/messages")).expect("read i18n/src/messages") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs")
+            && path.file_name().and_then(|n| n.to_str()) != Some("tests.rs")
+        {
+            files.push(path);
+        }
+    }
+    assert!(
+        files.len() >= 7,
+        "expected messages.rs plus >= 6 submodules, got {}",
+        files.len()
+    );
+    files
+        .iter()
+        .flat_map(|f| msgid_literals(&fs::read_to_string(f).expect("read messages source")))
+        .collect()
 }
 
 /// A text of `kestic-i18n` is never repeated as an `i18n("…")` literal in daemon or GUI.
