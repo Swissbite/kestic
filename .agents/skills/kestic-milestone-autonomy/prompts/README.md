@@ -29,10 +29,11 @@ suppressions, `#[test]` deltas, `deleted_test_lines`, or `restic 0.18.0` downgra
 In a read-only review pod whose checkout may remain on an older branch, resolve
 `scripts/review-dossier.sh` and `.agents/skills/kestic-milestone-autonomy/prompts/*.md` from
 `origin/{{BASE}}` without mutating the main checkout (fetch
-`refs/heads/{{BASE}}:refs/remotes/origin/{{BASE}}`, pin `BASE_OID`, extract
-`scripts/review-dossier.sh` to a `/tmp` temp file cleaned up in `trap`, and run it with
-`--repo "$WT"` against `"$BASE_OID...$HEAD_OID"`; read prompts via
-`git show "origin/{{BASE}}:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"`). If
+`+refs/heads/{{BASE}}:refs/remotes/origin/{{BASE}}`, pin `BASE_OID`, extract
+`scripts/review-dossier.sh` from `origin/{{BASE}}` (via `$BASE_OID`) to a `/tmp` temp file
+cleaned up in `trap` after verifying it is non-empty, and run it with `--repo "$WT"` against
+`"$BASE_OID...$HEAD_OID"`; read prompts via
+`git show "$BASE_OID:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"`). If
 required tooling is missing on `origin/{{BASE}}`, fail closed and report it rather than falling
 back to the PR head or a stale local checkout.
 
@@ -70,13 +71,15 @@ mechanical dossier, and executable proofs replace requiring a second model famil
 - **Post-`CHANGES REQUIRED` verification (after a prior 4-stage review):** on a new commit
   addressing `must-fix` findings, re-run `scripts/review-dossier.sh` on both
   `origin/{{BASE}}...<new-head>` and `<old-head>..<new-head>`. Fall back to full 4-stage review on
-  non-fast-forward/force-push, unrelated files, or new dossier flags (and run `review-ui.md` /
-  `review-copy-tone.md` if screens or copy changed). Otherwise Leitstand runs **1 targeted
-  verification cycle** instead of repeating all 4 full passes on unchanged code:
+  non-fast-forward/force-push, unrelated files (excluding merge commits from `origin/{{BASE}}`),
+  or new dossier flags (and run `review-ui.md` / `review-copy-tone.md` if screens or copy changed).
+  Otherwise Leitstand runs **1 targeted verification cycle** instead of repeating all 4 full passes
+  on unchanged code:
   - Pass 1: targeted diff/fix check + executable proofs on the fixed items (blind to PR text and
     commit messages);
   - Pass 2: Challenger + PR-text fact-check (invoke `review-challenger.md` with `{{PASS}}` = `4`
-    for the PR-text fact-check section, since Pass 2 mode excludes `{{PR_DRAFT}}`).
+    passing the Pass 1 targeted-diff findings as `{{PRIOR_FINDINGS}}`, since Pass 2 mode excludes
+    `{{PR_DRAFT}}`).
   If any remaining or newly introduced `must-fix` persists after that targeted verification cycle,
   stop automatic review launches and escalate to the human maintainer (no infinite loops; reset only
   by explicit maintainer direction). Invalidate any in-flight review verdict if a new head commit

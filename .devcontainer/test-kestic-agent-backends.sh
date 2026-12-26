@@ -553,30 +553,37 @@ fi
 if [[ -e "$review_inner_tmp/gh.log" ]] && grep -q 'PATCH' "$review_inner_tmp/gh.log"; then
     fail "kestic-agent-inner.sh review: must not PATCH issue status"
 fi
-grep -q 'pull/42/head:refs/remotes/origin/pr/42' "$review_inner_tmp/tmux.log" \
-    || fail "kestic-agent-inner.sh review: prompt missing explicit PR fetch refspec"
+grep -q '+pull/42/head:refs/remotes/origin/pr/42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit forced PR fetch refspec"
 grep -q 'kestic-agent thread <issue> 42' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing kestic-agent thread <issue> <pr> args"
 grep -q '{{PASS}}' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt should reference {{PASS}}"
 grep -q 'git fetch origin' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing git fetch origin"
-grep -q 'refs/heads/next-release:refs/remotes/origin/next-release' "$review_inner_tmp/tmux.log" \
-    || fail "kestic-agent-inner.sh review: prompt missing explicit base fetch refspec"
+grep -q '+refs/heads/next-release:refs/remotes/origin/next-release' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit forced base fetch refspec"
 grep -q 'baseRefName' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing baseRefName check"
 grep -q 'origin/next-release:scripts/review-dossier.sh' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing origin/next-release review-dossier.sh resolution"
 grep -q 'origin/next-release:.agents/skills/kestic-milestone-autonomy/prompts/' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing origin/next-release prompts resolution"
+grep -qF '"$BASE_OID...$HEAD_OID"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing pinned BASE_OID...HEAD_OID dossier range"
+if grep -qF 'origin/next-release...$HEAD_OID' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must not pass unpinned origin/next-release...\$HEAD_OID to review-dossier.sh"
+fi
 grep -q 'CARGO_TARGET_DIR=/home/kesticci/kestic/target' "$review_inner_tmp/tmux.log" \
     || fail "kestic-agent-inner.sh review: prompt missing warm CARGO_TARGET_DIR reuse"
-grep -q 'if \[\[ -n "\${WT_TARGET:-}" && "\$WT_TARGET" == /tmp/\* \]\]; then rm -rf -- "\$WT_TARGET"; fi' "$review_inner_tmp/tmux.log" \
-    || fail "kestic-agent-inner.sh review: prompt missing guarded \$WT_TARGET cleanup"
+grep -qF 'realpath -m -- "$WT_TARGET"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing canonicalized realpath guard for \$WT_TARGET"
+grep -qF 'if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing /tmp/?* guard for \$WT_TARGET"
 if grep -q '/sentinel/leak' "$review_inner_tmp/tmux.log"; then
     fail "kestic-agent-inner.sh review: caller WT_TARGET leaked into unescaped heredoc"
 fi
-if grep -qF 'rm -rf "$WT_TARGET"' "$review_inner_tmp/tmux.log"; then
+if grep -qE 'rm -rf( --)? ("\$WT_TARGET"|\$WT_TARGET)' "$review_inner_tmp/tmux.log"; then
     fail "kestic-agent-inner.sh review: prompt must not unconditionally rm -rf \$WT_TARGET"
 fi
 if grep -qF 'rm -rf /home/kesticci/kestic/target' "$review_inner_tmp/tmux.log"; then
@@ -608,38 +615,63 @@ for base_case in main release/1.0; do
     fi
 done
 
-# Verify base_branch rejects invalid ref tokens while accepting release/1.0
-for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock'; do
+# Verify base_branch rejects invalid ref tokens with explicit stderr message
+mkdir -p "$review_inner_tmp/bad"
+for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock' 'foo.lock/bar' 'foo.' 'foo/.bar' 'foo/.hidden' 'foo/bar.' 'foo/.'; do
+    bad_err="$review_inner_tmp/bad/err"
     if REVIEW_TEST_LOG="$review_inner_tmp/bad" HOME="$review_inner_tmp/home" \
         PATH="$review_inner_tmp/bin:$PATH" \
         KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
         KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
         bash -c 'body="$(sed "s/^        setup$/        :/" "$1")"; shift; bash -c "$body" -- "$@"' \
-        _ "$here/kestic-agent-inner.sh" review 42 "$bad_base" 2>/dev/null; then
+        _ "$here/kestic-agent-inner.sh" review 42 "$bad_base" >/dev/null 2>"$bad_err"; then
         fail "kestic-agent-inner.sh review: accepted invalid base branch '$bad_base'"
+    elif ! grep -qF "invalid base branch: $bad_base" "$bad_err"; then
+        fail "kestic-agent-inner.sh review: unexpected error for '$bad_base': $(cat "$bad_err")"
     fi
 done
 
-# Verify guarded trap logic under bash -euo pipefail (unset, warm target sentinel, /tmp target)
+# Verify guarded trap logic under bash -euo pipefail in an isolated tempdir with stubbed git
 trap_check_line="$(grep -oE "trap 'git worktree remove.*' EXIT" "$review_inner_tmp/tmux.log" | head -n 1 || true)"
 if [[ -z "$trap_check_line" ]]; then
     fail "kestic-agent-inner.sh review: could not extract trap line for execution check"
 else
+    mkdir -p "$review_inner_tmp/trap-bin" "$review_inner_tmp/trap-cwd"
+    cat > "$review_inner_tmp/trap-bin/git" <<'TGIT'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRAP_GIT_LOG"
+exit 0
+TGIT
+    chmod +x "$review_inner_tmp/trap-bin/git"
     sentinel_warm="$(mktemp -d -p /var/tmp)"
-    tmp_wt_target="$(mktemp -d)"
+    sentinel_trav_dir="$(mktemp -d -p /var/tmp)"
+    sentinel_trav_file="$(mktemp -p /var/tmp)"
+    tmp_wt_target="$(mktemp -d -p /tmp)"
     tmp_dossier="$(mktemp /tmp/review-dossier.XXXXXX.sh)"
-    trap 'rm -rf "$tmp" "$sentinel_warm" "$tmp_wt_target" "$tmp_dossier"' EXIT
-    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; unset WT_TARGET DOSSIER_SCRIPT; $trap_check_line" \
-        || fail "review trap: failed with unset WT_TARGET/DOSSIER_SCRIPT"
-    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$sentinel_warm'; DOSSIER_SCRIPT=''; $trap_check_line" \
-        || fail "review trap: failed with non-/tmp WT_TARGET"
+    trap 'rm -rf -- "$tmp" "$sentinel_warm" "$sentinel_trav_dir" "$sentinel_trav_file" "$tmp_wt_target" "$tmp_dossier"' EXIT
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        export PATH="$review_inner_tmp/trap-bin:$PATH" TRAP_GIT_LOG="$review_inner_tmp/trap-git.log"
+        bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; unset WT_TARGET DOSSIER_SCRIPT; $trap_check_line" \
+            || fail "review trap: failed with unset WT_TARGET/DOSSIER_SCRIPT"
+        bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$sentinel_warm'; DOSSIER_SCRIPT=''; $trap_check_line" \
+            || fail "review trap: failed with non-/tmp WT_TARGET"
+        bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='/tmp/..${sentinel_trav_dir}'; DOSSIER_SCRIPT='/tmp/..${sentinel_trav_file}'; $trap_check_line" \
+            || fail "review trap: failed on /tmp/.. traversal input"
+        bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='/tmp/'; DOSSIER_SCRIPT='/tmp/.'; $trap_check_line" \
+            || fail "review trap: failed on /tmp/ or /tmp/."
+        bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$tmp_wt_target'; DOSSIER_SCRIPT='$tmp_dossier'; $trap_check_line" \
+            || fail "review trap: failed with /tmp WT_TARGET and DOSSIER_SCRIPT"
+    )
     [[ -d "$sentinel_warm" ]] || fail "review trap: deleted non-/tmp sentinel target dir"
-    rm -rf -- "$sentinel_warm"
-    bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$tmp_wt_target'; DOSSIER_SCRIPT='$tmp_dossier'; $trap_check_line" \
-        || fail "review trap: failed with /tmp WT_TARGET and DOSSIER_SCRIPT"
+    [[ -d "$sentinel_trav_dir" ]] || fail "review trap: /tmp/.. traversal deleted non-/tmp dir"
+    [[ -f "$sentinel_trav_file" ]] || fail "review trap: /tmp/.. traversal deleted non-/tmp file"
     [[ ! -e "$tmp_wt_target" ]] || fail "review trap: did not remove /tmp WT_TARGET"
     [[ ! -e "$tmp_dossier" ]] || fail "review trap: did not remove /tmp DOSSIER_SCRIPT"
-    trap 'rm -rf "$tmp"' EXIT
+    grep -q 'worktree remove' "$review_inner_tmp/trap-git.log" \
+        || fail "review trap: did not invoke git worktree remove"
+    grep -q 'worktree prune' "$review_inner_tmp/trap-git.log" \
+        || fail "review trap: did not invoke git worktree prune"
 fi
 
 if ((failures > 0)); then

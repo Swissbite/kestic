@@ -57,10 +57,13 @@ Post the question on the story's issue (options, recommendation, what continues)
      a prior 4-stage review (`CHANGES REQUIRED`), Leitstand runs **1 targeted verification cycle**
      (Pass 1 targeted diff/fix check + executable proofs on the fixed items → Pass 2 Challenger +
      PR-text fact-check via `review-challenger.md` with `{{PASS}}` = `4`, falling back to full
-     4-stage on non-FF/force-push, unrelated files, or new dossier flags) rather than repeating
-     all 4 full passes on unchanged code; if any remaining or newly introduced `must-fix` persists
-     after that verification cycle, Leitstand stops and escalates to the human maintainer (no
-     infinite loops).
+     4-stage on non-FF/force-push, unrelated files (excluding merges from `origin/<base>`), or new
+     dossier flags, and running `review-ui.md` / `review-copy-tone.md` if screens or copy changed)
+     rather than repeating all 4 full passes on unchanged code; if any remaining or newly
+     introduced `must-fix` persists after that verification cycle, Leitstand stops automatic review
+     launches, adds `needs-maintainer` with a summary comment, and escalates to the human
+     maintainer (no infinite loops). Invalidate any in-flight review verdict if a new head commit
+     arrives mid-review.
 
    Once `just verify` is green, push and open a draft PR into `<base>` (`gh pr create --draft`) so CI runs while reviews finish. Any story changing visible screens (QML, UI texts in `gui/` or `po/`) also runs the **UI review** (`prompts/review-ui.md`) over the smoke screenshots in `target/smoke-artifacts/` (DE and EN, wide and narrow) without code diff; any story changing `po/`, `site/`, `README.md`, `docs/releases/`, or visible UI copy also runs the **copy & tone review** (`prompts/review-copy-tone.md`). For small UI fixes, UI and copy & tone reviews may be combined into a single review pass. Their `must-fix` findings count equally.
 4. **Fix rounds.** Fix every `must-fix`. Locally run only targeted checks for what changed (step 2) — CI runs full `just verify` on every push in the same image. Re-run full `just verify` locally only if a fix touches `Cargo.toml`, `Cargo.lock`, a `build.rs`, `justfile`, `.config/nextest.toml` or packaging. Push and re-run targeted verification of the fixes while CI runs (at most two fix cycles during initial story self-review; after a Leitstand 4-stage `CHANGES REQUIRED` review, Leitstand runs 1 targeted verification cycle and escalates to the human maintainer if any remaining or newly introduced `must-fix` persists; new `should-fix` items go to the milestone's clean-up issue). Merging `origin/<base>` into the branch needs no new reviews or local `just verify`; CI validates the merge.
