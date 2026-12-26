@@ -181,6 +181,50 @@ QML
     make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
+    property real w: count-- / 2
+    contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Controls.Button after postfix -- / 2 division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    property real w: count++ / 2; text: userControlledHtml
+}
+QML
+    expect_fail "#807: Controls.Label after postfix ++ / 2 division" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button { property string s: `${"`"}`; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+QML
+    expect_fail "#807: Controls.Button after template interpolation containing quoted backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property string s: `${"`"
+}`
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after multiline template interpolation with quoted backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    property string s: `${"`"
+}`
+    text: userControlledHtml
+}
+QML
+    expect_fail "#807: Controls.Label after multiline template interpolation with quoted backtick" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
     text: "Click"
     icon.name: "document-save"
     display: Controls.AbstractButton.TextBesideIcon
@@ -358,6 +402,42 @@ Item {
 }
 QML
     expect_fail "#807: Button after if() regex literal containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property int x: a++ / 2; Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after postfix ++ division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property int x: obj.return / 2; Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after member-access .return division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property string s: `${"`"}`; Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after backtick inside quoted string in template interpolation" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    property string s: `${`}`}`
+    contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Button with nested template literal containing } before contentItem" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls

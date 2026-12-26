@@ -78,6 +78,7 @@ def strip_comments_and_collect_allows(text: str):
     """Return (code_lines_preserving_newlines, dict[line_no -> set[rule_id]])."""
     allows: dict[int, set[str]] = {}
     out_chars: list[str] = []
+    masked_chars: list[str] = []
     i = 0
     n = len(text)
     line = 1
@@ -89,8 +90,10 @@ def strip_comments_and_collect_allows(text: str):
         k = len(out_chars) - 1
         while k >= 0 and out_chars[k] in (" ", "\t", "\n"):
             k -= 1
-        if k < 0 or out_chars[k] in "=([,:;!&|?{}~+-*%^<>":
+        if k < 0 or out_chars[k] in "=([,:;!&|?{}~*%^<>":
             return True
+        if out_chars[k] in "+-":
+            return k == 0 or out_chars[k - 1] != out_chars[k]
         if out_chars[k] == ")":
             pd = 1
             j = k - 1
@@ -106,12 +109,22 @@ def strip_comments_and_collect_allows(text: str):
                 w_end = j + 1
                 while j >= 0 and (out_chars[j].isalnum() or out_chars[j] == "_"):
                     j -= 1
+                p = j
+                while p >= 0 and out_chars[p] in (" ", "\t", "\n"):
+                    p -= 1
+                if p >= 0 and out_chars[p] == ".":
+                    return False
                 return "".join(out_chars[j + 1 : w_end]) in ("if", "while", "for", "with", "catch")
             return False
         if out_chars[k].isalnum() or out_chars[k] == "_":
             w_end = k + 1
             while k >= 0 and (out_chars[k].isalnum() or out_chars[k] == "_"):
                 k -= 1
+            p = k
+            while p >= 0 and out_chars[p] in (" ", "\t", "\n"):
+                p -= 1
+            if p >= 0 and out_chars[p] == ".":
+                return False
             return "".join(out_chars[k + 1 : w_end]) in (
                 "return",
                 "typeof",
@@ -136,31 +149,40 @@ def strip_comments_and_collect_allows(text: str):
         if in_block:
             if ch == "*" and nxt == "/":
                 out_chars.append("  ")
+                masked_chars.append("  ")
                 i += 2
                 in_block = False
                 continue
             if ch == "\n":
                 out_chars.append("\n")
+                masked_chars.append("\n")
                 line += 1
             else:
                 out_chars.append(" ")
+                masked_chars.append(" ")
             i += 1
             continue
 
-        cur_str = in_str[-1] if in_str and (len(tmpl_brace_depth) == 0 or tmpl_brace_depth[-1] == 0) else None
+        cur_str = in_str[-1] if in_str and (in_str[-1] != "`" or tmpl_brace_depth[-1] == 0) else None
         if cur_str is not None:
-            out_chars.append(ch)
+            # Replace backticks inside nested strings (`${"`"}`) so flat downstream scanners stay in sync.
+            out_chars.append(" " if ch == "`" and len(in_str) > 1 and cur_str != "`" else ch)
             if ch == "\\" and i + 1 < n:
                 out_chars.append(nxt)
                 if nxt == "\n":
+                    masked_chars.append(" \n")
                     line += 1
+                else:
+                    masked_chars.append("  ")
                 i += 2
                 continue
             if cur_str == "`" and ch == "$" and nxt == "{":
                 out_chars.append("{")
+                masked_chars.append(" {")
                 tmpl_brace_depth[-1] = 1
                 i += 2
                 continue
+            masked_chars.append("\n" if ch == "\n" else " ")
             if ch == cur_str:
                 in_str.pop()
                 if cur_str == "`":
@@ -174,6 +196,7 @@ def strip_comments_and_collect_allows(text: str):
 
         if ch == "/" and nxt == "*":
             out_chars.append("  ")
+            masked_chars.append("  ")
             i += 2
             in_block = True
             continue
@@ -189,17 +212,20 @@ def strip_comments_and_collect_allows(text: str):
                 allows.setdefault(line, set()).add(rule_id)
                 allows.setdefault(line + 1, set()).add(rule_id)
             out_chars.extend([" "] * (end - i))
+            masked_chars.extend([" "] * (end - i))
             i = end
             continue
 
         if ch == "/" and nxt not in ("/", "*") and is_regex_start():
             out_chars.append("/")
+            masked_chars.append("/")
             i += 1
             in_cc = False
             while i < n and text[i] != "\n":
                 rc = text[i]
                 if rc == "\\" and i + 1 < n and text[i + 1] != "\n":
                     out_chars.extend([" ", " "])
+                    masked_chars.extend([" ", " "])
                     i += 2
                     continue
                 if rc == "[" and not in_cc:
@@ -208,9 +234,11 @@ def strip_comments_and_collect_allows(text: str):
                     in_cc = False
                 elif rc == "/" and not in_cc:
                     out_chars.append("/")
+                    masked_chars.append("/")
                     i += 1
                     break
                 out_chars.append(" ")
+                masked_chars.append(" ")
                 i += 1
             continue
 
@@ -224,12 +252,15 @@ def strip_comments_and_collect_allows(text: str):
             in_str.append(ch)
             if ch == "`":
                 tmpl_brace_depth.append(0)
-        elif ch == "\n":
-            line += 1
+            masked_chars.append(" ")
+        else:
+            if ch == "\n":
+                line += 1
+            masked_chars.append(ch)
         out_chars.append(ch)
         i += 1
 
-    return "".join(out_chars).splitlines(), allows
+    return "".join(out_chars).splitlines(), "".join(masked_chars).splitlines(), allows
 
 
 def resolve_open_brace(lines: list[str], idx: int, end_col: int) -> tuple[int, int] | None:
@@ -949,9 +980,8 @@ violations: list[str] = []
 for qml_path in sorted(gui_src.rglob("*.qml")):
     rel = qml_path.relative_to(root).as_posix()
     raw = qml_path.read_text(encoding="utf-8")
-    lines, allows = strip_comments_and_collect_allows(raw)
+    lines, masked_lines, allows = strip_comments_and_collect_allows(raw)
 
-    btn_in_str: str | None = None
     for idx, line_text in enumerate(lines):
         line_no = idx + 1
 
@@ -986,37 +1016,14 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                 f"{rel}:{line_no}: V-05 disabledTextColor; use default text color with opacity or explicit allowlist"
             )
 
-        masked_chars: list[str] = []
-        i = 0
-        while i < len(line_text):
-            ch = line_text[i]
-            if btn_in_str is not None:
-                if ch == "\\" and i + 1 < len(line_text):
-                    masked_chars.extend([" ", " "])
-                    i += 2
-                    continue
-                if ch == btn_in_str:
-                    btn_in_str = None
-                masked_chars.append(" ")
-                i += 1
-                continue
-            if ch in STRING_QUOTES:
-                btn_in_str = ch
-                masked_chars.append(" ")
-            else:
-                masked_chars.append(ch)
-            i += 1
-        btn_in_str = newline_str_state(btn_in_str, line_text)
-        masked_line = "".join(masked_chars)
-
-        for m_btn in BUTTON_RE.finditer(masked_line):
+        for m_btn in BUTTON_RE.finditer(masked_lines[idx]):
             pos = resolve_open_brace(lines, idx, m_btn.end())
             if pos is None:
                 continue
             kind = m_btn.group(1)
             open_idx, open_col = pos
-            end_idx, end_col = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            end_idx, end_col = find_block_end(masked_lines, open_idx, open_col)
+            props = extract_depth1_props(masked_lines, open_idx, open_col, end_idx, end_col)
             for p_name, p_ln, _ in props:
                 if p_name == "contentItem" and not is_allowed(allows, p_ln, "V-04"):
                     violations.append(
