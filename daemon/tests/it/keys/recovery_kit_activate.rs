@@ -1,51 +1,53 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! M6-S02a over D-Bus with real restic: `ActivateRecoveryKit` adds and
-//! records a recovery key, refuses an unconfirmed kit and unusable passphrases before restic,
-//! renews a kit; the daemon cleans up after an earlier daemon and protects its memory.
+//! Recovery kit activation over D-Bus with real restic: `ActivateRecoveryKit` adds and
+//! records a recovery key, refuses unconfirmed/unusable passphrases, keeps passphrases out of
+//! disk/logs/errors, cleans up after earlier daemons, and protects daemon memory.
 
 use crate::common;
-use common::VersionDependent;
 
-use common::m3::{
-    M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
-    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+use common::VersionDependent;
+use common::daemon_rig::{TestDaemonOpts, spawn_test_daemon};
+use common::fixtures::add_local_destination;
+use common::isolation::{
+    find_kestic_binary, isolated_secret_store, restic_variants_all, restic_variants_latest,
+    run_isolated_test,
 };
 use common::revision::UpdateNow;
-use common::{run_isolated_test, run_isolated_test_planted};
+use common::run_isolated_test_planted;
+use common::state_wait::{assert_dbus_error_name, dbus_error_kind};
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::list::KeyList;
+use kestic_core::keys::recovery_kit::new_kit_passphrase;
+use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::provider::check_binary_version;
+use kestic_core::restic::command_kinds::{
+    CommandContext, CommandKind, shell_environment, show_command,
+};
 use kestic_core::restic::quote_shell;
-use kestic_daemon::dbus_api::BackendSecrets;
+use kestic_core::secrets::{SecretKind, SecretStore};
+use kestic_daemon::dbus_api::{BackendSecrets, KesticClient, KitActivation};
 use kestic_i18n::codes::DestinationUpdateOutcome;
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-/// The kit passphrase of these tests, new for every test process.
 static KIT: LazyLock<String> = LazyLock::new(strong_password);
-/// A second kit passphrase, new for every test process.
 static OTHER_KIT: LazyLock<String> = LazyLock::new(strong_password);
 
-fn restic(
-    bin: &Path,
-    repo: &Path,
-    password: &str,
-    args: &[&str],
-    dir: &Path,
-) -> std::process::Output {
+fn restic(bin: &Path, repo: &Path, password: &str, args: &[&str], dir: &Path) -> Output {
     let file = dir.join("direct.pw");
     fs::write(&file, password).expect("password file");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("mode");
     let out = Command::new(bin)
         .arg("-r")
         .arg(repo)
@@ -59,10 +61,137 @@ fn restic(
     out
 }
 
+fn key_list(bin: &Path, repo: &Path, password: &str, dir: &Path) -> KeyList {
+    let out = restic(bin, repo, password, &["key", "list", "--json"], dir);
+    assert!(out.status.success(), "key list with the saved password");
+    KeyList::parse(&String::from_utf8_lossy(&out.stdout)).expect("key list parses")
+}
+
+fn local(name: &str, repo: &Path) -> Destination {
+    fs::create_dir_all(repo).expect("repository folder");
+    Destination::new(
+        name,
+        DestinationKind::Local {
+            path: repo.to_path_buf(),
+        },
+    )
+    .expect("destination")
+}
+
+fn finish_wizard(
+    client: &KesticClient,
+    dest: &Destination,
+    mode: &str,
+    password: &str,
+    passphrase: &str,
+) -> KitActivation {
+    client
+        .add_destination(dest, mode, password, &BackendSecrets::default())
+        .expect("AddDestination");
+    client.activate_kit(dest.id.as_str(), passphrase, "")
+}
+
+fn recorded_kit_id(config_path: &Path, dest: &Destination) -> Option<String> {
+    let config = load_config(config_path).expect("config");
+    config
+        .destination(&dest.id)
+        .expect("destination saved")
+        .recovery_kit_key()
+        .map(str::to_owned)
+}
+
+fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            files_below(&entry.path(), out);
+        } else if kind.is_file() {
+            out.push(entry.path());
+        }
+    }
+}
+
+fn assert_no_file_holds(root: &Path, secret: &str, what: &str) {
+    let mut files = Vec::new();
+    files_below(root, &mut files);
+    assert!(
+        files.iter().any(|f| f.ends_with("config.toml")),
+        "{what}: the scan reaches the config"
+    );
+    let undashed = secret.replace('-', "");
+    for file in files.iter().filter(|f| !f.ends_with("planted-secrets")) {
+        let bytes = fs::read(file).expect("read file");
+        let text = String::from_utf8_lossy(&bytes);
+        assert_no_secret(&text, secret, &format!("{what}: {}", file.display()));
+        assert!(
+            !text.contains(&undashed),
+            "{what}: {} holds the passphrase without dashes",
+            file.display()
+        );
+    }
+}
+
+fn held_restic_at(work: &Path, bin: &Path, word: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let hold = work.join("hold");
+    let in_add = work.join("in-add");
+    let wrapper = work.join("held-restic");
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = {word} ]; then\n    : > {in_add}\n    while [ -f {hold} ]; do sleep 0.05; done\n  fi\ndone\nexec {bin} \"$@\"\n",
+            in_add = quote_shell(&in_add.to_string_lossy()),
+            hold = quote_shell(&hold.to_string_lossy()),
+            bin = quote_shell(&bin.to_string_lossy()),
+        ),
+    );
+    fs::write(&hold, b"").expect("hold");
+    (wrapper, hold, in_add)
+}
+
+fn held_restic(work: &Path, bin: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    held_restic_at(work, bin, "add")
+}
+
+fn failing_restic(work: &Path, bin: &Path) -> PathBuf {
+    let wrapper = work.join("leaking-restic");
+    let marker = |name: &str| quote_shell(&work.join(name).to_string_lossy());
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\n\
+             printf '%s\\n' \"$*\" >> {log}\n\
+             env >> {log}\n\
+             case \" $* \" in\n\
+             \x20 *\" snapshots \"*\" --password-file \"*|*\" --password-file \"*\" snapshots \"*) [ -f {proof} ] && exit 1 ;;\n\
+             \x20 *\" key remove \"*) [ -f {remove} ] && exit 1 ;;\n\
+             \x20 *\" key list \"*) [ -f {list} ] && [ -f {added} ] && exit 1 ;;\n\
+             \x20 *\" key add \"*) [ -f {add} ] && {{ echo 'injected failure' >&2; exit 1; }}\n\
+             \x20   {bin} \"$@\"; rc=$?; : > {added}\n\
+             \x20   [ -f {lock} ] && chmod 0500 \"$(cat {lock})\"\n\
+             \x20   exit $rc ;;\n\
+             esac\n\
+             exec {bin} \"$@\"\n",
+            log = marker("calls.log"),
+            proof = marker("fail-proof"),
+            remove = marker("fail-remove"),
+            list = marker("fail-list"),
+            add = marker("fail-add"),
+            added = marker("added"),
+            lock = marker("lock"),
+            bin = quote_shell(&bin.to_string_lossy()),
+        ),
+    );
+    wrapper
+}
+
 /// AC-M6-02-5, AC-M6-02-12 and the create path of the kit over D-Bus: an unconfirmed kit and an
 /// unusable passphrase are refused with `InvalidInput` before any key change; a confirmed kit
-/// adds a key that opens the repository and records its ID, creation time and `user@host`
-/// (renewal is tested in `m6_s03_renew_kit`).
+/// adds a key that opens the repository and records its ID, creation time and `user@host`.
 #[test]
 fn ac_m6_02_activate_recovery_kit_over_dbus() {
     run_isolated_test(
@@ -74,17 +203,12 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 let sub = variant.sub("M6K1");
                 let bus = variant.bus_name("M6K1");
                 let daemon =
-                    spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &variant.bin));
+                    spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &variant.bin));
                 let client = &daemon.client;
                 let repo = root.join(&sub).join("repo");
                 let (dest, password) =
                     add_local_destination(client, &variant.bin, &repo, "Repo", |_| {});
                 let work = root.join(&sub);
-                let keys = |pw: &str| {
-                    let out = restic(&variant.bin, &repo, pw, &["key", "list", "--json"], &work);
-                    KeyList::parse(&String::from_utf8_lossy(&out.stdout))
-                        .unwrap_or_else(|_| panic!("{label}: key list does not parse"))
-                };
 
                 let err = client
                     .activate_recovery_kit(dest.id.as_str(), &KIT, false, "")
@@ -105,7 +229,13 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                         .expect_err("unusable passphrase");
                     assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
                 }
-                assert_eq!(keys(&password).entries().len(), 1, "{label}: no key added");
+                assert_eq!(
+                    key_list(&variant.bin, &repo, &password, &work)
+                        .entries()
+                        .len(),
+                    1,
+                    "{label}: no key added"
+                );
 
                 client
                     .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
@@ -116,7 +246,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 let saved = config.destination(&dest.id).expect("destination");
                 let kit = saved.active_recovery_kit().expect("kit ID recorded");
                 let kit_id = kit.key_id.clone();
-                let listed = keys(&password);
+                let listed = key_list(&variant.bin, &repo, &password, &work);
                 let entry = listed.get(kit_id.as_str()).expect("kit key listed");
                 assert_eq!(listed.entries().len(), 2, "{label}: two keys");
                 assert_eq!(
@@ -142,8 +272,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
     );
 }
 
-/// The daemon protects its memory: not dumpable (its `/proc` files belong to root, not to the
-/// user) and a core-dump limit of 0. The daemon runs in this test process.
+/// The daemon protects its memory: not dumpable and a core-dump limit of 0.
 #[test]
 fn daemon_start_is_not_dumpable() {
     run_isolated_test(
@@ -155,7 +284,8 @@ fn daemon_start_is_not_dumpable() {
             let bus = variant.bus_name("M6K2");
             let own = root.join("own-file");
             fs::write(&own, b"x").expect("own file");
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &variant.bin));
+            let daemon =
+                spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &variant.bin));
             let limits = fs::read_to_string("/proc/self/limits").expect("limits");
             let core = limits
                 .lines()
@@ -183,7 +313,7 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
         "ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files",
         "KESTIC_M6_02_START_INNER",
         |root| {
-            let runtime = std::path::PathBuf::from(
+            let runtime = PathBuf::from(
                 std::env::var_os("XDG_RUNTIME_DIR").expect("isolated XDG_RUNTIME_DIR"),
             );
             let dir = KeyRuntimeDir::open(Some(runtime.as_os_str())).expect("dir");
@@ -198,37 +328,14 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
             let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K3");
             let bus = variant.bus_name("M6K3");
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &variant.bin));
+            let daemon =
+                spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &variant.bin));
             assert!(!orphaned.exists(), "orphaned password file removed");
             assert!(running.exists(), "file of a running process stays");
             assert!(torn.exists(), "torn record kept");
             daemon.stop();
         },
     );
-}
-
-/// A restic stand-in that waits in `key add` while the returned hold file exists; it creates the
-/// returned marker file when it gets there. Returns (stand-in, hold file, marker file).
-fn held_restic(work: &Path, bin: &Path) -> (PathBuf, PathBuf, PathBuf) {
-    held_restic_at(work, bin, "add")
-}
-
-/// Like [`held_restic`], waiting in the restic call with the argument `word`.
-fn held_restic_at(work: &Path, bin: &Path, word: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let hold = work.join("hold");
-    let in_add = work.join("in-add");
-    let wrapper = work.join("held-restic");
-    write_executable(
-        &wrapper,
-        &format!(
-            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = {word} ]; then\n    : > {in_add}\n    while [ -f {hold} ]; do sleep 0.05; done\n  fi\ndone\nexec {bin} \"$@\"\n",
-            in_add = quote_shell(&in_add.to_string_lossy()),
-            hold = quote_shell(&hold.to_string_lossy()),
-            bin = quote_shell(&bin.to_string_lossy()),
-        ),
-    );
-    fs::write(&hold, b"").expect("hold");
-    (wrapper, hold, in_add)
 }
 
 /// AC-M6-02-10: while `ActivateRecoveryKit` holds a destination (here: restic waits in
@@ -247,7 +354,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
             let work = root.join(&sub);
             fs::create_dir_all(&work).expect("work dir");
             let (wrapper, hold, in_add) = held_restic(&work, &variant.bin);
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let repo = work.join("repo");
             let (dest, _password) =
@@ -301,10 +408,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
 }
 
 /// AC-M6-02-10: a kit whose key was added but cannot be recorded (the configuration cannot be
-/// written) leaves no key behind: (a) the call fails with `KeyFlowFailed`, (b) the passphrase of
-/// that attempt no longer opens the repository, (c) the destination records no kit, and (d) the
-/// next attempt creates the kit with one key more than before the first; (e) the passphrase is
-/// in neither the D-Bus error nor the configuration.
+/// written) leaves no key behind.
 #[test]
 fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
     run_isolated_test(
@@ -317,25 +421,14 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             let work = root.join(&sub);
             fs::create_dir_all(&work).expect("work dir");
             let (wrapper, hold, in_add) = held_restic(&work, &variant.bin);
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let repo = work.join("repo");
             let (dest, password) =
                 add_local_destination(client, &variant.bin, &repo, "Repo", |_| {});
-            let key_count = || {
-                let out = restic(
-                    &variant.bin,
-                    &repo,
-                    &password,
-                    &["key", "list", "--json"],
-                    &work,
-                );
-                KeyList::parse(&String::from_utf8_lossy(&out.stdout))
-                    .expect("key list")
-                    .entries()
-                    .len()
-            };
-            let before = key_count();
+            let before = key_list(&variant.bin, &repo, &password, &work)
+                .entries()
+                .len();
             let config_dir = daemon.config_path.parent().expect("config dir").to_owned();
             let mode = fs::metadata(&config_dir).expect("config dir").permissions();
 
@@ -376,16 +469,19 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             client
                 .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                 .expect("(d) second attempt");
-            assert_eq!(key_count(), before + 1, "(d) one key more");
+            assert_eq!(
+                key_list(&variant.bin, &repo, &password, &work)
+                    .entries()
+                    .len(),
+                before + 1,
+                "(d) one key more"
+            );
             daemon.stop();
         },
     );
 }
 
-/// AC-M6-02-10: a failed kit always leaves a trace of a key it may have added. (a) When its key
-/// cannot be taken back (here every `snapshots` fails, so the stored key cannot be proven), the
-/// key is recorded as an old recovery key still to remove; (b) a later kit keeps that record;
-/// (c) when the result of `key add` cannot be checked, the flow record stays.
+/// AC-M6-02-10: a failed kit always leaves a trace of a key it may have added.
 #[test]
 fn ac_m6_02_10_failed_kit_leaves_a_trace() {
     run_isolated_test(
@@ -411,25 +507,11 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
                     bin = quote_shell(&variant.bin.to_string_lossy()),
                 ),
             );
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let repo = work.join("repo");
             let (dest, _password) =
                 add_local_destination(client, &variant.bin, &repo, "Repo", |_| {});
-            let first_key = || {
-                let out = restic(
-                    &variant.bin,
-                    &repo,
-                    &OTHER_KIT,
-                    &["key", "list", "--json"],
-                    &work,
-                );
-                KeyList::parse(&String::from_utf8_lossy(&out.stdout))
-                    .expect("key list with the first passphrase")
-                    .current()
-                    .id
-                    .clone()
-            };
 
             fs::write(&fail_snapshots, b"").expect("fail snapshots");
             let failed = client
@@ -437,7 +519,10 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
                 .expect_err("proof fails");
             assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
             fs::remove_file(&fail_snapshots).expect("snapshots work again");
-            let k1 = first_key();
+            let k1 = key_list(&variant.bin, &repo, &OTHER_KIT, &work)
+                .current()
+                .id
+                .clone();
             let pending = |label: &str| {
                 load_config(&daemon.config_path)
                     .expect("config")
@@ -472,8 +557,8 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
     );
 }
 
-/// AC-M6-02-10: while `UpdateDestinationPassword` checks the new password (here: restic waits in
-/// `cat`), (a) `ActivateRecoveryKit` on that destination is refused as busy, and (b) after the
+/// AC-M6-02-10: while `UpdateDestinationPassword` checks the new password,
+/// (a) `ActivateRecoveryKit` on that destination is refused as busy, and (b) after the
 /// update the kit can be created.
 #[test]
 fn ac_m6_02_10_no_key_flow_during_password_update() {
@@ -488,7 +573,7 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
             fs::create_dir_all(&work).expect("work dir");
             let (wrapper, hold, in_cat) = held_restic_at(&work, &variant.bin, "cat");
             fs::remove_file(&hold).expect("no hold while the destination is added");
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let repo = work.join("repo");
             let (dest, password) =
@@ -523,65 +608,8 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
     );
 }
 
-/// Every file below `dir`, recursively; none when `dir` does not exist.
-fn files_below(dir: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(files_below(&path));
-        } else {
-            found.push(path);
-        }
-    }
-    found
-}
-
-/// A restic wrapper that logs the argv and the environment of every call to `<work>/calls.log`
-/// and fails a step while its marker exists in `<work>`: `fail-add` (`key add`, before restic
-/// runs), `fail-proof` (`snapshots` with a password file, so the check of the new key fails but
-/// the stored key still opens), `fail-remove` (`key remove`), `fail-list` (`key list` after a
-/// `key add`). After a `key add`, the folder named in `lock` becomes read-only.
-fn failing_restic(work: &Path, bin: &Path) -> PathBuf {
-    let wrapper = work.join("leaking-restic");
-    let marker = |name: &str| quote_shell(&work.join(name).to_string_lossy());
-    write_executable(
-        &wrapper,
-        &format!(
-            "#!/bin/sh\n\
-             printf '%s\\n' \"$*\" >> {log}\n\
-             env >> {log}\n\
-             case \" $* \" in\n\
-             \x20 *\" snapshots \"*\" --password-file \"*|*\" --password-file \"*\" snapshots \"*) [ -f {proof} ] && exit 1 ;;\n\
-             \x20 *\" key remove \"*) [ -f {remove} ] && exit 1 ;;\n\
-             \x20 *\" key list \"*) [ -f {list} ] && [ -f {added} ] && exit 1 ;;\n\
-             \x20 *\" key add \"*) [ -f {add} ] && {{ echo 'injected failure' >&2; exit 1; }}\n\
-             \x20   {bin} \"$@\"; rc=$?; : > {added}\n\
-             \x20   [ -f {lock} ] && chmod 0500 \"$(cat {lock})\"\n\
-             \x20   exit $rc ;;\n\
-             esac\n\
-             exec {bin} \"$@\"\n",
-            log = marker("calls.log"),
-            proof = marker("fail-proof"),
-            remove = marker("fail-remove"),
-            list = marker("fail-list"),
-            add = marker("fail-add"),
-            added = marker("added"),
-            lock = marker("lock"),
-            bin = quote_shell(&bin.to_string_lossy()),
-        ),
-    );
-    wrapper
-}
-
 /// AC-M6-02-9 (NFR-02): each step of a recovery kit fails in turn, each with its own planted
-/// passphrase: (a) `key add`, (b) the proof of the new key, (c) the `key list` after `key add`,
-/// (d) `key remove` while the key is taken back, (e) the configuration write, (f) the flow record
-/// write. Every call fails with `KeyFlowFailed` and the code of its step; the passphrase is in none of: (1) the D-Bus
-/// error reply, (2) the configuration and the state folder, (3) the runtime folder with the flow
-/// records and password files, (4) the argv and the environment of every restic call; (5) the
-/// daemon log is scanned by the test process. (g) The key of (d) opens with its passphrase, so
-/// restic did receive it.
+/// passphrase, and leaks no passphrase anywhere.
 #[test]
 fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
     run_isolated_test_planted(
@@ -595,7 +623,7 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
             let work = root.join(&sub);
             fs::create_dir_all(&work).expect("work dir");
             let wrapper = failing_restic(&work, &variant.bin);
-            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("runtime dir"))
                 .join("kestic");
@@ -658,10 +686,16 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
                 assert_no_secret(display, &planted[label], &format!("(1) {step} D-Bus error"));
                 assert_no_secret(debug, &planted[label], &format!("(1) {step} D-Bus error"));
             }
+            let mut runtime_files = Vec::new();
+            files_below(&runtime, &mut runtime_files);
+            let mut config_files = Vec::new();
+            files_below(&config_dir, &mut config_files);
+            let mut state_files = Vec::new();
+            files_below(&daemon.state_dir, &mut state_files);
             let files = [
-                ("(2) configuration", files_below(&config_dir)),
-                ("(2) state folder", files_below(&daemon.state_dir)),
-                ("(3) runtime folder", files_below(&runtime)),
+                ("(2) configuration", config_files),
+                ("(2) state folder", state_files),
+                ("(3) runtime folder", runtime_files),
                 (
                     "(4) restic argv and environment",
                     vec![work.join("calls.log")],
@@ -688,6 +722,188 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
                 opened.status.success(),
                 "(g) restic received the passphrase"
             );
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-02-1 (a), (b) & AC-M6-02-3 (a): a new repository (`init`) finished with the kit step has
+/// two keys, the config holds the ID of the recovery key, and the kit passphrase opens the repo.
+#[test]
+fn ac_m6_02_1_new_repository_gets_a_recovery_key() {
+    run_isolated_test(
+        "ac_m6_02_1_new_repository_gets_a_recovery_key",
+        "KESTIC_M6_02B_NEW_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
+                let label = variant.label;
+                let sub = variant.sub("M6B1");
+                let daemon = spawn_test_daemon(
+                    root,
+                    TestDaemonOpts::on_request(&sub, &variant.bus_name("M6B1"), &variant.bin),
+                );
+                let work = root.join(&sub);
+                let repo = work.join("repo");
+                let password = strong_password();
+                let passphrase = new_kit_passphrase().expect("passphrase");
+                let dest = local("New", &repo);
+                let outcome = finish_wizard(&daemon.client, &dest, "init", &password, &passphrase);
+                assert!(
+                    matches!(outcome, KitActivation::Active),
+                    "{label}: kit active: {outcome:?}"
+                );
+                let listed = key_list(&variant.bin, &repo, &password, &work);
+                assert_eq!(listed.entries().len(), 2, "(a) {label}: two keys");
+                let kit_id = recorded_kit_id(&daemon.config_path, &dest)
+                    .expect("(b) recovery key ID in the config");
+                assert!(
+                    listed.get(&kit_id).is_some(),
+                    "(b) {label}: the recorded ID is listed"
+                );
+                assert_ne!(
+                    listed.current().id.as_str(),
+                    kit_id.as_str(),
+                    "(b) {label}: the recorded key is not the saved password's key"
+                );
+                let out = restic(&variant.bin, &repo, &passphrase, &["snapshots"], &work);
+                assert_eq!(
+                    out.status.code(),
+                    Some(0),
+                    "AC-M6-02-3 (a) {label}: kit passphrase opens repository (snapshots exit 0)"
+                );
+                daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-02-2 (a): an existing repository connected through «Ziel hinzufügen» gets a recovery
+/// key by `key add`: one key more, its ID in the config.
+#[test]
+fn ac_m6_02_2_connected_repository_gets_a_recovery_key() {
+    run_isolated_test(
+        "ac_m6_02_2_connected_repository_gets_a_recovery_key",
+        "KESTIC_M6_02B_CONNECT_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
+                let label = variant.label;
+                let sub = variant.sub("M6B2");
+                let daemon = spawn_test_daemon(
+                    root,
+                    TestDaemonOpts::on_request(&sub, &variant.bus_name("M6B2"), &variant.bin),
+                );
+                let work = root.join(&sub);
+                let repo = work.join("repo");
+                let tpl = copy_template_repo(&variant.bin, &repo);
+                let before = key_list(&variant.bin, &repo, &tpl.password, &work);
+                let passphrase = new_kit_passphrase().expect("passphrase");
+                let dest = local("Existing", &repo);
+                let outcome =
+                    finish_wizard(&daemon.client, &dest, "connect", &tpl.password, &passphrase);
+                assert!(
+                    matches!(outcome, KitActivation::Active),
+                    "{label}: kit active: {outcome:?}"
+                );
+                let after = key_list(&variant.bin, &repo, &tpl.password, &work);
+                let added = after.new_since(&before);
+                assert_eq!(added.len(), 1, "(a) {label}: one key added");
+                assert_eq!(
+                    recorded_kit_id(&daemon.config_path, &dest).as_deref(),
+                    Some(added[0].id.as_str()),
+                    "(a) {label}: the added key is the recorded recovery key"
+                );
+                daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-02-4 (a), (b): after a kit was made, and after a kit whose `key add` failed, the
+/// passphrase is in no file, D-Bus error, password store, or shown command/environment.
+#[test]
+fn ac_m6_02_4_passphrase_is_stored_nowhere() {
+    run_isolated_test_planted(
+        "ac_m6_02_4_passphrase_is_stored_nowhere",
+        "KESTIC_M6_02B_NOWHERE_INNER",
+        2,
+        |root, planted| {
+            let variant = restic_variants_latest().remove(0);
+            let sub = variant.sub("M6B4");
+            let daemon = spawn_test_daemon(
+                root,
+                TestDaemonOpts::on_request(&sub, &variant.bus_name("M6B4"), &variant.bin),
+            );
+            let work = root.join(&sub);
+            let (kit, failed_kit) = (&planted[0], &planted[1]);
+
+            let repo = work.join("repo");
+            let tpl = copy_template_repo(&variant.bin, &repo);
+            let dest = local("Made", &repo);
+            let outcome = finish_wizard(&daemon.client, &dest, "connect", &tpl.password, kit);
+            assert!(matches!(outcome, KitActivation::Active), "kit active");
+
+            let other = work.join("other");
+            let other_tpl = copy_template_repo(&variant.bin, &other);
+            fs::set_permissions(other.join("keys"), fs::Permissions::from_mode(0o555))
+                .expect("read-only keys folder");
+            let failing = local("Failing", &other);
+            let outcome = finish_wizard(
+                &daemon.client,
+                &failing,
+                "connect",
+                &other_tpl.password,
+                failed_kit,
+            );
+            fs::set_permissions(other.join("keys"), fs::Permissions::from_mode(0o755))
+                .expect("writable keys folder");
+            let KitActivation::NotActive(err) = outcome else {
+                panic!("a refused key add is not active: {outcome:?}");
+            };
+            assert_no_secret(&format!("{err:?} {err}"), failed_kit, "(a) the D-Bus error");
+
+            let store = isolated_secret_store();
+            for d in [&dest, &failing] {
+                for kind in [SecretKind::Repo, SecretKind::Rest] {
+                    let stored = store.get_secret(&d.id, &kind).expect("store read");
+                    for secret in [kit, failed_kit] {
+                        assert_ne!(
+                            stored
+                                .as_ref()
+                                .map(kestic_core::secrets::SecretValue::as_bytes),
+                            Some(secret.as_bytes()),
+                            "(a) the password store holds a kit passphrase"
+                        );
+                    }
+                }
+            }
+            for secret in [kit, failed_kit] {
+                assert_no_file_holds(root, secret, "(a) temp tree");
+            }
+
+            let config = load_config(&daemon.config_path).expect("config");
+            let saved = config.destination(&dest.id).expect("destination");
+            let resolved = check_binary_version(&variant.bin).expect("restic version");
+            let kestic = find_kestic_binary();
+            let state = work.join("state");
+            let ctx = CommandContext {
+                destination: saved,
+                backup: None,
+                resolved: &resolved,
+                kestic_binary: &kestic,
+                state_dir: &state,
+            };
+            let mut shown: Vec<String> = CommandKind::ALL
+                .iter()
+                .filter_map(|kind| show_command(*kind, &ctx).ok())
+                .collect();
+            assert!(
+                shown.len() > 5,
+                "(b) the commands of the destination are shown"
+            );
+            shown.push(shell_environment(saved, "# session"));
+            for text in &shown {
+                assert_no_secret(text, kit, "(b) a shown command");
+            }
             daemon.stop();
         },
     );
