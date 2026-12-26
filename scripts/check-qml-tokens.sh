@@ -75,7 +75,7 @@ STRING_QUOTES = ('"', "'", "`")
 
 
 def strip_comments_and_collect_allows(text: str):
-    """Return (code_lines_preserving_newlines, dict[line_no -> set[rule_id]])."""
+    """Return (code_lines, masked_lines, dict[line_no -> set[rule_id]])."""
     allows: dict[int, set[str]] = {}
     out_chars: list[str] = []
     masked_chars: list[str] = []
@@ -85,62 +85,16 @@ def strip_comments_and_collect_allows(text: str):
     in_str: list[str] = []
     tmpl_brace_depth: list[int] = []
     in_block = False
+    regex_allowed = True
+    paren_is_cond: list[bool] = []
+    brace_is_expr: list[bool] = []
+    last_ident = ""
+    last_was_dot = False
 
-    def is_regex_start() -> bool:
-        k = len(masked_chars) - 1
-        while k >= 0 and masked_chars[k] in (" ", "\t", "\n"):
-            k -= 1
-        if k < 0 or masked_chars[k] in "=([,:;!&|?{}~*%^<>":
-            return True
-        if masked_chars[k] in "+-":
-            return k == 0 or masked_chars[k - 1] != masked_chars[k]
-        if masked_chars[k] == ")":
-            pd = 1
-            j = k - 1
-            while j >= 0 and pd > 0:
-                if masked_chars[j] == ")":
-                    pd += 1
-                elif masked_chars[j] == "(":
-                    pd -= 1
-                j -= 1
-            while j >= 0 and masked_chars[j] in (" ", "\t", "\n"):
-                j -= 1
-            if j >= 0 and (masked_chars[j].isalnum() or masked_chars[j] == "_"):
-                w_end = j + 1
-                while j >= 0 and (masked_chars[j].isalnum() or masked_chars[j] == "_"):
-                    j -= 1
-                p = j
-                while p >= 0 and masked_chars[p] in (" ", "\t", "\n"):
-                    p -= 1
-                if p >= 0 and masked_chars[p] == ".":
-                    return False
-                return "".join(masked_chars[j + 1 : w_end]) in ("if", "while", "for", "with", "catch")
-            return False
-        if masked_chars[k].isalnum() or masked_chars[k] == "_":
-            w_end = k + 1
-            while k >= 0 and (masked_chars[k].isalnum() or masked_chars[k] == "_"):
-                k -= 1
-            p = k
-            while p >= 0 and masked_chars[p] in (" ", "\t", "\n"):
-                p -= 1
-            if p >= 0 and masked_chars[p] == ".":
-                return False
-            return "".join(masked_chars[k + 1 : w_end]) in (
-                "return",
-                "typeof",
-                "void",
-                "delete",
-                "in",
-                "of",
-                "case",
-                "throw",
-                "new",
-                "else",
-                "do",
-                "yield",
-                "await",
-            )
-        return False
+    REGEX_KEYWORDS = frozenset(
+        ("return", "typeof", "void", "delete", "in", "of", "case", "throw", "new", "else", "do", "yield", "await")
+    )
+    COND_KEYWORDS = frozenset(("if", "while", "for", "with", "catch"))
 
     while i < n:
         ch = text[i]
@@ -180,6 +134,9 @@ def strip_comments_and_collect_allows(text: str):
                 out_chars.append("{")
                 masked_chars.extend([" ", "{"])
                 tmpl_brace_depth[-1] = 1
+                regex_allowed = True
+                last_ident = ""
+                last_was_dot = False
                 i += 2
                 continue
             masked_chars.append("\n" if ch == "\n" else " ")
@@ -187,10 +144,14 @@ def strip_comments_and_collect_allows(text: str):
                 in_str.pop()
                 if cur_str == "`":
                     tmpl_brace_depth.pop()
+                regex_allowed = False
+                last_ident = ""
+                last_was_dot = False
             elif ch == "\n":
                 line += 1
                 if cur_str != "`":
                     in_str.pop()
+                    regex_allowed = False
             i += 1
             continue
 
@@ -216,7 +177,7 @@ def strip_comments_and_collect_allows(text: str):
             i = end
             continue
 
-        if ch == "/" and nxt not in ("/", "*") and is_regex_start():
+        if ch == "/" and nxt not in ("/", "*") and regex_allowed:
             out_chars.append("/")
             masked_chars.append("/")
             i += 1
@@ -240,6 +201,9 @@ def strip_comments_and_collect_allows(text: str):
                 out_chars.append(" ")
                 masked_chars.append(" ")
                 i += 1
+            regex_allowed = False
+            last_ident = ""
+            last_was_dot = False
             continue
 
         if tmpl_brace_depth and tmpl_brace_depth[-1] > 0:
@@ -253,11 +217,79 @@ def strip_comments_and_collect_allows(text: str):
             if ch == "`":
                 tmpl_brace_depth.append(0)
             masked_chars.append(" ")
-        else:
+            out_chars.append(ch)
+            i += 1
+            continue
+
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            ident = text[i:j]
+            out_chars.extend(ident)
+            masked_chars.extend(ident)
+            if not last_was_dot and ident in REGEX_KEYWORDS:
+                regex_allowed = True
+            else:
+                regex_allowed = False
+            last_ident = "" if last_was_dot else ident
+            last_was_dot = False
+            i = j
+            continue
+
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in "._"):
+                j += 1
+            num = text[i:j]
+            out_chars.extend(num)
+            masked_chars.extend(num)
+            regex_allowed = False
+            last_ident = ""
+            last_was_dot = False
+            i = j
+            continue
+
+        if ch in (" ", "\t", "\r", "\n"):
             if ch == "\n":
                 line += 1
+            out_chars.append(ch)
             masked_chars.append(ch)
+            i += 1
+            continue
+
+        if ch in ("+", "-") and nxt == ch:
+            out_chars.extend([ch, ch])
+            masked_chars.extend([ch, ch])
+            regex_allowed = False
+            last_ident = ""
+            last_was_dot = False
+            i += 2
+            continue
+
+        if ch == "(":
+            paren_is_cond.append(last_ident in COND_KEYWORDS)
+            regex_allowed = True
+        elif ch == ")":
+            is_cond = paren_is_cond.pop() if paren_is_cond else False
+            regex_allowed = is_cond
+        elif ch == "{":
+            brace_is_expr.append(regex_allowed)
+            regex_allowed = True
+        elif ch == "}":
+            is_expr = brace_is_expr.pop() if brace_is_expr else False
+            regex_allowed = not is_expr
+        elif ch in "=[:,;!&|?~+-*%^<>":
+            regex_allowed = True
+        elif ch == "]":
+            regex_allowed = False
+        elif ch == "/":
+            regex_allowed = True
+
+        last_was_dot = ch == "."
+        last_ident = ""
         out_chars.append(ch)
+        masked_chars.append(ch)
         i += 1
 
     return "".join(out_chars).splitlines(), "".join(masked_chars).splitlines(), allows
