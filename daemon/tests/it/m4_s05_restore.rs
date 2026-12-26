@@ -3122,6 +3122,7 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
                 .output()
                 .expect("restic key add");
             assert!(added.status.success(), "restic key add: {added:?}");
+            fx.rig.wrapper.hold("restore");
             fx.rig.wrapper.hold("cat");
             let updated = std::thread::scope(|s| {
                 let call = s.spawn(|| {
@@ -3136,7 +3137,6 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
                 fx.rig
                     .wrapper
                     .wait_for('S', "cat", 1, std::time::Duration::from_secs(30));
-                fx.rig.wrapper.hold("restore");
                 let run_id = fx
                     .start_restore(
                         &["a.txt"],
@@ -3145,11 +3145,11 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
                         None,
                     )
                     .expect("StartRestore");
+                fx.rig.wrapper.release("cat");
+                let updated = call.join().expect("UpdateDestination thread");
                 fx.rig
                     .wrapper
                     .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
-                fx.rig.wrapper.release("cat");
-                let updated = call.join().expect("UpdateDestination thread");
                 fx.rig.wrapper.release("restore");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(detail.run.status(), RunStatus::Ok, "(c) {detail:?}");

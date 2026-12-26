@@ -923,7 +923,14 @@ fn assert_readonly_db_honest(root: &Path, restic_bin: &Path, bus: &str, clock: &
         .activate_recovery_kit(dest.id.as_str(), &kit_pw, true, "")
         .expect("activate");
     let db_path = daemon.state_dir.join("history.db");
+    let wal_path = daemon.state_dir.join("history.db-wal");
+    let shm_path = daemon.state_dir.join("history.db-shm");
     daemon.stop();
+    wait_until_within(
+        Duration::from_secs(5),
+        "history.db WAL/SHM closed before chmod 0444",
+        || !wal_path.exists() && !shm_path.exists(),
+    );
 
     let orig_mode = fs::metadata(&db_path).expect("meta").permissions();
     fs::set_permissions(&db_path, fs::Permissions::from_mode(0o444)).expect("chmod 0444");
