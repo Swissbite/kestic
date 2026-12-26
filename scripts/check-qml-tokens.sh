@@ -92,6 +92,8 @@ def strip_comments_and_collect_allows(text: str):
     last_was_dot = False
     last_was_stmt_hdr = True
     pending_fn_expr = False
+    label_or_case = False
+    ternary_depth = 0
 
     REGEX_KEYWORDS = frozenset(
         (
@@ -113,7 +115,7 @@ def strip_comments_and_collect_allows(text: str):
         )
     )
     COND_KEYWORDS = frozenset(("if", "while", "for", "with", "catch"))
-    STMT_HDR_KEYWORDS = frozenset(("else", "try", "finally", "do"))
+    STMT_HDR_KEYWORDS = frozenset(("else", "try", "finally", "do", "async"))
 
     while i < n:
         ch = text[i]
@@ -155,6 +157,7 @@ def strip_comments_and_collect_allows(text: str):
                 tmpl_brace_depth[-1] = 1
                 brace_is_expr.append(False)
                 regex_allowed = True
+                last_was_stmt_hdr = False
                 last_ident = ""
                 last_was_dot = False
                 i += 2
@@ -165,6 +168,7 @@ def strip_comments_and_collect_allows(text: str):
                 if cur_str == "`":
                     tmpl_brace_depth.pop()
                 regex_allowed = False
+                last_was_stmt_hdr = False
                 last_ident = ""
                 last_was_dot = False
             elif ch == "\n":
@@ -172,6 +176,7 @@ def strip_comments_and_collect_allows(text: str):
                 if cur_str != "`":
                     in_str.pop()
                     regex_allowed = False
+                    last_was_stmt_hdr = False
             i += 1
             continue
 
@@ -256,7 +261,9 @@ def strip_comments_and_collect_allows(text: str):
             if not last_was_dot and ident in ("function", "class"):
                 pending_fn_expr = not last_was_stmt_hdr
                 last_was_stmt_hdr = True
+                label_or_case = False
             else:
+                label_or_case = not last_was_dot and (last_was_stmt_hdr or ident in ("case", "default"))
                 last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
             last_ident = "" if last_was_dot else ident
             last_was_dot = False
@@ -279,6 +286,8 @@ def strip_comments_and_collect_allows(text: str):
         if ch in (" ", "\t", "\r", "\n"):
             if ch == "\n":
                 line += 1
+                if not regex_allowed:
+                    last_was_stmt_hdr = True
             out_chars.append(ch)
             masked_chars.append(ch)
             i += 1
@@ -325,7 +334,19 @@ def strip_comments_and_collect_allows(text: str):
             regex_allowed = True
             last_was_stmt_hdr = True
             pending_fn_expr = False
-        elif ch in "=[:,!&|?~+-*%^<>":
+        elif ch == "?":
+            ternary_depth += 1
+            regex_allowed = True
+            last_was_stmt_hdr = False
+        elif ch == ":":
+            regex_allowed = True
+            if ternary_depth > 0:
+                ternary_depth -= 1
+                last_was_stmt_hdr = False
+            else:
+                last_was_stmt_hdr = label_or_case
+            label_or_case = False
+        elif ch in "=[,!|&~+-*%^<>":
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == "]":

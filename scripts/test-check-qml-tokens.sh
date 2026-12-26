@@ -259,6 +259,56 @@ QML
     expect_fail "#807: Controls.Button after if-block regex containing backtick" "V-04"
 
     make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(c) {
+        if (c) return 1; else `${ { a: 1 } / 2 }`
+    }
+    Item {}
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after else template interpolation with object literal division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property var f: () => `${ { a: 1 } / 2 }`
+    Item {}
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after arrow template interpolation with object literal division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(x, s) {
+        switch (x) {
+            case 1: { let y = 1 } /`/.test(s)
+        }
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after switch case block regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, s) {
+        done: { if (a) break done } /`/.test(s)
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after labeled block regex containing backtick" "V-04"
+
+    make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"
@@ -578,6 +628,53 @@ Item {
 }
 QML
     expect_fail "#807: Button after nested statement block and regex with backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function outer(s) {
+        let a = 1
+        function inner() {}
+        /`/.test(s)
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after ASI function declaration and regex with backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function outer(s) {
+        async function inner() {}
+        /`/.test(s)
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after async function declaration and regex with backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(x, s) { switch (x) { case 1: { break } /`/.test(s) } }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after switch case block and regex with backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(s) { lbl: { x() } /`/.test(s) }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after labeled block and regex with backtick" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls

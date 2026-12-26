@@ -427,14 +427,15 @@ git -C "$inner_tmp/repo" checkout -q -b topic
 printf '# diverge from origin/main\n' >> "$inner_tmp/repo/scripts/bootstrap.sh"
 git -C "$inner_tmp/repo" commit -q -am "diverge"
 
-wanted_expr="$(grep '^[[:space:]]*wanted_tag=' "$here/kestic-agent-inner.sh")"
-if [[ -z "$wanted_expr" ]]; then
-    fail "kestic-agent-inner.sh: missing wanted_tag assignment"
+wanted_block="$(sed -n '/^[[:space:]]*if \[\[ -x "\$REPO_DIR\/\.github\/ci-image\/tag\.sh" \]\]/,/^[[:space:]]*fi$/p' "$here/kestic-agent-inner.sh")"
+if [[ -z "$wanted_block" ]]; then
+    fail "kestic-agent-inner.sh: missing wanted_tag block"
 else
     actual_wanted="$(
         cd "$inner_tmp/outside"
         REPO_DIR="$inner_tmp/repo"
-        eval "$wanted_expr"
+        wanted_tag=""
+        eval "$wanted_block"
         printf '%s' "$wanted_tag"
     )"
     if [[ "$actual_wanted" != "$expected_main_tag" ]]; then
