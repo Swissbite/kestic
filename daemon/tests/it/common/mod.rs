@@ -54,8 +54,7 @@ pub mod m3 {
     };
     pub use super::state_wait::{
         assert_dbus_error_name, backup_summary, count_runs, dest_summary, executed_runs,
-        no_run_conditions, runtime_state, wait_for_backoff_attempt, wait_for_run_finished,
-        wait_for_state,
+        no_run_conditions, runtime_state, wait_for_backoff_attempt, wait_for_state,
     };
 }
 
@@ -82,12 +81,6 @@ pub mod key_flow {
 
 pub mod revision {
     pub use super::state_wait::{UpdateNow, backup_revision, destination_revision};
-}
-
-pub mod sftp {
-    pub use super::fixtures::{
-        SftpDaemonRig, sftp_destination, trust_sftp_host_key, trust_sftp_host_key_if_unknown,
-    };
 }
 
 pub mod release {
