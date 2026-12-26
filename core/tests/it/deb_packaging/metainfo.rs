@@ -8,7 +8,7 @@
 use super::{deb_control, unpacked_deb_root};
 use kestic_test_support::metainfo::{SHIPPED, TEMPLATE, elements, text};
 use kestic_test_support::po::{catalog, translations};
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
@@ -127,9 +127,10 @@ fn ac_m6_23_4_screenshots_come_from_one_list() {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with("_gui_smoke.rs"))
+            p.is_file()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with("_gui_smoke.rs"))
         })
         .map(|p| {
             let name = p
@@ -137,8 +138,17 @@ fn ac_m6_23_4_screenshots_come_from_one_list() {
                 .and_then(|n| n.to_str())
                 .expect("utf-8 smoke filename")
                 .to_owned();
-            let content = fs::read_to_string(&p)
+            let mut content = fs::read_to_string(&p)
                 .unwrap_or_else(|e| panic!("read daemon/tests/it/{name}: {e}"));
+            let sub_dir = p.with_extension("");
+            if sub_dir.is_dir() {
+                for sub in files_with_ext(&sub_dir, "rs") {
+                    let sub_text = fs::read_to_string(&sub)
+                        .unwrap_or_else(|e| panic!("read {}: {e}", sub.display()));
+                    content.push('\n');
+                    content.push_str(&sub_text);
+                }
+            }
             (name, content)
         })
         .collect();

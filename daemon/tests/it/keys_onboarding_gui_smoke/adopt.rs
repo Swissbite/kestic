@@ -1,20 +1,16 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! M6-S05 against an in-process daemon on an isolated session bus: the page «Take Backups Over»
-//! with two backups of computer «alt», 3 and 8 days old, and its confirmation (offscreen,
-//! English and German, wide and narrow), and the step «Summary» after connecting a repository
-//! with backups of another computer.
+//! Adopt-backups page, connect summary, found-backup cards, and unlock busy-state GUI smoke tests.
 
 use crate::common;
-
-use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, add_local_destination, backup_summary, dest_summary,
-    hold_repo_lock, latest_variant, restic_repo_cmd, wait_for_state, write_incompressible_dataset,
-};
+use common::daemon_rig::DaemonRig;
+use common::fakes::StdFakes;
+use common::fixtures::{LocalBackupFixture, add_local_destination, write_incompressible_dataset};
+use common::isolation::latest_variant;
+use common::restic_spy::{hold_repo_lock, restic_repo_cmd};
 use common::run_isolated_test;
+use common::state_wait::{backup_summary, dest_summary, wait_for_state};
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{
     Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind, RunStatus, Source,
@@ -138,7 +134,7 @@ fn ac_m6_05_3_4_10_adopt_page() {
         "KESTIC_M6_05_GUI_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",
@@ -262,7 +258,7 @@ fn ac_m6_05_7_connect_summary_step() {
         "KESTIC_M6_05_7_GUI_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",
@@ -355,7 +351,7 @@ fn ac_m6_05_8_9_found_backups() {
         "KESTIC_M6_05_8_GUI_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",
@@ -470,7 +466,7 @@ fn adopt_page_busy_indicator() {
         |root| {
             let _fakes = StdFakes::start();
             let back = format!("{KESTIC_BUS_NAME}.Real");
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",
@@ -573,7 +569,7 @@ fn adopt_page_busy_indicator() {
 
 /// Runs a manual backup on `fx` and waits for it to finish `Ok`, so packfiles exist in
 /// `fx.repo_dir` for `restic check --read-data` to hold an exclusive lock reliably.
-fn initial_backup_ok(rig: &M3Rig, fx: &LocalBackupFixture) {
+fn initial_backup_ok(rig: &DaemonRig, fx: &LocalBackupFixture) {
     rig.daemon
         .client
         .start_backup(&fx.backup_id_str)
@@ -594,7 +590,7 @@ fn initial_backup_ok(rig: &M3Rig, fx: &LocalBackupFixture) {
 
 /// Seeds a real stale exclusive lock on `fx.repo_dir` via a SIGKILLed `restic check --read-data`
 /// and triggers a manual backup so the daemon detects `has_stale_lock == true`.
-fn seed_stale_lock(root: &Path, rig: &M3Rig, fx: &LocalBackupFixture) {
+fn seed_stale_lock(root: &Path, rig: &DaemonRig, fx: &LocalBackupFixture) {
     let mut cmd = restic_repo_cmd(
         &rig.variant.bin,
         &fx.repo_dir,
@@ -633,7 +629,7 @@ fn destination_detail_unlock_busy_state() {
         |root| {
             let _fakes = StdFakes::start();
             let back = format!("{KESTIC_BUS_NAME}.Real");
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",
@@ -731,7 +727,7 @@ fn adopt_page_reload_clears_stale_rows() {
         |root| {
             let _fakes = StdFakes::start();
             let back = format!("{KESTIC_BUS_NAME}.Real");
-            let rig = M3Rig::start_on(
+            let rig = DaemonRig::start_on(
                 root,
                 &latest_variant(),
                 "",

@@ -1,41 +1,30 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! Comprehensive offscreen GUI smoke suite for Milestone M3 (`M3-S01`–`M3-S14`).
-//!
-//! Each test runs isolated via [`common::run_isolated_test`] with its own private
-//! `dbus-daemon` with a headless keyring, `XDG_*` directories, injectable D-Bus system
-//! fakes (`FakeUPowerHandle`, `FakeNetworkManagerHandle`), `FakeClock`, and `kestic --smoke-m1`,
-//! verifying UI state, keyboard navigation, accessibility labels, screenshots in EN/DE and
-//! wide/narrow layouts, and persisted `config.toml` / daemon behavior.
+//! Window editors, menus, About page, i18n checks, conflict detection, error-help links,
+//! keyboard shortcuts, system-settings links, and remaining Show Command sites.
 
 use crate::common;
-
+use common::daemon_rig::DaemonRig;
+use common::fakes::{FakeSetup, StdFakes};
+use common::isolation::latest_variant;
 use common::revision::UpdateNow;
-
-use common::m3::{
-    FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, latest_variant, wait_for_state,
-};
+use common::state_wait::{backup_summary, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_core::clock::FakeClock;
+use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
-    Backup, BackupId, CheckSummary, Destination, DestinationKind, MaintenanceEntrySchedule,
-    MaintenanceForget, MaintenanceSchedule, MaintenanceStats, Run, RunStatus, Schedule, Source,
+    Backup, BackupId, Destination, ResticProvider, RunConditions, RunStatus, Schedule,
 };
-use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_BUS_NAME};
 use kestic_test_support::config::load_config;
+use kestic_test_support::gui::{DaemonProcessGuard, IsolatedEnv, PrivateDbusGuard, SmokeContext};
+use kestic_test_support::tools::built_catalog;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use time::macros::datetime;
-
-fn run_m3_gui_smoke(root: &Path, scenario: &str, layout: &str, lang: &str, screenshot_rel: &str) {
-    run_m3_gui_smoke_with_env(root, scenario, layout, lang, screenshot_rel, &[]);
-}
 
 fn run_m3_gui_smoke_with_env(
     root: &Path,
@@ -88,24 +77,17 @@ fn gui_fakes(on_battery: bool, known_networks: &[&str]) -> StdFakes {
 }
 
 /// Daemon on the real bus name the GUI process connects to, in the sandbox `root` itself.
-fn start_rig(root: &Path, start: time::OffsetDateTime, enable_scheduler: bool) -> M3Rig {
-    M3Rig::start_on(root, &latest_variant(), "", KESTIC_BUS_NAME, start, |o| {
+fn start_rig(root: &Path, start: time::OffsetDateTime, enable_scheduler: bool) -> DaemonRig {
+    DaemonRig::start_on(root, &latest_variant(), "", KESTIC_BUS_NAME, start, |o| {
         o.enable_scheduler = enable_scheduler;
     })
-}
-
-fn make_source(root: &Path, name: &str) -> PathBuf {
-    let dir = root.join(format!("src-{}", name.replace(' ', "-")));
-    fs::create_dir_all(&dir).expect("mkdir source");
-    fs::write(dir.join("note.txt"), name.as_bytes()).expect("write source file");
-    dir
 }
 
 fn smoke_artifact(name: &str, layout: &str, lang: &str) -> String {
     format!("target/smoke-artifacts/m3-{name}-{layout}-{lang}.png")
 }
 
-fn saved_backup(rig: &M3Rig, id: &BackupId) -> Backup {
+fn saved_backup(rig: &DaemonRig, id: &BackupId) -> Backup {
     load_config(&rig.daemon.config_path)
         .expect("load config")
         .backups
@@ -116,7 +98,7 @@ fn saved_backup(rig: &M3Rig, id: &BackupId) -> Backup {
 
 /// One editor fixture: a single default backup (daily 12:00, AC power + network) on a vault
 /// with the known networks `HomeWifi` and `OfficeWifi`.
-fn editor_env(root: &Path) -> (M3Rig, StdFakes, Destination, BackupId) {
+fn editor_env(root: &Path) -> (DaemonRig, StdFakes, Destination, BackupId) {
     let fakes = gui_fakes(false, &["HomeWifi", "OfficeWifi"]);
     let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
     let dest = rig.add_destination("Editor Vault", |_| {});
@@ -165,73 +147,6 @@ fn m3_editor_env_menu_settings_guard_and_shortcut_suite() {
     );
 }
 
-fn saved_maintenance_of(rig: &M3Rig, dest: &Destination) -> MaintenanceSchedule {
-    load_config(&rig.daemon.config_path)
-        .expect("load config")
-        .destinations
-        .into_iter()
-        .find(|d| d.id == dest.id)
-        .expect("saved dest")
-        .maintenance
-}
-
-/// Consolidated maintenance editor suite on one shared `editor_env`:
-/// - AC-M3-14-6 (a)–(c): every control is keyboard-reachable and has an accessible name; a
-///   discarded check-frequency and clean-up change is not persisted.
-/// - AC-M3-14-5, AC-M3-05-7 (a), AC-M6-34-2 (c), AC-M6-34-4 (b): shows prune preview before
-///   confirming; confirmed prune schedule `Daily` is persisted (EN/DE).
-#[test]
-fn m3_14_5_14_6_05_7_maintenance_editor_suite() {
-    run_isolated_test(
-        "m3_14_5_14_6_05_7_maintenance_editor_suite",
-        "KESTIC_M3_GUI_MAINT_INNER",
-        |root| {
-            let (rig, _fakes, dest, _id) = editor_env(root);
-            // AC-M3-14-6: keyboard navigation, accessible names, and discard leaves config intact.
-            let before = saved_maintenance_of(&rig, &dest);
-            run_m3_gui_smoke_ephemeral(root, "m3-maintenance-editor-discard", "wide", "en");
-            let after = saved_maintenance_of(&rig, &dest);
-            assert_eq!(
-                after.check, before.check,
-                "AC-M3-14-6 (c): discarded check frequency change must NOT be persisted"
-            );
-            assert_eq!(
-                after.prune, before.prune,
-                "AC-M3-14-6 (c): discarded clean-up change must NOT be persisted"
-            );
-            // AC-M3-14-5, AC-M3-05-7 (a): prune preview confirmation persists Daily.
-            run_m3_gui_smoke(
-                root,
-                "m3-maintenance-editor-prune-confirm",
-                "wide",
-                "en",
-                &smoke_artifact("prune-confirm", "wide", "en"),
-            );
-            let saved = saved_maintenance_of(&rig, &dest);
-            assert!(
-                matches!(saved.prune, MaintenanceEntrySchedule::Daily { .. }),
-                "AC-M3-14-5: expected confirmed prune schedule Daily persisted: {:?}",
-                saved.prune
-            );
-            // German pass on the default schedule.
-            rig.daemon
-                .client
-                .update_destination_maintenance(&dest.id.to_string(), &Default::default())
-                .expect("reset maintenance");
-            run_m3_gui_smoke_ephemeral(root, "m3-maintenance-editor-prune-confirm", "wide", "de");
-            rig.daemon.stop();
-        },
-    );
-}
-
-#[path = "../../../i18n/tests/it/common/language.rs"]
-mod language;
-
-/// Every page, editor, wizard, the settings window and «About Kestic», opened in English and in
-/// German: (a) the German window shows no English text that has a German translation, (b) every
-/// visible text in both languages has short sentences and (c) no technical words. The visible texts per page are
-/// kept as review lists (`target/smoke-artifacts/m3-all-pages-texts-<lang>.tsv`). The smoke also
-/// checks that the backups list shows exactly the rows of the Rust list model (AC-M0-04-1).
 #[test]
 fn every_page_shows_simple_texts_in_the_gui_language() {
     run_isolated_test(
@@ -285,16 +200,16 @@ fn every_page_shows_simple_texts_in_the_gui_language() {
                 }
                 let long: Vec<_> = texts
                     .iter()
-                    .filter(|(_, t)| !language::long_sentences(t).is_empty())
+                    .filter(|(_, t)| !super::language::long_sentences(t).is_empty())
                     .collect();
                 assert!(
                     long.is_empty(),
                     "(b) {lang}: sentences longer than {} words: {long:#?}",
-                    language::MAX_WORDS_PER_SENTENCE
+                    super::language::MAX_WORDS_PER_SENTENCE
                 );
                 let jargon: Vec<_> = texts
                     .iter()
-                    .filter(|(_, t)| !language::jargon(t).is_empty())
+                    .filter(|(_, t)| !super::language::jargon(t).is_empty())
                     .collect();
                 assert!(
                     jargon.is_empty(),
@@ -306,124 +221,6 @@ fn every_page_shows_simple_texts_in_the_gui_language() {
     );
 }
 
-/// AC-M3-05-9: the run detail page of a maintenance run shows (a) the title «Maintenance on …»,
-/// (b) the status line «Cleaned up and verified · …», (c) the destination below it, and in the
-/// «Result» tab (d) the removed snapshots per backup, (e) the freed space and (f) the check
-/// result; the C++ scenario checks each statement. Screenshots in English and German, German
-/// also narrow.
-#[test]
-fn ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result() {
-    run_isolated_test(
-        "ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result",
-        "KESTIC_AC_M3_05_9_INNER",
-        |root| {
-            let start = datetime!(2026-11-21 15:25:00 UTC);
-            let seed_clock = FakeClock::new(start);
-            let dest = Destination::new(
-                "Restic Synology",
-                DestinationKind::Local {
-                    path: root.join("repo-synology"),
-                },
-            )
-            .expect("dest");
-            let docs = Backup::new(
-                "Documents",
-                Source::folder(make_source(root, "docs")),
-                dest.id.clone(),
-            )
-            .expect("backup");
-            let mut run = Run::new_maintenance(&seed_clock, dest.id.clone()).expect("run");
-            run.set_maintenance_stats(MaintenanceStats {
-                forgets: vec![MaintenanceForget {
-                    backup_id: docs.id.clone(),
-                    removed_snapshots: Some(2),
-                }],
-                pruned: true,
-                freed_bytes: Some(1_262_485),
-                checked: true,
-                check: Some(CheckSummary::default()),
-            })
-            .expect("maintenance stats");
-            seed_clock.advance(Duration::from_secs(6));
-            run.finish_ok(&seed_clock, Some(0)).expect("finish ok");
-            RunHistory::open(&root.join("state").join("kestic"))
-                .expect("open history")
-                .upsert_run(&run, &[])
-                .expect("seed maintenance run");
-
-            let _fakes = gui_fakes(false, &["HomeWifi"]);
-            let rig = start_rig(root, start + Duration::from_secs(60), false);
-            connect_local_repo(&rig.daemon.client, &rig.variant.bin, &dest);
-            rig.daemon.client.add_backup(&docs).expect("add backup");
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-maintenance-run-detail",
-                    layout,
-                    lang,
-                    &smoke_artifact("maintenance-run-detail", layout, lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// The destination detail page shows «Maintenance running» while a scheduled maintenance run is
-/// active (its `prune` is held) and resets it after the run has ended, without any action in the
-/// GUI.
-#[test]
-fn finding4_destination_page_resets_maintenance_running_after_the_run() {
-    run_isolated_test(
-        "finding4_destination_page_resets_maintenance_running_after_the_run",
-        "KESTIC_FINDING4_INNER",
-        |root| {
-            // Friday 2026-12-04 11:59:30 and Sunday 2026-12-06 12:00:05 Europe/Zurich: prune
-            // (every Sunday) and check (first Sunday) are due on Sunday.
-            let friday = datetime!(2026-12-04 10:59:30 UTC);
-            let sunday_1200 = datetime!(2026-12-06 11:00:05 UTC);
-            let _fakes = gui_fakes(false, &["HomeWifi"]);
-            let rig = start_rig(root, friday, true);
-            let dest = rig.add_destination("Status Vault", |_| {});
-            // One whole scheduler tick records the maintenance baseline.
-            rig.clock.wait_ticks(2);
-            rig.wrapper.hold("prune");
-            rig.clock.set(sunday_1200);
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(30),
-                "maintenance running",
-                |s| {
-                    s.destinations
-                        .iter()
-                        .any(|d| d.destination.id == dest.id && d.maintenance_running)
-                },
-            );
-            let marker = root.join("maintenance-running-seen");
-            let scene_ended = AtomicBool::new(false);
-            std::thread::scope(|scope| {
-                scope.spawn(|| {
-                    while !marker.exists() && !scene_ended.load(Ordering::SeqCst) {
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                    rig.wrapper.release("prune");
-                });
-                // Ends the helper thread also when the scene fails before writing the marker.
-                let _end_helper = SetOnDrop(&scene_ended);
-                run_m3_gui_smoke_ephemeral_with_env(
-                    root,
-                    "m3-maintenance-status-reset",
-                    "wide",
-                    "en",
-                    &[("KESTIC_SMOKE_MARKER", marker.to_str().expect("utf-8 path"))],
-                );
-            });
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// Version and build commit of this build, for the About page checks of the smoke scenes.
 fn build_env() -> [(&'static str, &'static str); 2] {
     [
         ("KESTIC_SMOKE_VERSION", kestic_daemon::daemon_version()),
@@ -432,7 +229,7 @@ fn build_env() -> [(&'static str, &'static str); 2] {
 }
 
 /// GUI with a daemon that has neither a destination nor a backup.
-fn empty_env(root: &Path) -> (M3Rig, StdFakes) {
+fn empty_env(root: &Path) -> (DaemonRig, StdFakes) {
     let fakes = gui_fakes(false, &[]);
     let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
     (rig, fakes)
@@ -828,6 +625,417 @@ fn ac_m6_52_1_about_page_explains_kestic_name() {
                 );
             }
             rig.daemon.stop();
+        },
+    );
+}
+
+fn run_lang_smoke(lang: &str, screenshot_rel: &str) {
+    if lang != "en" {
+        let built_mo = built_catalog(lang);
+        assert!(
+            built_mo.is_file(),
+            "compiled {lang} catalog missing at {}",
+            built_mo.display()
+        );
+        assert!(
+            fs::metadata(&built_mo).expect("stat kestic.mo").len() > 0,
+            "compiled {lang} catalog at {} is empty",
+            built_mo.display()
+        );
+    }
+
+    let iso = IsolatedEnv::create(&format!("s16-{lang}"), None);
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom {
+            path: PathBuf::from("/nonexistent/kestic-missing-restic"),
+        },
+        ..AppConfig::default()
+    };
+    save_config(&iso.config_path(), &cfg).expect("save config");
+
+    let kestic = find_kestic_binary();
+    let dbus = PrivateDbusGuard::start();
+    let _keyring = iso.start_keyring(&dbus.address);
+    let _daemon = DaemonProcessGuard::spawn(&kestic, &iso, &dbus.address, lang);
+    SmokeContext {
+        kestic_bin: &kestic,
+        iso: &iso,
+        dbus_addr: &dbus.address,
+    }
+    .run(
+        "blocking-restic_unavailable",
+        "wide",
+        lang,
+        screenshot_rel,
+        &[],
+    );
+}
+
+/// AC-M1-16-1, AC-M1-16-2 & AC-M9-216-1 (d): Verifies GUI and daemon KI18n translation in EN,
+/// DE, and DE_CH (and verifies compiled `de_LI` catalog presence).
+#[test]
+fn ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon() {
+    let de_li_mo = built_catalog("de_LI");
+    assert!(
+        de_li_mo.is_file() && fs::metadata(&de_li_mo).expect("stat de_LI kestic.mo").len() > 0,
+        "compiled de_LI catalog missing or empty at {}",
+        de_li_mo.display()
+    );
+    run_lang_smoke("en", "target/smoke-artifacts/m1-s16-en.png");
+    run_lang_smoke("de", "target/smoke-artifacts/m1-s16-de.png");
+    run_lang_smoke("de_CH", "target/smoke-artifacts/m1-s16-de_CH.png");
+}
+
+/// The daemon of a test with the destination «NAS» and the backups «Home» and «Photos»; «Home»
+/// excludes the two folders of `excluded_folders`, one per line.
+struct Keys {
+    rig: DaemonRig,
+    _fakes: StdFakes,
+    excluded_folders: String,
+}
+
+/// Starts the daemon of a test; with `run_home`, «Home» runs once, which leaves a run in the
+/// history and a snapshot to restore from.
+fn keys_rig(root: &Path, run_home: bool) -> Keys {
+    let fakes = StdFakes::start();
+    let rig = DaemonRig::start_on(
+        root,
+        &latest_variant(),
+        "",
+        KESTIC_BUS_NAME,
+        datetime!(2026-12-01 10:00:00 UTC),
+        |o| o.enable_scheduler = false,
+    );
+    let dest = rig.add_destination("NAS", |_| {});
+    let excluded: Vec<String> = ["cache", "trash"]
+        .iter()
+        .map(|name| {
+            let dir = root.join("src-Home").join(name);
+            fs::create_dir_all(&dir).expect("mkdir excluded folder");
+            dir.to_string_lossy().into_owned()
+        })
+        .collect();
+    let no_conditions = RunConditions {
+        require_ac_power: false,
+        require_network: false,
+        ..RunConditions::default()
+    };
+    let home = rig.add_backup_to(&dest, "Home", |b| {
+        b.run_conditions = no_conditions.clone();
+        b.excludes.folders = excluded.clone();
+    });
+    rig.add_backup_to(&dest, "Photos", |b| b.run_conditions = no_conditions);
+    if run_home {
+        rig.daemon
+            .client
+            .start_backup(home.id.as_str())
+            .expect("start Home");
+        wait_for_state(
+            &rig.daemon.client,
+            Duration::from_secs(30),
+            "Home ran",
+            |s| {
+                let summary = backup_summary(s, &home.id);
+                summary.active_run.is_none()
+                    && summary
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+            },
+        );
+    }
+    Keys {
+        rig,
+        _fakes: fakes,
+        excluded_folders: excluded.join("\n"),
+    }
+}
+
+fn s26_smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_ephemeral_with_env(scene, layout, lang, &[], env);
+}
+
+/// AC-M6-26-1: Ctrl+Q and Ctrl+W in the main window (a) close the GUI: exactly one enabled
+/// shortcut reacts to each key (also counting Kirigami's standard Quit and Close keys, which are
+/// Ctrl+Q and Ctrl+W on the desktop), and the scene presses the key and fails unless the GUI
+/// process ends by itself within 5 s (the smoke run must end with 0); (b) the daemon keeps
+/// running: its D-Bus name stays owned and it still answers.
+#[test]
+fn ac_m6_26_1_ctrl_q_and_ctrl_w_close_only_the_gui() {
+    run_isolated_test(
+        "ac_m6_26_1_ctrl_q_and_ctrl_w_close_only_the_gui",
+        "KESTIC_M6_26_1_INNER",
+        |root| {
+            let keys = keys_rig(root, false);
+            for key in ["q", "w"] {
+                s26_smoke(
+                    root,
+                    "m6-keys-close",
+                    "wide",
+                    "en",
+                    &[("KESTIC_SMOKE_CLOSE_KEY", key)],
+                );
+                let client = &keys.rig.daemon.client;
+                assert!(
+                    client.is_bus_owned().expect("ask the bus for the name"),
+                    "(b) Ctrl+{key} ended the daemon: its D-Bus name is free"
+                );
+                let state = client.get_state();
+                assert!(
+                    state.is_ok(),
+                    "(b) the daemon no longer answers after Ctrl+{key}: {state:?}"
+                );
+            }
+            keys.rig.daemon.stop();
+        },
+    );
+}
+
+/// Consolidated keyboard navigation, back, and F2 rename suite on one shared daemon:
+/// - AC-M6-26-2 (a), (b): Alt+5 … Alt+1 select the n-th tab button in wide and narrow windows.
+/// - AC-M6-26-3 (a), (b): Alt+Left leaves a subpage like «Back» and does nothing on top pages.
+/// - AC-M6-26-4 (a): F2 on the detail of «Photos» opens the rename dialog for «Photos».
+/// - AC-M6-26-7 (a): F2 on the focused «Photos» row opens the rename dialog for «Photos».
+///
+/// Wide/EN and Narrow/DE.
+#[test]
+fn ac_m6_26_2_3_4_7_navigation_back_and_f2_rename() {
+    run_isolated_test(
+        "ac_m6_26_2_3_4_7_navigation_back_and_f2_rename",
+        "KESTIC_M6_26_2_INNER",
+        |root| {
+            let keys = keys_rig(root, false);
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                s26_smoke(root, "m6-keys-nav-back-rename", layout, lang, &[]);
+            }
+            keys.rig.daemon.stop();
+        },
+    );
+}
+
+/// Consolidated menus and Ctrl+F suite on one shared daemon with a snapshot:
+/// - AC-M6-26-5 (a)–(d): menus open at their button/card/row with icon-only tooltips and entries.
+/// - AC-M6-26-6 (a), (b): exactly one enabled shortcut reacts to Ctrl+F where a search field is
+///   shown and focuses it.
+///
+/// Wide/DE and Narrow/EN.
+#[test]
+fn ac_m6_26_5_6_menus_and_ctrl_f() {
+    run_isolated_test(
+        "ac_m6_26_5_6_menus_and_ctrl_f",
+        "KESTIC_M6_26_5_INNER",
+        |root| {
+            let keys = keys_rig(root, true);
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                s26_smoke(
+                    root,
+                    "m6-keys-menus-and-find",
+                    layout,
+                    lang,
+                    &[("KESTIC_SMOKE_EXCLUDED_FOLDERS", &keys.excluded_folders)],
+                );
+            }
+            keys.rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M7-702-2 (a)–(c): Ctrl+R (`StandardKey.Refresh`) and F5 refresh `RestoreSnapshotsPage`,
+/// `RunDetailPage`, and trigger `appBackend.checkAvailability(true)` on other pages.
+#[test]
+fn ac_m7_702_2_ctrl_r_and_f5_refresh() {
+    run_isolated_test(
+        "ac_m7_702_2_ctrl_r_and_f5_refresh",
+        "KESTIC_M7_702_2_INNER",
+        |root| {
+            let keys = keys_rig(root, true);
+            s26_smoke(root, "m6-keys-refresh", "wide", "en", &[]);
+            keys.rig.daemon.stop();
+        },
+    );
+}
+
+fn rig(root: &Path) -> DaemonRig {
+    common::rigs::start_gui_rig(root)
+}
+
+/// A folder `name` below `root` with a fake of each program in `programs`; each start appends
+/// `<program> <arguments>` to the file in `KESTIC_SMOKE_LAUNCH_LOG`.
+fn fake_bin(root: &Path, name: &str, programs: &[&str]) -> PathBuf {
+    let dir = root.join(name);
+    fs::create_dir_all(&dir).expect("mkdir fake bin");
+    for program in programs {
+        let path = dir.join(program);
+        fs::write(
+            &path,
+            format!("#!/bin/sh\nprintf '%s\\n' \"{program} $*\" >> \"$KESTIC_SMOKE_LAUNCH_LOG\"\n"),
+        )
+        .expect("write fake program");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod fake program");
+    }
+    dir
+}
+
+/// Runs `scene` with `bin` as the whole `PATH` of the GUI; the screenshot is
+/// `target/smoke-artifacts/<shot>-<lang>.png`.
+fn s27_smoke(root: &Path, scene: &str, shot: &str, lang: &str, bin: &Path, env: &[(&str, &str)]) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    let path = bin.to_string_lossy();
+    let mut all_env = vec![("PATH", path.as_ref())];
+    all_env.extend_from_slice(env);
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_with_env(
+        scene,
+        "wide",
+        lang,
+        &format!("target/smoke-artifacts/{shot}-{lang}.png"),
+        &[],
+        &all_env,
+    );
+}
+
+/// Runs the scene `m6-settings-links` with the fakes `programs` and returns what they recorded;
+/// with `then_remove`, the scene removes the fake `expect` afterwards and clicks again.
+fn launches(
+    root: &Path,
+    run: &str,
+    programs: &[&str],
+    expect: &str,
+    lang: &str,
+    then_remove: bool,
+) -> String {
+    let bin = fake_bin(root, &format!("bin-{run}-{lang}"), programs);
+    let log = root.join(format!("launches-{run}-{lang}.log"));
+    s27_smoke(
+        root,
+        "m6-settings-links",
+        &format!("m6-settings-links-{run}"),
+        lang,
+        &bin,
+        &[
+            ("KESTIC_SMOKE_LAUNCH_LOG", &log.to_string_lossy()),
+            ("KESTIC_SMOKE_EXPECT_PROGRAM", expect),
+            (
+                "KESTIC_SMOKE_THEN_REMOVE",
+                if then_remove { "1" } else { "" },
+            ),
+        ],
+    );
+    fs::read_to_string(&log).expect("read launch log")
+}
+
+/// AC-M6-27-1: in «Configure Kestic» (a) «Autostart in System Settings…» in «Background
+/// Service» starts `kcmshell6 kcm_autostart` and (b) «Notifications in System Settings…» starts
+/// `kcmshell6 kcm_notifications`; without `kcmshell6` both start `systemsettings <module>`. The
+/// scene also checks the accessible names and the place of the buttons; screenshots in English
+/// and German.
+#[test]
+fn ac_m6_27_1_buttons_start_the_settings_modules() {
+    run_isolated_test(
+        "ac_m6_27_1_buttons_start_the_settings_modules",
+        "KESTIC_M6_27_1_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = rig(root);
+            for lang in ["en", "de"] {
+                assert_eq!(
+                    launches(
+                        root,
+                        "kcmshell6",
+                        &["kcmshell6", "systemsettings"],
+                        "kcmshell6",
+                        lang,
+                        false
+                    ),
+                    "kcmshell6 kcm_autostart\nkcmshell6 kcm_notifications\n",
+                    "(a), (b) with kcmshell6 ({lang})"
+                );
+            }
+            assert_eq!(
+                launches(
+                    root,
+                    "systemsettings",
+                    &["systemsettings"],
+                    "systemsettings",
+                    "en",
+                    true
+                ),
+                "systemsettings kcm_autostart\nsystemsettings kcm_notifications\n",
+                "(a), (b) without kcmshell6"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-27-2: with neither `kcmshell6` nor `systemsettings` on the `PATH`, (a) both buttons
+/// are disabled and (b) a hint under each says how to find the module in System Settings by
+/// hand; screenshots in English and German. The `systemsettings` run of
+/// `ac_m6_27_1_buttons_start_the_settings_modules` also removes the program while the window is
+/// open and checks that the next click turns the buttons off.
+#[test]
+fn ac_m6_27_2_buttons_disabled_without_programs() {
+    run_isolated_test(
+        "ac_m6_27_2_buttons_disabled_without_programs",
+        "KESTIC_M6_27_2_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = rig(root);
+            let bin = fake_bin(root, "bin-empty", &[]);
+            for lang in ["en", "de"] {
+                s27_smoke(
+                    root,
+                    "m6-settings-links-missing",
+                    "m6-settings-links-missing",
+                    lang,
+                    &bin,
+                    &[],
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-49-1 (a), (b): remaining sites offer «Show Command» and show the restic command as
+/// Kestic starts it, without secrets, in English and German.
+#[test]
+fn ac_m6_49_1_remaining_sites_gui_smoke() {
+    run_isolated_test(
+        "ac_m6_49_1_remaining_sites_gui_smoke",
+        "KESTIC_M6_49_1_INNER",
+        |root| {
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+                root,
+                datetime!(2026-12-02 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let rig = &smoke_rig.rig;
+            let fixture = rig.add_backup("Docs", |_| {});
+            super::run_smoke(
+                root,
+                "m6-49-show-command",
+                "wide",
+                "en",
+                "target/smoke-artifacts/m6-49-show-command-wide-en.png",
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", fixture.dest.id.as_str()),
+                    ("KESTIC_SMOKE_BACKUP_ID", fixture.backup.id.as_str()),
+                ],
+            );
+            smoke_rig.stop();
         },
     );
 }
