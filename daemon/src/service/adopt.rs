@@ -7,17 +7,17 @@
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
 use super::destination::availability::{
-    DestinationClaimGuard, drain_queued_backups_async, unlockable_stale_lock_count,
+    DestinationClaimGuard, drain_after_claim_release, release_claim_and_drain,
+    unlockable_stale_lock_count,
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error, map_provider_err,
 };
 use super::meta::record_written;
 use super::removable::{
-    maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    probe_removable_if_tracked, trigger_pending_removable_reprobe,
+    probe_and_apply_removable_if_tracked, probe_removable_if_tracked,
+    trigger_pending_removable_reprobe,
 };
-use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, ResticDeps, probe_before_run};
 use crate::dbus_api::{
@@ -297,9 +297,7 @@ pub(crate) fn adopt_backups_async(
     ) {
         Ok(ok) => ok,
         Err(err) => {
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            drain_after_claim_release(shared, &d_id);
             return Err(err);
         }
     };
@@ -311,14 +309,7 @@ pub(crate) fn adopt_backups_async(
     ) {
         Ok(g) => g,
         Err(err) => {
-            {
-                let mut guard = shared.lock_unpoisoned();
-                guard.release_claim(&d_id, &mut start.claim);
-                guard.push_state();
-            }
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            release_claim_and_drain(shared, &d_id, &mut start.claim);
             return Err(err);
         }
     };
@@ -353,14 +344,7 @@ pub(crate) fn adopt_backups_async(
         Ok(ok) => ok,
         Err(err) => {
             drop(dir_guard);
-            {
-                let mut guard = shared.lock_unpoisoned();
-                guard.release_claim(&d_id, &mut start.claim);
-                guard.push_state();
-            }
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            release_claim_and_drain(shared, &d_id, &mut start.claim);
             return Err(err);
         }
     };
@@ -526,9 +510,7 @@ impl AdoptWorker {
             emit_run_updated(conn, &self.run);
             emit_status_changed(conn, &state);
         }
-        start_pending_restores(&self.shared, &self.dest.id);
-        drain_queued_backups_async(&self.shared);
-        maybe_emit_removable_safe_notice(&self.shared, &self.dest.id);
+        drain_after_claim_release(&self.shared, &self.dest.id);
         trigger_pending_removable_reprobe(&self.shared, &self.dest.id);
     }
 }
