@@ -194,11 +194,12 @@ struct Accepted {
     new_repository: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct PreCheckRemovableState {
     was_connected: Option<bool>,
     was_uuid_mismatch: bool,
     availability_seq: u64,
+    availability_detail: Option<String>,
 }
 
 struct PreparedUpdate<'a> {
@@ -261,6 +262,11 @@ fn prepare_destination_update<'a>(
         was_connected: guard.probes.removable_connected.get(&updated.id).copied(),
         was_uuid_mismatch: guard.probes.dest_uuid_mismatch.contains(&updated.id),
         availability_seq: guard.probes.dest_availability_seq(&updated.id),
+        availability_detail: guard
+            .probes
+            .dest_availability
+            .get(&updated.id)
+            .and_then(|a| a.detail.clone()),
     };
     Ok(PreparedUpdate {
         saved,
@@ -448,7 +454,7 @@ pub(crate) fn update_destination_unlocked(
             accepted,
             revision,
             detected_removable,
-            pre_check_removable,
+            &pre_check_removable,
         ) {
             Ok(saved_revision) => saved_revision,
             Err(err) => {
@@ -814,7 +820,7 @@ fn save_update(
     accepted: Accepted,
     revision: &str,
     detected_removable: Option<crate::removable_drives::DetectedRemovableMetadata>,
-    pre_check: PreCheckRemovableState,
+    pre_check: &PreCheckRemovableState,
 ) -> Result<String, KesticServiceErr> {
     let idx = guard
         .config
@@ -834,10 +840,11 @@ fn save_update(
         accepted.new_repository,
     );
     let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
+    let current_seq = guard.probes.dest_availability_seq(&updated.id);
     let connected_meanwhile = !path_changed
         && matches!(updated.kind, DestinationKind::Local { .. })
-        && pre_check.was_connected != Some(true)
-        && guard.probes.removable_connected.get(&updated.id) == Some(&true);
+        && guard.probes.removable_connected.get(&updated.id) == Some(&true)
+        && (pre_check.was_connected != Some(true) || current_seq != pre_check.availability_seq);
     let skip_stale_non_removable = connected_meanwhile
         && detected_removable
             .as_ref()
@@ -899,11 +906,18 @@ fn save_update(
             let current_connected = guard.probes.removable_connected.get(&updated.id).copied();
             let current_mismatch = guard.probes.dest_uuid_mismatch.contains(&updated.id);
             let current_seq = guard.probes.dest_availability_seq(&updated.id);
+            let current_detail = guard
+                .probes
+                .dest_availability
+                .get(&updated.id)
+                .and_then(|a| a.detail.as_deref());
             let disconnected_meanwhile = !path_changed
                 && current_connected == Some(false)
                 && (pre_check.was_connected == Some(true)
+                    || current_seq != pre_check.availability_seq
                     || (pre_check.was_uuid_mismatch
-                        && (!current_mismatch || current_seq != pre_check.availability_seq)));
+                        && (!current_mismatch
+                            || current_detail != pre_check.availability_detail.as_deref())));
             if !disconnected_meanwhile {
                 let now = guard.clock.now_utc();
                 let mut ds = guard.load_destination_maintenance_state(&updated.id);
@@ -966,5 +980,7 @@ fn save_update(
         .map_or_else(String::new, revision_of))
 }
 
+#[cfg(test)]
+mod removable_tests;
 #[cfg(test)]
 mod tests;
