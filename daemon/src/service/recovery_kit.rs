@@ -819,7 +819,7 @@ pub(crate) fn test_recovery_kit_unlocked(
         };
         guard.refuse_while_key_flow(&id)?;
         guard.claims.refuse_while_kit_testing(&id)?;
-        if guard.claims.has_exclusive_run(&id) {
+        if guard.claims.has_exclusive_run(&id) || guard.claims.has_verify_in_flight(&id) {
             return Err(KesticServiceErr::AlreadyRunning(format!(
                 "an exclusive operation is already active on destination {id}"
             )));

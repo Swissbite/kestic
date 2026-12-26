@@ -131,6 +131,7 @@ fn ac_511_1_repository_id_decisions_and_detail() {
     let id_a_v2 =
         RepositoryId::from_cat_config(&format!(r#"{{"id":"{}","version":2}}"#, "a".repeat(64)))
             .expect("id a v2");
+    let id_a_none = RepositoryId::parse(&"a".repeat(64)).expect("id a none");
     let id_b = RepositoryId::parse(&"b".repeat(64)).expect("id b");
 
     assert_eq!(
@@ -153,8 +154,11 @@ fn ac_511_1_repository_id_decisions_and_detail() {
     );
 
     assert!(should_remember_repository_id(None, &id_a));
+    assert!(should_remember_repository_id(Some(&id_a_none), &id_a));
+    assert!(!should_remember_repository_id(Some(&id_a), &id_a_none));
     assert!(!should_remember_repository_id(Some(&id_a), &id_a));
     assert!(should_remember_repository_id(Some(&id_a), &id_a_v2));
+    assert!(!should_remember_repository_id(Some(&id_a_v2), &id_a));
     assert!(!should_remember_repository_id(Some(&id_a), &id_b));
 }
 

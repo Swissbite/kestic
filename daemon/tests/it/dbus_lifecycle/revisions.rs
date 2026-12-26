@@ -370,16 +370,16 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                 .expect("read secret")
                 .map(|s| s.as_str().expect("utf-8").to_string());
 
-            for (round, (target, change)) in [
+            for (target, change) in [
                 (&dest, "maintenance"),
                 (&dest, "rename"),
+                (&dest, "recovery_kit"),
                 (&spare, "remove"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            ] {
                 let read = destination_revision(client, target);
                 let before = load_config(&rig.daemon.config_path).expect("config");
+                let cats_before = rig.wrapper.of('S', "cat").len();
+                let cat_ends_before = rig.wrapper.of('E', "cat").len();
                 rig.wrapper.hold("cat");
                 let checked = renamed(target, |d| d.name = format!("{} renamed", d.name));
                 let bus = rig.variant.bus_name("S36R9C");
@@ -395,7 +395,7 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     )
                 });
                 rig.wrapper
-                    .wait_for('S', "cat", round + 1, Duration::from_secs(10));
+                    .wait_for('S', "cat", cats_before + 1, Duration::from_secs(10));
                 if change == "maintenance" {
                     let maintenance = MaintenanceSchedule {
                         prune: MaintenanceEntrySchedule::Daily {
@@ -419,6 +419,10 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                             &destination_revision(client, target),
                         )
                         .expect("rename during the check");
+                } else if change == "recovery_kit" {
+                    client
+                        .activate_recovery_kit(target.id.as_str(), &strong_password(), true, "")
+                        .expect("recovery kit during the check");
                 } else {
                     client
                         .remove_destination(target.id.as_str())
@@ -432,6 +436,12 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     CONFLICT
                 };
                 assert_dbus_error_name(&err, expected);
+                if change == "recovery_kit" {
+                    assert!(
+                        saved_destination(&rig, target).recovery_kit_key().is_some(),
+                        "AC-M6-36-9 (c): recovery kit key ID stays saved"
+                    );
+                }
                 let after = load_config(&rig.daemon.config_path).expect("config");
                 let names = |c: &kestic_core::config::AppConfig| {
                     c.destinations
@@ -451,7 +461,7 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     "AC-M6-36-9 (d): only the removal removes a destination ({change})"
                 );
                 rig.wrapper
-                    .wait_for('E', "cat", round + 1, Duration::from_secs(10));
+                    .wait_for('E', "cat", cat_ends_before + 1, Duration::from_secs(10));
             }
             let password_after = store
                 .get_secret(&dest.id, &SecretKind::Repo)
@@ -527,14 +537,14 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
         |root| {
             let rig = rig(root, "S36R7E");
             let client = &rig.daemon.client;
-            let server = RestServerGuard::start_with_auth(&root.join("rest-data"));
+            let mut server = RestServerGuard::start_with_auth(&root.join("rest-data"));
             let (user, password) = server.auth().expect("server with a user");
             let (user, password) = (user.to_string(), password.to_string());
             let dest = Destination::new(
                 "REST",
                 DestinationKind::Rest {
                     url: server.url.clone(),
-                    username: Some(user),
+                    username: Some(user.clone()),
                 },
             )
             .expect("rest destination");
@@ -574,10 +584,18 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                 "AC-M6-36-7 (e)"
             );
 
+            let entered = strong_password();
+            let port = server.port;
+            server.stop();
+            let _rotated = RestServerGuard::start_on_port(
+                &root.join("rest-data"),
+                port,
+                Some((&user, &entered)),
+            );
+            let cats_before = rig.wrapper.of('S', "cat").len();
             rig.wrapper.hold("cat");
             let bus = rig.variant.bus_name("S36R7E");
             let attempt = saved;
-            let entered = strong_password();
             let saving = thread::spawn(move || {
                 let other = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("client");
                 other.update_destination(
@@ -589,7 +607,8 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                     &before,
                 )
             });
-            rig.wrapper.wait_for('S', "cat", 1, Duration::from_secs(10));
+            rig.wrapper
+                .wait_for('S', "cat", cats_before + 1, Duration::from_secs(10));
             client
                 .update_destination_maintenance(
                     dest.id.as_str(),
@@ -629,6 +648,7 @@ fn ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository() {
             fs::remove_dir_all(&repo_dir).expect("delete repository");
             fs::create_dir_all(&repo_dir).expect("empty folder");
             let read = destination_revision(client, &dest);
+            let inits_before = rig.wrapper.of('S', "init").len();
             rig.wrapper.hold("init");
             let bus = rig.variant.bus_name("S36R9DI");
             let attempt = renamed(&dest, |d| d.name = "Fresh renamed".to_string());
@@ -646,7 +666,7 @@ fn ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository() {
                 )
             });
             rig.wrapper
-                .wait_for('S', "init", 1, Duration::from_secs(10));
+                .wait_for('S', "init", inits_before + 1, Duration::from_secs(10));
             client
                 .update_destination_maintenance(
                     dest.id.as_str(),
