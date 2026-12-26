@@ -90,9 +90,7 @@ pub mod revision {
 }
 
 pub mod sftp {
-    pub use super::fixtures::{
-        SftpDaemonRig, sftp_destination, trust_sftp_host_key, trust_sftp_host_key_if_unknown,
-    };
+    pub use super::fixtures::{sftp_destination, trust_sftp_host_key};
 }
 
 pub mod release {
