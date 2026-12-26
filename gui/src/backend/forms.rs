@@ -14,7 +14,9 @@ use crate::i18n::{i18n, tr};
 use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
-use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix_warning};
+use kestic_core::excludes::form::{
+    ExcludeForm, apply_lint_fix_warning, elide_action_param, line_numbers_text, remove_folder_at,
+};
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
 use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::maintenance::PrunePreviewSummary;
@@ -276,7 +278,8 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn exclude_lint_fix(&self, lines_text: &QString, warning_json: &QString) -> QString {
-        let Some(warning) = parsed::<kestic_core::model::ExcludeLintWarning>(warning_json) else {
+        let Some(warning) = parsed::<kestic_core::excludes::ExcludeLintWarning>(warning_json)
+        else {
             return lines_text.clone();
         };
         QString::from(&apply_lint_fix_warning(&lines_text.to_string(), &warning))
@@ -313,20 +316,15 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn elide_action_param(&self, raw: &QString) -> QString {
-        QString::from(&kestic_core::exclude_form::elide_action_param(
-            &raw.to_string(),
-        ))
+        QString::from(&elide_action_param(&raw.to_string()))
     }
 
     pub(super) fn line_numbers_text(&self, line_count: i32) -> QString {
-        QString::from(&kestic_core::exclude_form::line_numbers_text(line_count))
+        QString::from(&line_numbers_text(line_count))
     }
 
     pub(super) fn remove_exclude_folder_at(&self, folders_json: &QString, index: i32) -> QString {
-        QString::from(&kestic_core::exclude_form::remove_folder_at(
-            &folders_json.to_string(),
-            index,
-        ))
+        QString::from(&remove_folder_at(&folders_json.to_string(), index))
     }
 
     pub(super) fn plan_exclude_folder_import(

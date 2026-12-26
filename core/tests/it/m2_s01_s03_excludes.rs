@@ -16,13 +16,14 @@ use kestic_core::backup::{
 };
 use kestic_core::config::{AppConfig, CURRENT_CONFIG_VERSION, save_config};
 use kestic_core::excludes::{
-    ExcludeFolderImportPlan, ExcludeMatchSource, ImportSkipReason, apply_exclude_folder_import,
-    has_importable_exclude_folders, plan_exclude_folder_import,
+    ExcludeFolderImportPlan, ExcludeLineKind, ExcludeLintKind, ExcludeLintWarning,
+    ExcludeMatchSource, ImportSkipReason, TRASH_EXCLUDE_PATTERNS, apply_exclude_folder_import,
+    classify_exclude_line, has_importable_exclude_folders, lint_exclude_rules,
+    literal_exclude_pattern, normalize_folder_rule, plan_exclude_folder_import,
+    validate_exclude_larger_than,
 };
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ExcludeLineKind, ExcludeLintKind, ExcludeLintWarning,
-    ExcludeRules, RunStatus, Source, TRASH_EXCLUDE_PATTERNS, classify_exclude_line,
-    evaluate_exclude_path, lint_exclude_rules, normalize_folder_rule, validate_exclude_larger_than,
+    Backup, Destination, DestinationKind, ExcludeRules, RunStatus, Source, evaluate_exclude_path,
 };
 use kestic_core::mount::SystemMountInspector;
 use kestic_core::provider::ResolvedRestic;
@@ -1202,7 +1203,7 @@ fn issue_379_folder_rule_lines_take_the_name_literally() {
         "(e) expert lines unchanged"
     );
     assert_eq!(
-        kestic_core::model::literal_exclude_pattern("/data/a\nb\rc.txt"),
+        literal_exclude_pattern("/data/a\nb\rc.txt"),
         "/data/a?b?c.txt",
         "(f) line breaks"
     );
@@ -1282,7 +1283,7 @@ fn issue_379_backup_excludes_folders_with_pattern_characters() {
                     .iter()
                     .map(|n| src.join(n).to_string_lossy().into_owned())
                     .collect(),
-                lines: vec![kestic_core::model::literal_exclude_pattern(
+                lines: vec![literal_exclude_pattern(
                     &src.join("Beleg [1] $X.txt").to_string_lossy(),
                 )],
                 ..ExcludeRules::default()

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use crate::model::{Destination, DestinationKind};
+use std::path::{Path, PathBuf};
 
 #[test]
 fn folder_rule_line_escapes_leading_bang_and_hash() {

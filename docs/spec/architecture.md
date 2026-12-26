@@ -220,7 +220,9 @@ Binding layout for new and split modules across all milestones. Rationale: [ADR 
 | --- | --- |
 | `backup` | `dry_run`, `input`, `progress`, `retention`, `run`, `snapshots`, `source` |
 | `destination` | `connect`, `credentials`, `generic`, `input`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
+| `excludes` | `cleanup`, `eval`, `form`, `import`, `lint`, `matching`, `rules` |
 | `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
+| `model` | `backup`, `destination`, `destination_kind`, `ids` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
 | `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `redaction`, `release` |
 | `restore` | `mount`, `plan`, `preview`, `target` |
