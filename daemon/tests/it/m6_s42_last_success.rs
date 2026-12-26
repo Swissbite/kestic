@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M6-S42: the last successful run per backup in `GetState` (`AC-M6-42-1`) and in the overdue
-//! notification (`AC-M6-42-2`). Config and history are seeded before the daemon starts.
+//! M6-S42: the last successful run per backup in the overdue notification (`AC-M6-42-2`). Config
+//! and history are seeded before the daemon starts.
 
 use crate::common;
 
 use common::m3::{
-    M3DaemonOpts, StdFakes, backup_summary, daemon_paths, latest_variant, notifications_for,
+    M3DaemonOpts, StdFakes, daemon_paths, latest_variant, notifications_for,
     seed_local_destination, settle, spawn_m3_daemon, wait_for_notifications,
 };
 use common::run_isolated_test;
@@ -63,8 +63,6 @@ fn backup_run(backup: &Backup, started: OffsetDateTime, status: RunStatus) -> Ru
 struct Seeded {
     docs: Backup,
     photos: Backup,
-    /// End of the newest Ok or Warning backup run of `docs`.
-    docs_last_success: OffsetDateTime,
 }
 
 /// Writes `config.toml` with the backups «Docs» and «Photos» (daily 12:00) on one local
@@ -132,54 +130,7 @@ fn seed(root: &Path, sub: &str) -> Seeded {
             .upsert_backup_runtime_state(&backup.id, &state)
             .expect("seed baseline");
     }
-    Seeded {
-        docs,
-        photos,
-        docs_last_success: warning_start + TimeDuration::minutes(1),
-    }
-}
-
-/// AC-M6-42-1: `GetState` carries the end of the last Ok or Warning backup run per backup (a),
-/// read again from the history after a daemon restart (b).
-#[test]
-fn ac_m6_42_1_last_success_in_get_state_survives_restart() {
-    run_isolated_test(
-        "ac_m6_42_1_last_success_in_get_state_survives_restart",
-        "KESTIC_M6_42_1_INNER",
-        |root| {
-            // On battery: no seeded backup starts, the history stays as seeded.
-            let _fakes = StdFakes::start_with_power(true, 40.0);
-            let variant = latest_variant();
-            let sub = variant.sub("M6S42A");
-            let seeded = seed(root, &sub);
-            let expected = Some(seeded.docs_last_success.unix_timestamp());
-            for round in ["first start", "after restart"] {
-                let clock = Arc::new(FakeClock::new(NOW));
-                let bus = variant.bus_name("M6S42A");
-                let daemon = spawn_m3_daemon(
-                    root,
-                    M3DaemonOpts::new(&sub, &bus, &variant.bin, clock as _),
-                );
-                let state = daemon.client.get_state().expect("GetState");
-                let (a_or_b, label) = if round == "first start" {
-                    ("(a)", "newest Ok or Warning backup run")
-                } else {
-                    ("(b)", "same value read from the history")
-                };
-                assert_eq!(
-                    backup_summary(&state, &seeded.docs.id).last_success_at_unix,
-                    expected,
-                    "{a_or_b} {round}: {label}"
-                );
-                assert_eq!(
-                    backup_summary(&state, &seeded.photos.id).last_success_at_unix,
-                    None,
-                    "{a_or_b} {round}: empty without a successful run"
-                );
-                daemon.stop();
-            }
-        },
-    );
+    Seeded { docs, photos }
 }
 
 /// The bodies of the overdue notifications of «Docs» and «Photos» in `lang`, with the

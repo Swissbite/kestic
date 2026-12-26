@@ -1,150 +1,47 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
-// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::common;
-use common::VersionDependent;
+//! Retention, unreadable-file handling, lock-11 catch-up, retention command transparency, and
+//! opt-in untagged destination retention over D-Bus against real restic.
 
-use common::revision::UpdateNow;
-
-use common::m3::{
-    M3Daemon, M3DaemonOpts, ResticWrapper, assert_dbus_error_name, connect_local_repo,
-    connect_rest_repo, spawn_m3_daemon,
+use super::excludes_and_dry_run::{
+    add_backup_explicit, backup_to_explicit_json, spawn_daemon_on_bus, update_backup_explicit,
+    wait_for_run_finished_signal,
 };
-use common::{
-    CapturedKesticSignal, KesticSignalCollector, fetch_dbusmenu_items, restic_binaries_all,
-    restic_binaries_latest, run_isolated_test, start_fake_notifications, start_fake_sni_watcher,
-    wait_for_sni_service,
+use crate::common::daemon_rig::{DaemonRig, TestDaemonOpts, daemon_paths, spawn_test_daemon};
+use crate::common::fakes::{StdFakes, start_fake_notifications};
+use crate::common::fixtures::{add_folder_backup, add_local_destination, connect_local_repo};
+use crate::common::isolation::{
+    VersionDependent, latest_variant, restic_binaries_all, restic_binaries_latest,
+    restic_variants_latest, run_isolated_test,
+};
+use crate::common::restic_spy::ResticWrapper;
+use crate::common::state_wait::{
+    KesticSignalCollector, assert_dbus_error_name, backup_revision, wait_for_run_finished,
+    wait_for_state,
 };
 use kestic_core::backup::exclude_file_path;
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy,
-    Run, RunKind, RunStatus, Source, SourceIdentity, SourceKind,
+    Backup, BackupId, CommandRecord, Destination, DestinationKind, KeepCount, ResticProvider,
+    RetentionPolicy, Run, RunId, RunKind, RunStatus, Schedule, Source, UntaggedRetentionConfig,
 };
-use kestic_core::mount::{FakeMountInspector, FakeMountState};
 use kestic_core::run::history::RunHistory;
-use kestic_daemon::dbus_api::{
-    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
-};
-use kestic_i18n::codes::BlockedReason;
+use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient};
 use kestic_test_support::bus::test_bus_name;
 use kestic_test_support::config::load_config;
 use kestic_test_support::process::KillOnDrop;
-use kestic_test_support::tools::{
-    RestServerGuard, assert_has_flag_pair, find_lock_file, install_args_spy, install_marker_spy,
-};
+use kestic_test_support::tools::{assert_has_flag_pair, find_lock_file, install_args_spy};
 use kestic_test_support::wait::{wait_for_value, wait_until_within};
-use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
-use zbus::{Connection, block_on};
-
-fn retention_to_explicit_json(ret: &RetentionPolicy) -> serde_json::Value {
-    serde_json::json!({
-        "keep_last": ret.keep_last,
-        "keep_hourly": ret.keep_hourly,
-        "keep_daily": ret.keep_daily,
-        "keep_weekly": ret.keep_weekly,
-        "keep_monthly": ret.keep_monthly,
-        "keep_yearly": ret.keep_yearly,
-        "keep_within": ret.keep_within,
-        "keep_within_hourly": ret.keep_within_hourly,
-        "keep_within_daily": ret.keep_within_daily,
-        "keep_within_weekly": ret.keep_within_weekly,
-        "keep_within_monthly": ret.keep_within_monthly,
-        "keep_within_yearly": ret.keep_within_yearly,
-    })
-}
-
-fn backup_to_explicit_json(backup: &Backup) -> String {
-    let mut val = serde_json::to_value(backup).expect("serialize backup");
-    val["retention"] = retention_to_explicit_json(&backup.retention);
-    serde_json::to_string(&val).expect("serialize backup json")
-}
-
-fn add_backup_explicit(
-    client: &KesticClient,
-    bus_name: &str,
-    backup: &Backup,
-) -> Result<String, zbus::Error> {
-    let json = backup_to_explicit_json(backup);
-    let conn = client.connection().clone();
-    let bus = bus_name.to_string();
-    block_on(async move {
-        let proxy =
-            zbus::Proxy::new(&conn, bus.as_str(), KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1).await?;
-        proxy.call("AddBackup", &(json,)).await
-    })
-}
-
-fn update_backup_explicit(
-    client: &KesticClient,
-    bus_name: &str,
-    backup: &Backup,
-) -> Result<(), zbus::Error> {
-    let json = backup_to_explicit_json(backup);
-    let revision = common::revision::backup_revision(client, backup);
-    let conn = client.connection().clone();
-    let bus = bus_name.to_string();
-    block_on(async move {
-        let proxy =
-            zbus::Proxy::new(&conn, bus.as_str(), KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1).await?;
-        let _new_revision: String = proxy.call("UpdateBackup", &(json, revision)).await?;
-        Ok(())
-    })
-}
-
-fn spawn_daemon_on_bus(
-    root: &Path,
-    sub_dir: &Path,
-    bus_name: &str,
-    restic_path: &Path,
-    mount_inspector: Option<Arc<dyn kestic_core::mount::MountInspector>>,
-    assume_sni_available: bool,
-) -> M3Daemon {
-    // `sub_dir` is absolute, so it replaces `root` in the sandbox path.
-    let sub = sub_dir.to_string_lossy();
-    spawn_m3_daemon(
-        root,
-        M3DaemonOpts {
-            mount_inspector,
-            assume_sni_available,
-            ..M3DaemonOpts::on_request(&sub, bus_name, restic_path)
-        },
-    )
-}
-
-fn wait_for_run_finished(signals: &KesticSignalCollector, run_id: &str, timeout: Duration) -> Run {
-    let captured = signals.wait_until(timeout, |sigs| {
-        sigs.iter().any(|s| {
-            if let CapturedKesticSignal::RunUpdated(json) = s
-                && let Ok(run) = serde_json::from_str::<Run>(json)
-            {
-                return run.id().as_str() == run_id && run.status() != RunStatus::Running;
-            }
-            false
-        })
-    });
-    captured
-        .iter()
-        .rev()
-        .find_map(|s| {
-            if let CapturedKesticSignal::RunUpdated(json) = s
-                && let Ok(run) = serde_json::from_str::<Run>(json)
-                && run.id().as_str() == run_id
-                && run.status() != RunStatus::Running
-            {
-                return Some(run);
-            }
-            None
-        })
-        .expect("finished RunUpdated signal")
-}
+use std::time::Duration;
+use time::OffsetDateTime;
+use time::macros::datetime;
+use zbus::block_on;
 
 /// A `restic backup --stdin` holding a non-exclusive lock; its stdin closes before the process
 /// is killed (fields drop in declaration order).
@@ -230,323 +127,6 @@ fn is_running_as_root() -> bool {
         .arg("-u")
         .output()
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
-}
-
-/// AC-M2-02-5, AC-M2-02-6 & AC-M3-14-8: `UpdateBackup` validates in `core` before writing
-/// `config.toml` (leaving it unchanged on invalid input) and regenerates exclude files on save.
-#[test]
-fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_excludes() {
-    run_isolated_test(
-        "ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_excludes",
-        "KESTIC_M2_S02_EXCLUDES",
-        |root| {
-            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-            let daemon = spawn_daemon_on_bus(root, root, KESTIC_BUS_NAME, &restic_bin, None, true);
-            let client = &daemon.client;
-
-            let cfg_path = root.join("cfg").join("kestic").join("config.toml");
-            let state_dir = root.join("state").join("kestic");
-            let repo_dir = root.join("repo-excl");
-            let src_dir = root.join("home").join("docs");
-            let home_sub_excl = root.join("home").join("Downloads");
-            let outside_excl = root.join("external-cache");
-            fs::create_dir_all(&repo_dir).expect("mkdir repo");
-            fs::create_dir_all(&src_dir).expect("mkdir src");
-            fs::create_dir_all(&home_sub_excl).expect("mkdir home downloads");
-            fs::create_dir_all(&outside_excl).expect("mkdir outside");
-
-            let dest = Destination::new(
-                "Local Excludes Repo",
-                DestinationKind::Local { path: repo_dir },
-            )
-            .expect("dest");
-            connect_local_repo(client, &restic_bin, &dest);
-
-            let mut backup =
-                Backup::new("Docs", Source::folder(&src_dir), dest.id).expect("valid backup");
-            backup.excludes = ExcludeRules::from_text("*.log");
-            let backup_id_str = client.add_backup(&backup).expect("AddBackup");
-            let backup_id = kestic_core::model::BackupId::parse(&backup_id_str).expect("backup id");
-            let excl_file = exclude_file_path(&state_dir, &backup_id);
-
-            assert_eq!(
-                fs::read_to_string(&excl_file).expect("initial exclude file"),
-                "*.log\n"
-            );
-
-            // AC-M2-02-5: Valid UpdateBackup writes config.toml and regenerates `<state>/excludes/<backup-id>.txt`.
-            let mut updated = backup;
-            updated.excludes = ExcludeRules {
-                folders: vec![
-                    home_sub_excl.to_string_lossy().into_owned(),
-                    outside_excl.to_string_lossy().into_owned(),
-                ],
-                lines: vec!["*.tmp".to_string(), "**/build/**".to_string()],
-                exclude_caches: true,
-                exclude_trash: true,
-                exclude_larger_than: Some("250M".to_string()),
-                ignore_case: false,
-                exclude_if_present: vec![".nobackup".to_string()],
-                ..ExcludeRules::default()
-            };
-            client
-                .update_backup_now(&updated)
-                .expect("UpdateBackup valid excludes");
-
-            let persisted = load_config(&cfg_path).expect("reload config.toml");
-            assert_eq!(persisted.backups.len(), 1);
-            assert_eq!(
-                persisted.backups[0].excludes.folders,
-                vec![
-                    "$HOME/Downloads".to_string(),
-                    outside_excl.to_string_lossy().into_owned(),
-                ]
-            );
-            assert_eq!(
-                persisted.backups[0].excludes.lines,
-                vec!["*.tmp".to_string(), "**/build/**".to_string()]
-            );
-            assert!(persisted.backups[0].excludes.exclude_caches);
-            assert_eq!(
-                persisted.backups[0].excludes.exclude_larger_than.as_deref(),
-                Some("250M")
-            );
-            assert_eq!(
-                persisted.backups[0].excludes.exclude_if_present,
-                vec![".nobackup".to_string()]
-            );
-
-            let regenerated = fs::read_to_string(&excl_file).expect("regenerated exclude file");
-            assert!(regenerated.contains("$HOME/Downloads\n"), "{regenerated}");
-            assert!(
-                regenerated.contains(&format!("{}\n", outside_excl.display())),
-                "{regenerated}"
-            );
-            assert!(
-                regenerated.contains("$HOME/.local/share/Trash\n"),
-                "{regenerated}"
-            );
-            assert!(regenerated.contains("**/.Trash-*\n"), "{regenerated}");
-            assert!(regenerated.contains("*.tmp\n"), "{regenerated}");
-            assert!(regenerated.contains("**/build/**\n"), "{regenerated}");
-            assert!(!regenerated.contains("*.log\n"), "{regenerated}");
-
-            // Verify TestExcludePath & LintExcludes D-Bus helpers.
-            let test_res = client
-                .test_exclude_path(&backup_id_str, &updated.excludes, "proj/build/out.o")
-                .expect("TestExcludePath");
-            assert!(!test_res.included, "build artifact must be excluded");
-
-            let shadowed = ExcludeRules::from_text("dir\n!dir/inner");
-            let lints = client.lint_excludes(&shadowed).expect("LintExcludes");
-            assert_eq!(lints.len(), 1);
-            assert_eq!(lints[0].suggested_fix, "dir/*");
-
-            // AC-M2-02-6: Invalid UpdateBackup rejected by core, config.toml & exclude file untouched.
-            let cfg_before = fs::read(&cfg_path).expect("read config bytes");
-            let excl_before = fs::read(&excl_file).expect("read exclude bytes");
-
-            let mut invalid_size = updated.clone();
-            invalid_size.excludes.exclude_larger_than = Some("0M".to_string());
-            let err1 = client
-                .update_backup_now(&invalid_size)
-                .expect_err("zero exclude_larger_than must fail");
-            assert_dbus_error_name(&err1, "net.daester.Kestic.Error.InvalidInput");
-            assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
-            assert_eq!(fs::read(&excl_file).expect("excl unchanged"), excl_before);
-
-            let mut invalid_marker = updated.clone();
-            invalid_marker.excludes.exclude_if_present = vec!["   ".to_string()];
-            let err2 = client
-                .update_backup_now(&invalid_marker)
-                .expect_err("blank exclude_if_present must fail");
-            assert_dbus_error_name(&err2, "net.daester.Kestic.Error.InvalidInput");
-            assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
-            assert_eq!(fs::read(&excl_file).expect("excl unchanged"), excl_before);
-
-            let mut invalid_newline_folder = updated;
-            invalid_newline_folder.excludes.folders = vec!["bad\nfolder".to_string()];
-            let err3 = client
-                .update_backup_now(&invalid_newline_folder)
-                .expect_err("newline in folder rule must fail");
-            assert_dbus_error_name(&err3, "net.daester.Kestic.Error.InvalidInput");
-            assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
-            assert_eq!(fs::read(&excl_file).expect("excl unchanged"), excl_before);
-
-            daemon.stop();
-        },
-    );
-}
-
-fn verify_dry_run_with_excludes(client: &KesticClient, backup_id: &str, label: &str) {
-    // AC-M2-04-1: StartBackupDryRun against real repo with excludes -> matches dry-run, 0 snapshots.
-    let preview_id = client
-        .start_backup_dry_run(backup_id, None)
-        .expect("StartBackupDryRun");
-    let status = wait_for_value(
-        Duration::from_secs(20),
-        &format!("[{label}] dry-run"),
-        || {
-            client
-                .get_backup_dry_run_status(&preview_id)
-                .expect("GetBackupDryRunStatus")
-        },
-        |st| st.state != "running",
-    );
-    assert_eq!(status.state, "done", "[{label}] dry-run failed: {status:?}");
-    let res = status.result.expect("dry-run result");
-    assert!(!res.cancelled, "[{label}]");
-    assert_eq!(res.total_files, 2, "[{label}] res={res:?}");
-    assert!(res.total_bytes >= 22, "[{label}] res={res:?}");
-    assert!(
-        res.files.iter().any(|f| f.ends_with("keep.txt")),
-        "[{label}] files={:?}",
-        res.files
-    );
-    assert!(
-        res.files.iter().any(|f| f.ends_with("doc.txt")),
-        "[{label}] files={:?}",
-        res.files
-    );
-    assert!(
-        !res.files.iter().any(|f| f.ends_with("skip.tmp")),
-        "[{label}] excluded file leaked into dry-run: {:?}",
-        res.files
-    );
-
-    // Verify draft exclude override works without mutating config.toml.
-    let draft_excludes = ExcludeRules::from_text("*.tmp\nsub");
-    let draft_preview_id = client
-        .start_backup_dry_run(backup_id, Some(&draft_excludes))
-        .expect("StartBackupDryRun with draft excludes");
-    let draft_status = wait_for_value(
-        Duration::from_secs(20),
-        &format!("[{label}] draft dry-run"),
-        || {
-            client
-                .get_backup_dry_run_status(&draft_preview_id)
-                .expect("GetBackupDryRunStatus draft")
-        },
-        |st| st.state != "running",
-    );
-    assert_eq!(draft_status.state, "done", "[{label}] {draft_status:?}");
-    let draft_res = draft_status.result.expect("draft dry-run result");
-    assert_eq!(draft_res.total_files, 1, "[{label}] {draft_res:?}");
-
-    // No snapshot was created by dry-runs.
-    let snaps = client
-        .list_backup_snapshots(backup_id)
-        .expect("ListBackupSnapshots");
-    assert!(
-        snaps.current_snapshots.is_empty(),
-        "[{label}] dry-run must create 0 snapshots: {:?}",
-        snaps.current_snapshots
-    );
-}
-
-fn verify_stopped_rest_server_preflight(
-    sub: &Path,
-    restic_bin: &Path,
-    client: &KesticClient,
-    server: &mut RestServerGuard,
-    backup_id: &str,
-    label: &str,
-) {
-    // AC-M2-04-3: Stop rest-server, install restic spy -> preflight fails <= 15s, unreachable, 0 restic.
-    let (spy_script, spy_marker) = install_marker_spy(sub, "restic-dryrun-spy", restic_bin);
-    let prov = client
-        .set_restic_provider(&ResticProvider::Custom { path: spy_script })
-        .expect("install restic spy");
-    assert!(prov.valid);
-
-    server.stop();
-    let start = Instant::now();
-    let fail_preview_id = client
-        .start_backup_dry_run(backup_id, None)
-        .expect("StartBackupDryRun against stopped server");
-    let fail_status = wait_for_value(
-        Duration::from_secs(15),
-        &format!("[{label}] stopped rest-server preflight within 15s"),
-        || {
-            client
-                .get_backup_dry_run_status(&fail_preview_id)
-                .expect("GetBackupDryRunStatus stopped")
-        },
-        |st| st.state != "running",
-    );
-    let elapsed = start.elapsed();
-    assert!(
-        elapsed <= Duration::from_secs(15),
-        "[{label}] preflight took {elapsed:?} (> 15s)"
-    );
-    assert_eq!(
-        fail_status.state, "error",
-        "[{label}] expected error on stopped server: {fail_status:?}"
-    );
-    assert_eq!(
-        fail_status
-            .error_kind
-            .map(kestic_i18n::codes::ErrorKind::as_str),
-        Some("destination_unreachable"),
-        "[{label}] unexpected error: {fail_status:?}"
-    );
-    assert!(
-        !spy_marker.exists(),
-        "[{label}] zero restic process must be spawned on unreachable preflight"
-    );
-}
-
-fn run_dry_run_and_stopped_server_case(root: &Path, label: &str, restic_bin: &Path) {
-    let sub = root.join(label);
-    let rest_data = sub.join("rest-data");
-    let src_dir = sub.join("src-dry");
-    fs::create_dir_all(&src_dir).expect("mkdir src");
-    fs::create_dir_all(src_dir.join("sub")).expect("mkdir sub");
-    fs::write(src_dir.join("keep.txt"), b"alpha 12345\n").expect("write keep");
-    fs::write(src_dir.join("sub").join("doc.txt"), b"beta 67890\n").expect("write doc");
-    fs::write(src_dir.join("skip.tmp"), b"should be excluded\n").expect("write tmp");
-
-    let mut server = RestServerGuard::start_with_auth(&rest_data);
-    let bus_name = test_bus_name("M2DryRun_", label);
-    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin, None, true);
-    let client = &daemon.client;
-
-    let dest = Destination::new(
-        format!("REST DryRun ({label})"),
-        DestinationKind::Rest {
-            url: server.url.clone(),
-            username: Some("alice".to_string()),
-        },
-    )
-    .expect("dest");
-    connect_rest_repo(client, restic_bin, &server, &dest);
-
-    let mut backup = Backup::new(
-        format!("DryRun Docs ({label})"),
-        Source::folder(&src_dir),
-        dest.id,
-    )
-    .expect("backup");
-    backup.excludes = ExcludeRules::from_text("*.tmp");
-    let backup_id = client.add_backup(&backup).expect("AddBackup");
-
-    verify_dry_run_with_excludes(client, &backup_id, label);
-    verify_stopped_rest_server_preflight(&sub, restic_bin, client, &mut server, &backup_id, label);
-
-    daemon.stop();
-}
-
-#[test]
-fn ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight() {
-    run_isolated_test(
-        "ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight",
-        "KESTIC_M2_S04_DRYRUN",
-        |root| {
-            for (label, restic_bin) in restic_binaries_latest() {
-                run_dry_run_and_stopped_server_case(root, label, &restic_bin);
-            }
-        },
-    );
 }
 
 fn verify_retention_preview_under_lock(
@@ -639,7 +219,7 @@ fn verify_retention_update_validation(
         serde_json::from_str(&backup_to_explicit_json(backup)).expect("backup json");
     invalid_dur_val["retention"] = serde_json::json!({ "keep_within": "30x" });
     let invalid_dur_json = invalid_dur_val.to_string();
-    let revision = common::revision::backup_revision(client, backup);
+    let revision = backup_revision(client, backup);
     let conn = client.connection().clone();
     let bus = bus_name.to_string();
     let err_dur: Result<(), zbus::Error> = block_on(async move {
@@ -696,14 +276,14 @@ fn run_retention_preview_and_update_case(root: &Path, label: &str, restic_bin: &
     // Produce 2 distinct snapshots so retention preview has keep + remove items.
     let run1 = client.start_backup(&backup_id).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &run1, Duration::from_secs(20)).status(),
+        wait_for_run_finished_signal(&signals, &run1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
     fs::write(src_dir.join("file2.txt"), b"snapshot 2\n").expect("write file2");
     let run2 = client.start_backup(&backup_id).expect("StartBackup 2");
     assert_eq!(
-        wait_for_run_finished(&signals, &run2, Duration::from_secs(20)).status(),
+        wait_for_run_finished_signal(&signals, &run2, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -779,14 +359,14 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes() {
                 fs::write(src_dir.join("a.txt"), b"v1\n").expect("write a");
                 let r1 = client.start_backup(&backup_id).expect("StartBackup 1");
                 assert_eq!(
-                    wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
+                    wait_for_run_finished_signal(&signals, &r1, Duration::from_secs(20)).status(),
                     RunStatus::Ok
                 );
 
                 fs::write(src_dir.join("b.txt"), b"v2\n").expect("write b");
                 let r2 = client.start_backup(&backup_id).expect("StartBackup 2");
                 assert_eq!(
-                    wait_for_run_finished(&signals, &r2, Duration::from_secs(20)).status(),
+                    wait_for_run_finished_signal(&signals, &r2, Duration::from_secs(20)).status(),
                     RunStatus::Ok
                 );
                 assert_eq!(
@@ -808,7 +388,7 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes() {
 
                 fs::write(src_dir.join("c.txt"), b"v3\n").expect("write c");
                 let r3 = client.start_backup(&backup_id).expect("StartBackup 3");
-                let finished = wait_for_run_finished(&signals, &r3, Duration::from_secs(20));
+                let finished = wait_for_run_finished_signal(&signals, &r3, Duration::from_secs(20));
                 assert_eq!(finished.status(), RunStatus::Ok, "[{label}] {finished:?}");
                 assert_eq!(finished.exit_code(), Some(0), "[{label}]");
 
@@ -887,7 +467,7 @@ fn run_backup_with_unreadable_file<'a>(
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).expect("chmod 000");
 
     let r2 = client.start_backup(backup_id_str).expect("StartBackup 2");
-    let fin2 = wait_for_run_finished(signals, &r2, Duration::from_secs(20));
+    let fin2 = wait_for_run_finished_signal(signals, &r2, Duration::from_secs(20));
     assert_eq!(fin2.status(), RunStatus::Warning, "[{label}] {fin2:?}");
     assert_eq!(fin2.exit_code(), Some(3), "[{label}]");
     let detail = client.get_run_detail(&r2).expect("GetRunDetail 2");
@@ -989,7 +569,7 @@ fn verify_unreadable_files_are_listed_and_excludable(run: &Exit3Run<'_>) {
     let r3 = client
         .start_backup(run.backup_id_str)
         .expect("StartBackup 3");
-    let fin3 = wait_for_run_finished(run.signals, &r3, Duration::from_secs(20));
+    let fin3 = wait_for_run_finished_signal(run.signals, &r3, Duration::from_secs(20));
     assert_eq!(fin3.status(), RunStatus::Ok, "[{label}] {fin3:?}");
     assert_eq!(fin3.exit_code(), Some(0), "[{label}]");
     let detail3 = client.get_run_detail(&r3).expect("GetRunDetail 3");
@@ -1040,7 +620,7 @@ fn run_exit_3_case(
     // Run 1 produces 1 clean snapshot.
     let r1 = client.start_backup(&backup_id_str).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
+        wait_for_run_finished_signal(&signals, &r1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -1124,7 +704,7 @@ fn verify_exit_11_under_non_exclusive_lock(ctx: &Lock11Ctx<'_>) {
         .client
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 2");
-    let fin2 = wait_for_run_finished(ctx.signals, &r2, Duration::from_secs(20));
+    let fin2 = wait_for_run_finished_signal(ctx.signals, &r2, Duration::from_secs(20));
     assert_eq!(fin2.status(), RunStatus::Warning, "[{label}] {fin2:?}");
     assert_eq!(fin2.exit_code(), Some(0), "[{label}] backup exited 0");
 
@@ -1187,7 +767,7 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .client
         .run_destination_maintenance(ctx.dest_id)
         .expect("RunDestinationMaintenance");
-    let maint_fin = wait_for_run_finished(ctx.signals, &maint_id, Duration::from_secs(20));
+    let maint_fin = wait_for_run_finished_signal(ctx.signals, &maint_id, Duration::from_secs(20));
     assert_eq!(maint_fin.status(), RunStatus::Ok, "[{label}] {maint_fin:?}");
     assert!(
         matches!(maint_fin.kind(), RunKind::Maintenance),
@@ -1217,7 +797,7 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .client
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 3");
-    let fin3 = wait_for_run_finished(ctx.signals, &r3, Duration::from_secs(20));
+    let fin3 = wait_for_run_finished_signal(ctx.signals, &r3, Duration::from_secs(20));
     assert_eq!(fin3.status(), RunStatus::Warning, "[{label}]");
     assert!(
         ctx.client.get_state().expect("GetState").backups[0].pending_forget,
@@ -1230,7 +810,7 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .client
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 4");
-    let fin4 = wait_for_run_finished(ctx.signals, &r4, Duration::from_secs(20));
+    let fin4 = wait_for_run_finished_signal(ctx.signals, &r4, Duration::from_secs(20));
     assert_eq!(fin4.status(), RunStatus::Ok, "[{label}] {fin4:?}");
     assert!(
         !ctx.client
@@ -1287,7 +867,7 @@ fn run_lock11_case(root: &Path, label: &str, restic_bin: &Path) {
     // Initial backup -> 1 snapshot, Ok.
     let r1 = client.start_backup(&backup_id_str).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
+        wait_for_run_finished_signal(&signals, &r1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -1373,7 +953,7 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error() {
                 );
 
                 let r1 = client.start_backup(&backup_id).expect("StartBackup");
-                let fin = wait_for_run_finished(&signals, &r1, Duration::from_secs(20));
+                let fin = wait_for_run_finished_signal(&signals, &r1, Duration::from_secs(20));
                 assert_eq!(fin.status(), RunStatus::Error, "[{label}] {fin:?}");
                 assert_eq!(fin.exit_code(), Some(1), "[{label}]");
 
@@ -1412,305 +992,332 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error() {
     );
 }
 
-struct DriveTestCtx<'a> {
-    client: &'a KesticClient,
-    client_conn: &'a Connection,
-    sni_svc: &'a str,
-    signals: &'a KesticSignalCollector,
-    notif_capture: &'a common::NotificationCapture,
-    fake_inspector: &'a FakeMountInspector,
-    drive_mount: &'a Path,
-    root_only_mountinfo: &'a str,
-    mounted_mountinfo: &'a str,
-    backup_id: &'a str,
-    spy_marker: &'a Path,
-}
-
-fn install_drive_restic_spy(root: &Path, real_restic: &Path, client: &KesticClient) -> PathBuf {
-    let (spy_script, spy_marker) = install_marker_spy(root, "drive-restic-spy", real_restic);
-    client
-        .set_restic_provider(&ResticProvider::Custom { path: spy_script })
-        .expect("install spy");
-    spy_marker
-}
-
-fn verify_drive_available_and_unmounted_block(ctx: &DriveTestCtx<'_>) {
-    // Initially mounted & non-empty -> available and tray item enabled.
-    let avail_ok = ctx
-        .client
-        .check_availability(true)
-        .expect("CheckAvailability");
-    assert!(avail_ok.backups[0].source_available);
-    assert!(avail_ok.backups[0].available);
-    assert_eq!(avail_ok.backups[0].blocked_reason, None);
-    let menu_ok = fetch_dbusmenu_items(ctx.client_conn, ctx.sni_svc);
-    let item_ok = menu_ok
-        .iter()
-        .find(|m| m.label.starts_with("USB Photos"))
-        .expect("tray item USB Photos");
-    assert!(item_ok.enabled);
-
-    // AC-M2-09-1: Unmount drive -> CheckAvailability marks unavailable, tray item disabled.
-    ctx.fake_inspector.update(|st| {
-        st.mountinfo = ctx.root_only_mountinfo.to_string();
-    });
-    let avail_unmounted = ctx
-        .client
-        .check_availability(true)
-        .expect("CheckAvailability unmounted");
-    assert!(!avail_unmounted.backups[0].source_available);
-    assert!(!avail_unmounted.backups[0].available);
-    assert_eq!(
-        avail_unmounted.backups[0]
-            .blocked_reason
-            .map(kestic_i18n::codes::BlockedReason::as_str),
-        Some(BlockedReason::SourceUnavailable.as_str())
-    );
-    assert_eq!(
-        avail_unmounted.backups[0]
-            .source_status
-            .map(kestic_i18n::codes::SourceStatus::as_str),
-        Some("drive_not_mounted"),
-        "{:?}",
-        avail_unmounted.backups[0]
-    );
-    let menu_unmounted = fetch_dbusmenu_items(ctx.client_conn, ctx.sni_svc);
-    let item_unmounted = menu_unmounted
-        .iter()
-        .find(|m| m.label.starts_with("USB Photos"))
-        .expect("tray item USB Photos");
-    assert!(
-        !item_unmounted.enabled,
-        "tray menu item must be disabled when drive is unmounted"
-    );
-
-    // AC-M2-09-1 / 09-2: StartBackup returns ManualRunBlocked(source_unavailable) & 0 restic process.
-    ctx.signals.clear();
-    ctx.notif_capture.clear();
-    let err_unmounted = ctx
-        .client
-        .start_backup(ctx.backup_id)
-        .expect_err("StartBackup while unmounted must fail");
-    assert_dbus_error_name(&err_unmounted, "net.daester.Kestic.Error.ManualRunBlocked");
-    assert!(
-        !ctx.spy_marker.exists(),
-        "zero restic process when unmounted"
-    );
-    ctx.signals.wait_until(Duration::from_secs(3), |sigs| {
-        sigs.iter().any(|s| {
-            matches!(
-                s,
-                CapturedKesticSignal::ManualRunBlocked { backup_id: b, reason }
-                if b == ctx.backup_id && reason == BlockedReason::SourceUnavailable.as_str()
-            )
+/// Starts a backup run and waits until it has ended.
+fn run_to_end(client: &KesticClient, backup_id: &BackupId) -> Run {
+    let run_id = client
+        .start_backup(backup_id.as_str())
+        .expect("StartBackup");
+    let state = wait_for_state(client, Duration::from_secs(30), "run ended", |s| {
+        s.recent_runs.iter().any(|r| {
+            r.id().as_str() == run_id
+                && matches!(
+                    r.status(),
+                    RunStatus::Ok | RunStatus::Warning | RunStatus::Error
+                )
         })
     });
+    state
+        .recent_runs
+        .into_iter()
+        .find(|r| r.id().as_str() == run_id)
+        .expect("ended run")
 }
 
-fn verify_drive_mismatch_empty_and_race_recovery(ctx: &DriveTestCtx<'_>) {
-    // Also verify DriveMismatch (different UUID mounted) & DriveEmpty block StartBackup with 0 restic.
-    ctx.fake_inspector.update(|st| {
-        st.mountinfo = ctx.mounted_mountinfo.to_string();
-        st.device_uuids.insert(
-            "/dev/sdb1".to_string(),
-            ("UUID-OTHER-999".to_string(), Some("OtherUSB".to_string())),
-        );
-    });
-    let avail_mismatch = ctx
-        .client
-        .check_availability(true)
-        .expect("CheckAvailability mismatch");
-    assert!(!avail_mismatch.backups[0].available);
-    assert_eq!(
-        avail_mismatch.backups[0]
-            .blocked_reason
-            .map(kestic_i18n::codes::BlockedReason::as_str),
-        Some(BlockedReason::SourceUnavailable.as_str())
-    );
-    let err_mismatch = ctx
-        .client
-        .start_backup(ctx.backup_id)
-        .expect_err("StartBackup on wrong drive must fail");
-    assert_dbus_error_name(&err_mismatch, "net.daester.Kestic.Error.ManualRunBlocked");
-    assert!(
-        !ctx.spy_marker.exists(),
-        "zero restic process on wrong drive"
-    );
+/// The arguments after the subcommand `forget`.
+fn after_forget(cmd: &CommandRecord) -> Vec<String> {
+    let pos = cmd
+        .args
+        .iter()
+        .position(|a| a == "forget")
+        .unwrap_or_else(|| panic!("no forget in {:?}", cmd.args));
+    cmd.args[pos + 1..].to_vec()
+}
 
-    ctx.fake_inspector.update(|st| {
-        st.device_uuids.insert(
-            "/dev/sdb1".to_string(),
-            ("UUID-DRIVE-001".to_string(), Some("MyUSB".to_string())),
-        );
-        st.empty_dirs.insert(ctx.drive_mount.to_path_buf(), true);
-    });
-    let avail_empty = ctx
-        .client
-        .check_availability(true)
-        .expect("CheckAvailability empty");
-    assert!(!avail_empty.backups[0].available);
-    assert_eq!(
-        avail_empty.backups[0]
-            .blocked_reason
-            .map(kestic_i18n::codes::BlockedReason::as_str),
-        Some(BlockedReason::SourceUnavailable.as_str())
-    );
-    let err_empty = ctx
-        .client
-        .start_backup(ctx.backup_id)
-        .expect_err("StartBackup on empty drive mount must fail");
-    assert_dbus_error_name(&err_empty, "net.daester.Kestic.Error.ManualRunBlocked");
-    assert!(
-        !ctx.spy_marker.exists(),
-        "zero restic process on empty drive"
-    );
+/// AC-M6-17-4: after a backup run whose retention removed a snapshot, the run detail and the
+/// run history (a) show both calls, `forget --dry-run --json …` and `forget <id…>`, each with
+/// its start time and exit code, and (b) no shown command contains the repository password.
+#[test]
+fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
+    run_isolated_test(
+        "ac_m6_17_4_run_detail_shows_plan_and_forget",
+        "KESTIC_M6_17_4_INNER",
+        |root| {
+            for variant in restic_variants_latest() {
+                let label = variant.label;
+                let sub = variant.sub("M6R4");
+                let bus = variant.bus_name("M6R4");
+                let daemon =
+                    spawn_test_daemon(root, TestDaemonOpts::on_request(&sub, &bus, &variant.bin));
+                let client = &daemon.client;
+                let (dest, password) = add_local_destination(
+                    client,
+                    &variant.bin,
+                    &root.join(&sub).join("repo"),
+                    "Repo",
+                    |_| {},
+                );
+                let src_dir = root.join(&sub).join("src");
+                let backup = add_folder_backup(client, &src_dir, &dest.id, "Docs", |b| {
+                    b.schedule = Schedule::ManualOnly;
+                    b.retention = RetentionPolicy {
+                        keep_last: Some(KeepCount::Count(1)),
+                        ..RetentionPolicy::empty()
+                    };
+                });
 
-    // AC-M2-09-2: Mounted at display time (cached available), then unmounted right before click ->
-    // StartBackup still performs live check, returns ManualRunBlocked(source_unavailable), 0 restic.
-    ctx.fake_inspector.update(|st| {
-        st.mountinfo = ctx.mounted_mountinfo.to_string();
-        st.empty_dirs.clear();
-    });
-    let avail_remounted = ctx
-        .client
-        .check_availability(true)
-        .expect("CheckAvailability remounted");
-    assert!(avail_remounted.backups[0].available);
+                let first = run_to_end(client, &backup.id);
+                assert_eq!(
+                    first.status(),
+                    RunStatus::Ok,
+                    "{label}: first run {first:?}"
+                );
+                let first_snapshot = first
+                    .stats()
+                    .as_ref()
+                    .and_then(|s| s.snapshot_id.clone())
+                    .expect("first snapshot ID");
+                fs::write(src_dir.join("data.txt"), "second").expect("change source");
+                let second = run_to_end(client, &backup.id);
+                assert_eq!(
+                    second.status(),
+                    RunStatus::Ok,
+                    "{label}: second run {second:?}"
+                );
 
-    // Unmount silently without calling CheckAvailability.
-    ctx.fake_inspector.update(|st| {
-        st.mountinfo = ctx.root_only_mountinfo.to_string();
-    });
-    ctx.signals.clear();
-    let err_race = ctx
-        .client
-        .start_backup(ctx.backup_id)
-        .expect_err("StartBackup after unmount before click must fail");
-    assert_dbus_error_name(&err_race, "net.daester.Kestic.Error.ManualRunBlocked");
-    assert!(
-        !ctx.spy_marker.exists(),
-        "zero restic process on pre-click unmount"
+                let detail = client
+                    .get_run_detail(second.id().as_str())
+                    .expect("GetRunDetail");
+                let commands = &detail.run.commands();
+                assert_eq!(
+                    commands.len(),
+                    3,
+                    "{label}: (a) backup, plan and forget: {commands:?}"
+                );
+                let (plan, forget) = (&commands[1], &commands[2]);
+                let plan_args = after_forget(plan);
+                assert!(
+                    plan_args.iter().any(|a| a == "--dry-run")
+                        && plan.args.iter().any(|a| a == "--json"),
+                    "{label}: (a) the plan is `forget --dry-run --json`: {:?}",
+                    plan.args
+                );
+                assert_has_flag_pair(&plan_args, "--tag", &backup.tag());
+                assert_eq!(
+                    after_forget(forget),
+                    vec![first_snapshot.as_str().to_owned()],
+                    "{label}: (a) `forget <id…>` names the removed snapshot"
+                );
+                let started = detail.run.started_at();
+                let finished = detail.run.finished_at().expect("finished run");
+                for cmd in [plan, forget] {
+                    assert!(
+                        cmd.started_at >= started && cmd.started_at <= finished,
+                        "{label}: (a) start time within the run: {cmd:?}"
+                    );
+                    assert_eq!(cmd.exit_code, 0, "{label}: (a) exit code: {cmd:?}");
+                }
+                assert!(
+                    plan.started_at <= forget.started_at,
+                    "{label}: (a) the plan starts first"
+                );
+                let shown = &detail.transparent_commands;
+                assert_eq!(
+                    shown.len(),
+                    3,
+                    "{label}: (a) three shown commands: {shown:?}"
+                );
+                assert!(
+                    shown[1].contains(" forget ") && shown[1].contains("--dry-run"),
+                    "{label}: (a) the plan is shown: {}",
+                    shown[1]
+                );
+                assert!(
+                    shown[2].contains(" forget ") && shown[2].contains(first_snapshot.as_str()),
+                    "{label}: (a) `forget <id…>` is shown: {}",
+                    shown[2]
+                );
+                for text in shown
+                    .iter()
+                    .cloned()
+                    .chain(commands.iter().flat_map(|c| c.args.clone()))
+                {
+                    assert!(
+                        !text.contains(&password),
+                        "{label}: (b) no repository password in a shown command"
+                    );
+                }
+
+                let run_id: RunId = second.id().clone();
+                daemon.stop();
+                let (_, state_dir) = daemon_paths(root, &sub);
+                let stored = RunHistory::open(&state_dir)
+                    .expect("open run history")
+                    .get_run(&run_id)
+                    .expect("read run history")
+                    .expect("run in history");
+                assert_eq!(
+                    &stored.commands(),
+                    commands,
+                    "{label}: (a) the history holds the same calls with time and exit code"
+                );
+            }
+        },
     );
-    ctx.signals.wait_until(Duration::from_secs(3), |sigs| {
-        sigs.iter().any(|s| {
-            matches!(
-                s,
-                CapturedKesticSignal::ManualRunBlocked { backup_id: b, reason }
-                if b == ctx.backup_id && reason == BlockedReason::SourceUnavailable.as_str()
-            )
-        })
-    });
+}
 
-    // Once remounted, StartBackup runs normally and completes Ok.
-    ctx.fake_inspector.update(|st| {
-        st.mountinfo = ctx.mounted_mountinfo.to_string();
-    });
-    let run_id = ctx
-        .client
-        .start_backup(ctx.backup_id)
-        .expect("StartBackup once remounted");
-    let fin = wait_for_run_finished(ctx.signals, &run_id, Duration::from_secs(20));
-    assert_eq!(fin.status(), RunStatus::Ok);
+const START: OffsetDateTime = datetime!(2026-12-10 09:00:00 UTC);
+const TIMEOUT: Duration = Duration::from_secs(90);
+
+fn create_untagged_snapshot(
+    restic: &Path,
+    repo: &Path,
+    password: &str,
+    source: &Path,
+    time_str: &str,
+) {
+    let out = Command::new(restic)
+        .env("RESTIC_REPOSITORY", repo)
+        .env("RESTIC_PASSWORD", password)
+        .args([
+            "backup",
+            source.to_str().expect("utf8 path"),
+            "--host",
+            "legacy-host",
+            "--time",
+            time_str,
+        ])
+        .output()
+        .expect("run restic backup");
     assert!(
-        ctx.spy_marker.exists(),
-        "restic must run when drive is mounted"
+        out.status.success(),
+        "raw restic backup failed: {}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }
 
 #[test]
-fn ac_m2_09_1_and_09_2_drive_source_availability_and_manual_run_blocked() {
+fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
     run_isolated_test(
-        "ac_m2_09_1_and_09_2_drive_source_availability_and_manual_run_blocked",
-        "KESTIC_M2_S09_DRIVE",
+        "ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection",
+        "KESTIC_M8_547_3_INNER",
         |root| {
-            let watcher_conn = start_fake_sni_watcher();
-            let (_notif_conn, notif_capture) = start_fake_notifications();
-            let client_conn = block_on(Connection::session()).expect("session conn");
+            let _fakes = StdFakes::start();
+            let rig = DaemonRig::start(root, &latest_variant(), "docs", START, |_| {});
+            let fx = rig.add_backup("Home", |_| {});
+            let client = &rig.daemon.client;
+            let dest_id = fx.dest.id.as_str();
+            let restic_bin = &rig.variant.bin;
 
-            let (_, real_restic) = restic_binaries_latest().pop().expect("restic binary");
+            // Create 1 Kestic backup snapshot + explicit kestic-meta snapshot.
+            let run_id = client.start_backup(fx.backup.id.as_str()).expect("backup");
+            let b_run = wait_for_run_finished(client, &run_id, TIMEOUT);
+            assert_eq!(b_run.status(), RunStatus::Ok);
 
-            let repo_dir = root.join("repo-drive");
-            let drive_mount = root.join("mnt").join("usb_drive");
-            fs::create_dir_all(&repo_dir).expect("mkdir repo");
-            fs::create_dir_all(&drive_mount).expect("mkdir drive mount");
-            fs::write(drive_mount.join("photo.jpg"), b"jpeg-data\n").expect("write drive file");
+            let meta_src = root.join("meta-src");
+            fs::create_dir_all(&meta_src).expect("mkdir meta");
+            fs::write(meta_src.join("meta.json"), b"{}").expect("write meta");
+            let meta_tag = format!("kestic-meta:{}", fx.backup.id.as_str());
+            let meta_out = Command::new(restic_bin)
+                .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                .env("RESTIC_PASSWORD", &fx.password)
+                .args([
+                    "backup",
+                    meta_src.to_str().expect("utf8 path"),
+                    "--host",
+                    "legacy-host",
+                    "--tag",
+                    &meta_tag,
+                ])
+                .output()
+                .expect("create meta snap");
+            assert!(meta_out.status.success());
 
-            let root_only_mountinfo = "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n";
-            let mounted_mountinfo = format!(
-                "{root_only_mountinfo}35 20 8:17 / {} rw,relatime shared:2 - ext4 /dev/sdb1 rw\n",
-                drive_mount.display()
+            let legacy_src = root.join("legacy-src");
+            fs::create_dir_all(&legacy_src).expect("mkdir");
+
+            // Create 3 untagged snapshots in the same repo with the same host & path.
+            fs::write(legacy_src.join("a.txt"), b"v1").expect("write");
+            create_untagged_snapshot(
+                restic_bin,
+                &fx.repo_dir,
+                &fx.password,
+                &legacy_src,
+                "2026-11-01 10:00:00",
+            );
+            fs::write(legacy_src.join("a.txt"), b"v2").expect("write");
+            create_untagged_snapshot(
+                restic_bin,
+                &fx.repo_dir,
+                &fx.password,
+                &legacy_src,
+                "2026-11-02 10:00:00",
+            );
+            fs::write(legacy_src.join("a.txt"), b"v3").expect("write");
+            create_untagged_snapshot(
+                restic_bin,
+                &fx.repo_dir,
+                &fx.password,
+                &legacy_src,
+                "2026-11-03 10:00:00",
             );
 
-            let mut uuids = HashMap::new();
-            uuids.insert(
-                "/dev/sdb1".to_string(),
-                ("UUID-DRIVE-001".to_string(), Some("MyUSB".to_string())),
-            );
-            let fake_inspector = Arc::new(FakeMountInspector::new(FakeMountState {
-                mountinfo: mounted_mountinfo.clone(),
-                device_uuids: uuids,
-                empty_dirs: HashMap::new(),
-            }));
+            // (a) Default disabled: maintenance leaves all 3 untagged snapshots untouched.
+            let m1 = client
+                .run_destination_maintenance(dest_id)
+                .expect("maint disabled");
+            let m1_run = wait_for_run_finished(client, &m1, TIMEOUT);
+            assert_eq!(m1_run.status(), RunStatus::Ok);
+            let listed_before = client
+                .list_destination_snapshots(dest_id)
+                .expect("list before");
+            assert_eq!(listed_before.unassigned.len(), 3);
 
-            let daemon = spawn_daemon_on_bus(
-                root,
-                root,
-                KESTIC_BUS_NAME,
-                &real_restic,
-                Some(fake_inspector.clone()),
-                false,
-            );
-            let client = &daemon.client;
-            let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
-            let signals = KesticSignalCollector::start(
-                KESTIC_BUS_NAME,
-                KESTIC_OBJECT_PATH,
-                KESTIC_INTERFACE_V1,
-            );
-
-            let dest = Destination::new(
-                "Local Drive Repo",
-                DestinationKind::Local { path: repo_dir },
-            )
-            .expect("dest");
-            connect_local_repo(client, &real_restic, &dest);
-
-            // DetectSource recognizes mounted external filesystem as Drive with FS-UUID.
-            let detected = client
-                .detect_source(&drive_mount.to_string_lossy())
-                .expect("DetectSource");
-            assert_eq!(detected.kind, SourceKind::Drive);
-            assert_eq!(
-                detected.identity,
-                Some(SourceIdentity::FsUuid {
-                    fs_uuid: "UUID-DRIVE-001".to_string()
-                })
-            );
-            assert_eq!(detected.drive_label.as_deref(), Some("MyUSB"));
-
-            let backup = Backup::new("USB Photos", detected, dest.id).expect("drive backup");
-            let backup_id = client.add_backup(&backup).expect("AddBackup");
-
-            // Install restic spy AFTER the destination setup so any blocked StartBackup guarantees 0 restic invocations.
-            let spy_marker = install_drive_restic_spy(root, &real_restic, client);
-            let ctx = DriveTestCtx {
-                client,
-                client_conn: &client_conn,
-                sni_svc: &sni_svc,
-                signals: &signals,
-                notif_capture: &notif_capture,
-                fake_inspector: &fake_inspector,
-                drive_mount: &drive_mount,
-                root_only_mountinfo,
-                mounted_mountinfo: &mounted_mountinfo,
-                backup_id: &backup_id,
-                spy_marker: &spy_marker,
+            // (b) Enable opt-in untagged retention with keep_last = 1.
+            let cfg = UntaggedRetentionConfig {
+                enabled: true,
+                tag_filter: None,
+                policy: RetentionPolicy {
+                    keep_last: Some(KeepCount::Count(1)),
+                    ..RetentionPolicy::empty()
+                },
             };
+            client
+                .update_destination_untagged_retention(dest_id, &cfg)
+                .expect("enable untagged retention");
 
-            verify_drive_available_and_unmounted_block(&ctx);
-            verify_drive_mismatch_empty_and_race_recovery(&ctx);
+            let m2 = client
+                .run_destination_maintenance(dest_id)
+                .expect("maint enabled");
+            let m2_run = wait_for_run_finished(client, &m2, TIMEOUT);
+            assert_eq!(m2_run.status(), RunStatus::Ok);
 
-            daemon.stop();
+            // (c) Only 1 untagged snapshot remains; Kestic backup snapshot AND kestic-meta:*
+            // snapshots remain untouched in the repository.
+            let listed_after = client
+                .list_destination_snapshots(dest_id)
+                .expect("list after");
+            assert_eq!(listed_after.unassigned.len(), 1);
+            let backup_snaps = client
+                .list_backup_snapshots(fx.backup.id.as_str())
+                .expect("backup snaps");
+            assert_eq!(backup_snaps.current_snapshots.len(), 1);
+
+            let raw_out = Command::new(restic_bin)
+                .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                .env("RESTIC_PASSWORD", &fx.password)
+                .args(["snapshots", "--json"])
+                .output()
+                .expect("raw restic snapshots");
+            assert!(raw_out.status.success());
+            let raw_snaps: Vec<serde_json::Value> =
+                serde_json::from_slice(&raw_out.stdout).expect("parse snapshots json");
+            let meta_tag = format!("kestic-meta:{}", fx.backup.id.as_str());
+            assert!(
+                raw_snaps.iter().any(|s| {
+                    s["tags"]
+                        .as_array()
+                        .is_some_and(|t| t.iter().any(|v| v.as_str() == Some(meta_tag.as_str())))
+                }),
+                "kestic-meta snapshot must remain untouched"
+            );
+            assert!(
+                m2_run
+                    .commands()
+                    .iter()
+                    .any(|c| c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])),
+                "maintenance run must record untagged --group-by host,paths forget command"
+            );
+            rig.daemon.stop();
         },
     );
 }
