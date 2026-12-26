@@ -59,10 +59,7 @@ pub mod m3 {
 }
 
 pub mod m4 {
-    pub use super::fixtures::{
-        RawSnapshot, backup_dir, backup_stdin, small_tree, snapshot_username, write_file,
-        write_snapshot,
-    };
+    pub use super::fixtures::{RawSnapshot, backup_dir, small_tree, write_snapshot};
 }
 
 pub mod m4_restore {
@@ -71,7 +68,7 @@ pub mod m4_restore {
 
 pub mod rigs {
     pub use super::daemon_rig::{
-        DEFAULT_RIG_TIME, GuiSmokeRig, start_gui_rig, start_gui_rig_with, start_on_request_rig,
+        GuiSmokeRig, start_gui_rig, start_gui_rig_with, start_on_request_rig,
     };
 }
 

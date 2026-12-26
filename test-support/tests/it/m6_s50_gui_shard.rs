@@ -1135,8 +1135,10 @@ fn m6_s50_every_gui_test_binary_is_in_the_gui_shard_filter() {
     let tests = discover_workspace_tests();
     let (missing_gui, _, _, _) = check_partitioning(&overrides, &tests);
     assert!(
-        tests.iter().any(|t| t.module == "m1_gui_smoke" && t.is_gui),
-        "discovered tests include m1_gui_smoke"
+        tests
+            .iter()
+            .any(|t| t.module == "overview_gui_smoke" && t.is_gui),
+        "discovered tests include overview_gui_smoke"
     );
     assert!(
         tests
