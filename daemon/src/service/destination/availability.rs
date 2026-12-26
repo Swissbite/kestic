@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Destination/source availability probing, background probe workers, queue draining, and repository unlock.
+//! Destination/source availability probing, background probe workers, and queue draining.
 
 pub(crate) use super::unlock::unlock_destination_async;
 pub(in crate::service) use super::unlock::unlockable_stale_lock_count;
@@ -886,7 +886,6 @@ pub(crate) fn drain_queued_backups_async(shared: &Arc<Mutex<DaemonCore>>) {
     }
 }
 
-/// Unlocks stale local locks on a destination repository without holding `DaemonCore` lock.
 /// Drains pending restores and queued backups after a destination claim has already been
 /// released, and emits any pending removable-safe notice for `dest_id`.
 pub(in crate::service) fn drain_after_claim_release(

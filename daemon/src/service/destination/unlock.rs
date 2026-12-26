@@ -16,6 +16,7 @@ use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::sync::LockUnpoisoned;
 use std::sync::{Arc, Mutex};
 
+/// Unlocks stale local locks on a destination repository without holding `DaemonCore` lock.
 pub(crate) fn unlock_destination_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Signal queue, asynchronous D-Bus signal emitters, and blocking-task runner for `dbus_server`.
+//! Signal queue, asynchronous D-Bus signal emitters, and service helpers for `dbus_server`.
 
 use super::KesticDbusV1Service;
 use crate::dbus_api::{

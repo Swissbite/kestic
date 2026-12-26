@@ -265,7 +265,7 @@ struct EditedConnectionCheck<'a> {
 
 fn verify_edited_connection(
     params: EditedConnectionCheck<'_>,
-) -> Result<Result<Accepted, DestinationUpdateOutcome>, KesticServiceErr> {
+) -> Result<Option<Accepted>, KesticServiceErr> {
     let EditedConnectionCheck {
         shared,
         saved,
@@ -282,12 +282,12 @@ fn verify_edited_connection(
     if setup_mode == DestinationSetupMode::InitNew {
         if changed {
             // A new repository has a new ID: at another address it is another destination.
-            return Ok(Err(DestinationUpdateOutcome::OtherRepository));
+            return Ok(None);
         }
-        return init_in_place(shared, saved, updated, repo_password, &entered, deps).map(Ok);
+        return init_in_place(shared, saved, updated, repo_password, &entered, deps).map(Some);
     }
     if !(changed || credentials_entered || verify_connection) {
-        return Ok(Ok(Accepted {
+        return Ok(Some(Accepted {
             credentials: BackendCredentials::none(),
             credentials_entered: false,
             repository_id: None,
@@ -305,13 +305,13 @@ fn verify_edited_connection(
         DestinationEditVerdict::Same {
             credentials,
             repository_id,
-        } => Ok(Ok(Accepted {
+        } => Ok(Some(Accepted {
             credentials,
             credentials_entered,
             repository_id: Some(repository_id),
             new_repository: false,
         })),
-        DestinationEditVerdict::Other { .. } => Ok(Err(DestinationUpdateOutcome::OtherRepository)),
+        DestinationEditVerdict::Other { .. } => Ok(None),
     }
 }
 
@@ -389,7 +389,7 @@ pub(crate) fn update_destination_unlocked(
         destination::refuse_missing_credentials(&updated, &with_saved)?;
     }
 
-    let accepted = match verify_edited_connection(EditedConnectionCheck {
+    let Some(accepted) = verify_edited_connection(EditedConnectionCheck {
         shared,
         saved: &saved,
         updated: &updated,
@@ -400,12 +400,9 @@ pub(crate) fn update_destination_unlocked(
         deps: &deps,
         changed,
         verify_connection,
-    })? {
-        Ok(accepted) => accepted,
-        Err(DestinationUpdateOutcome::OtherRepository) => {
-            return other_repository(shared, &updated.id, revision);
-        }
-        Err(DestinationUpdateOutcome::Saved) => unreachable!(),
+    })?
+    else {
+        return other_repository(shared, &updated.id, revision);
     };
 
     let new_repository_id = accepted
