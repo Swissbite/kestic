@@ -403,6 +403,45 @@ fi
 printf 'feat: normal commit without attribution\n' > "$msg"
 "$here/git-hooks/commit-msg" "$msg" || fail "commit-msg: rejected normal commit"
 
+# --- 9. CI_IMAGE default tag consistency & wanted_tag formula (#807) --------
+repo_root="$(cd -- "$here/.." && pwd)"
+cf_tag="$(sed -n 's/^ARG CI_IMAGE=ghcr\.io\/swissbite\/kestic-ci:\([0-9a-f]\{16\}\)$/\1/p' "$here/Containerfile")"
+dj_tag="$(sed -n 's/.*"ghcr\.io\/swissbite\/kestic-ci:\${localEnv:KESTIC_CI_IMAGE_TAG:\([0-9a-f]\{16\}\)}".*/\1/p' "$here/devcontainer.json")"
+if [[ -z "$cf_tag" || "$cf_tag" != "$dj_tag" ]]; then
+    fail "CI_IMAGE default tag mismatch: Containerfile='$cf_tag' devcontainer.json='$dj_tag'"
+fi
+inner_tmp="$tmp/inner-check"
+mkdir -p "$inner_tmp/outside" "$inner_tmp/repo/.github/ci-image" "$inner_tmp/repo/scripts"
+git -C "$inner_tmp/repo" init -q -b main
+git -C "$inner_tmp/repo" config user.name "Test"
+git -C "$inner_tmp/repo" config user.email "test@example.com"
+cp "$repo_root/.github/ci-image/Dockerfile" "$inner_tmp/repo/.github/ci-image/Dockerfile"
+cp "$repo_root/scripts/bootstrap.sh" "$inner_tmp/repo/scripts/bootstrap.sh"
+cp "$repo_root/.github/ci-image/tag.sh" "$inner_tmp/repo/.github/ci-image/tag.sh"
+git -C "$inner_tmp/repo" add .github/ci-image/Dockerfile scripts/bootstrap.sh
+git -C "$inner_tmp/repo" commit -q -m "base"
+git -C "$inner_tmp/repo" update-ref refs/remotes/origin/main HEAD
+expected_main_tag="$("$inner_tmp/repo/.github/ci-image/tag.sh" origin/main)"
+git -C "$inner_tmp/repo" checkout -q -b topic
+printf '# diverge from origin/main\n' >> "$inner_tmp/repo/scripts/bootstrap.sh"
+git -C "$inner_tmp/repo" commit -q -am "diverge"
+
+wanted_block="$(sed -n '/^[[:space:]]*if \[\[ -x "\$REPO_DIR\/\.github\/ci-image\/tag\.sh" \]\]/,/^[[:space:]]*fi$/p' "$here/kestic-agent-inner.sh")"
+if [[ -z "$wanted_block" ]]; then
+    fail "kestic-agent-inner.sh: missing wanted_tag block"
+else
+    actual_wanted="$(
+        cd "$inner_tmp/outside"
+        REPO_DIR="$inner_tmp/repo"
+        wanted_tag=""
+        eval "$wanted_block"
+        printf '%s' "$wanted_tag"
+    )"
+    if [[ "$actual_wanted" != "$expected_main_tag" ]]; then
+        fail "kestic-agent-inner.sh wanted_tag='$actual_wanted', expected '$expected_main_tag' (tag.sh origin/main)"
+    fi
+fi
+
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2
     exit 1
