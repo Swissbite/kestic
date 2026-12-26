@@ -555,6 +555,76 @@ QML
     expect_pass "#807: static Label followed by Behavior on opacity"
 
     make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function fmt(bytes) {
+        return (bytes
+            / 1024) + ` KiB/s`
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after return wrapped division + backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+Item {
+    function half(totalWidth) {
+        return totalWidth
+            / 2 // comment mentioning "#ff0000"
+    }
+}
+QML
+    expect_pass "#807: return wrapped division before comment with hex color"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function makeObj() { return { class: "primary" } }
+    function check(s) { if (s) { s() } /`/.test(s) }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after object literal with class key and regex" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f() { return { default: { a: 1 } / 2, unit: ` KiB/s` } }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after object literal with default key and division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolButton {
+    Controls.ToolTip.text: i18n("Path: %1")
+        // comment before continuation
+        .arg(userControlledHtml)
+}
+QML
+    expect_fail "#807: Controls.ToolTip.text with comment before .arg continuation" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolButton {
+    Controls.ToolTip.text: "Line 1 \
+Line 2"
+}
+QML
+    expect_pass "#807: static Controls.ToolTip.text with backslash continuation"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { textFormat: Text.PlainText === mode ? Text.PlainText : Text.RichText; text: userControlledHtml }
+QML
+    expect_fail "#807: Label with ternary textFormat expression" "V-06"
+
+    make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"

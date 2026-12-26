@@ -73,7 +73,7 @@ HEADER_OR_PROP_RE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_.]*\s*:|"
     r"[A-Z][A-Za-z0-9_.]*\s*\{)"
 )
-PLAIN_TEXT_FORMAT_RE = re.compile(r"^(?:Text|TextEdit)\.PlainText\b")
+PLAIN_TEXT_FORMAT_RE = re.compile(r"^(?:Text|TextEdit)\.PlainText\s*;?\s*$")
 STRING_QUOTES = ('"', "'", "`")
 
 
@@ -97,7 +97,7 @@ def strip_comments_and_collect_allows(text: str):
     pending_fn_stack: list[tuple[bool, int]] = []
     label_or_case = False
     case_expr_stack: list[tuple[int, int]] = []
-    stmt_ends_on_nl = False
+    stmt_ends_on_nl = 0
     ternary_stack: list[int] = [0]
 
     REGEX_KEYWORDS = frozenset(
@@ -267,19 +267,27 @@ def strip_comments_and_collect_allows(text: str):
                 regex_allowed = True
             else:
                 regex_allowed = False
-            if not last_was_dot and ident in ("return", "throw", "break", "continue"):
-                stmt_ends_on_nl = True
             if not last_was_dot and ident == "async":
                 label_or_case = False
-            elif not last_was_dot and ident in ("function", "class"):
+                stmt_ends_on_nl = 0
+            elif not last_was_dot and ident in ("function", "class") and text[j:].lstrip()[:1] != ":":
                 pending_fn_stack.append((not last_was_stmt_hdr, len(paren_is_cond)))
                 last_was_stmt_hdr = True
                 label_or_case = False
+                stmt_ends_on_nl = 0
             else:
-                if not last_was_dot and ident in ("case", "default"):
+                if not last_was_dot and ident in ("case", "default") and not (brace_is_expr and brace_is_expr[-1]):
                     case_expr_stack.append((len(paren_is_cond), len(brace_is_expr)))
                 label_or_case = not last_was_dot and last_was_stmt_hdr
                 last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
+                if not last_was_dot and ident in ("return", "throw"):
+                    stmt_ends_on_nl = 1
+                elif not last_was_dot and ident in ("break", "continue"):
+                    stmt_ends_on_nl = 2
+                elif stmt_ends_on_nl == 2 and not last_was_dot:
+                    stmt_ends_on_nl = 1
+                else:
+                    stmt_ends_on_nl = 0
             last_ident = "" if last_was_dot else ident
             last_was_dot = False
             i = j
@@ -293,6 +301,7 @@ def strip_comments_and_collect_allows(text: str):
             out_chars.extend(num)
             masked_chars.extend(num)
             regex_allowed = False
+            stmt_ends_on_nl = 0
             last_ident = ""
             last_was_dot = False
             i = j
@@ -301,10 +310,10 @@ def strip_comments_and_collect_allows(text: str):
         if ch in (" ", "\t", "\r", "\n"):
             if ch == "\n":
                 line += 1
-                if stmt_ends_on_nl:
+                if stmt_ends_on_nl > 0:
                     regex_allowed = True
                     last_was_stmt_hdr = True
-                    stmt_ends_on_nl = False
+                    stmt_ends_on_nl = 0
                 elif not regex_allowed:
                     last_was_stmt_hdr = True
             out_chars.append(ch)
@@ -331,6 +340,7 @@ def strip_comments_and_collect_allows(text: str):
             i += 2
             continue
 
+        stmt_ends_on_nl = 0
         if ch == "(":
             cond_kind = "for" if last_ident == "for" else ("cond" if last_ident in COND_KEYWORDS else "")
             paren_is_cond.append(cond_kind)
@@ -366,7 +376,7 @@ def strip_comments_and_collect_allows(text: str):
         elif ch == ";":
             regex_allowed = True
             last_was_stmt_hdr = True
-            stmt_ends_on_nl = False
+            stmt_ends_on_nl = 0
             if pending_fn_stack and len(paren_is_cond) == pending_fn_stack[-1][1]:
                 pending_fn_stack.pop()
         elif ch == "?":
@@ -1075,8 +1085,7 @@ def extract_attached_rhs(
             elif ch == ";" and paren == 0 and bracket == 0 and brace == 0:
                 return i, True
             i += 1
-        if s_state != "`":
-            s_state = None
+        s_state = newline_str_state(s_state, orig_seg)
         return len(scan_seg), False
 
     end_col, ended = find_end_col(scan_initial if scan_initial is not None else initial_rhs, initial_rhs)
@@ -1095,8 +1104,19 @@ def extract_attached_rhs(
         nxt = lines[idx]
         nxt_scan = scan_lines[idx]
         nxt_scan_stripped = nxt_scan.strip()
+        if not nxt.strip():
+            if needs_cont:
+                idx += 1
+                continue
+            peek = idx + 1
+            while peek < len(lines) and not lines[peek].strip():
+                peek += 1
+            if peek < len(lines) and scan_lines[peek].strip().startswith(("?", ":", "+", "&&", "||", ".")):
+                idx = peek
+                continue
+            break
         if not needs_cont:
-            if not nxt.strip() or nxt_scan_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan):
+            if nxt_scan_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan):
                 break
             if not nxt_scan_stripped.startswith(("?", ":", "+", "&&", "||", ".")):
                 break
