@@ -14,6 +14,7 @@ mod command_line;
 mod daemon_client;
 mod daemon_events;
 mod destination;
+mod gui_helpers;
 mod i18n;
 mod models;
 mod overview;

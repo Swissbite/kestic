@@ -75,81 +75,6 @@ fn hourly_hint_applies(policy_json: &str, schedule_json: &str) -> bool {
 }
 
 impl qobject::KesticApp {
-    /// Why `core` refuses an entered password (whitespace at its edges, control character, or
-    /// exceeding 1024 bytes), in the GUI language; empty when it is accepted.
-    pub(super) fn password_problem(&self, password: &QString) -> QString {
-        match check_password(&password.to_string()) {
-            Ok(()) => QString::default(),
-            Err(PasswordProblem::TooLong) => QString::from(&tr(&Message::new(PASSWORD_TOO_LONG))),
-            Err(_) => QString::from(&tr(&ServiceErrorCode::InvalidPassword.message())),
-        }
-    }
-
-    pub(super) fn retention_form_json(&self, policy_json: &QString) -> QString {
-        to_qml(&RetentionForm::from_policy(&saved_policy(policy_json)))
-    }
-
-    pub(super) fn retention_form_state(
-        &self,
-        form_json: &QString,
-        saved_json: &QString,
-    ) -> QString {
-        match parsed::<RetentionForm>(form_json) {
-            Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
-            None => QString::from("{}"),
-        }
-    }
-
-    /// Whether `policy_json` configures an hourly retention rule while `schedule_json` runs less
-    /// often than once per hour.
-    pub(super) fn hourly_rule_meets_slower_schedule(
-        &self,
-        policy_json: &QString,
-        schedule_json: &QString,
-    ) -> bool {
-        hourly_hint_applies(&policy_json.to_string(), &schedule_json.to_string())
-    }
-
-    /// The timeline of the rules `policy_json` on `schedule_json` over two years, as the
-    /// retention page draws it.
-    pub(super) fn retention_timeline_example(
-        &self,
-        policy_json: &QString,
-        schedule_json: &QString,
-    ) -> QString {
-        let policy = saved_policy(policy_json);
-        let schedule = saved_schedule(schedule_json);
-        let timeline = example_timeline_for_schedule(
-            &policy,
-            &schedule,
-            cached_daemon_now(),
-            &TimezoneSpec::System,
-        );
-        to_qml(&timeline_view(
-            &timeline,
-            &policy,
-            TimelineSource::Example(&schedule),
-        ))
-    }
-
-    /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons
-    /// as restic writes them) with the previewed rules `policy_json`.
-    pub(super) fn retention_timeline_preview(
-        &self,
-        snapshots_json: &QString,
-        policy_json: &QString,
-    ) -> QString {
-        let rows: Vec<PreviewSnapshotInput> = parsed(snapshots_json).unwrap_or_default();
-        let policy = saved_policy(policy_json);
-        let timeline = preview_timeline(
-            &preview_result_of(&rows),
-            &policy,
-            cached_daemon_now(),
-            &TimezoneSpec::System,
-        );
-        to_qml(&timeline_view(&timeline, &policy, TimelineSource::Preview))
-    }
-
     /// The fields after loading `schedule_json` with its threshold over the current fields
     /// `form_json` (empty: the fields the editor starts with).
     pub(super) fn schedule_form_json(
@@ -172,159 +97,6 @@ impl qobject::KesticApp {
             )),
             None => QString::from("{}"),
         }
-    }
-
-    pub(super) fn schedule_form_state(
-        &self,
-        form_json: &QString,
-        saved_json: &QString,
-        saved_overdue_threshold: i32,
-    ) -> QString {
-        match parsed::<ScheduleForm>(form_json) {
-            Some(form) => to_qml(&form.state(
-                &saved_schedule(saved_json),
-                threshold(saved_overdue_threshold),
-                &cached_today_iso_date(),
-            )),
-            None => QString::from("{}"),
-        }
-    }
-
-    pub(super) fn exclude_form_json(&self, excludes_json: &QString) -> QString {
-        to_qml(&ExcludeForm::from_rules(
-            &parsed(excludes_json).unwrap_or_default(),
-        ))
-    }
-
-    pub(super) fn exclude_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
-        match parsed::<ExcludeForm>(form_json) {
-            Some(form) => {
-                to_qml(&form.state(&parsed::<ExcludeRules>(saved_json).unwrap_or_default()))
-            }
-            None => QString::from("{}"),
-        }
-    }
-
-    /// Returns the automatic normalized folder exclude rule when `backup_id`'s own local
-    /// destination repository lies inside its source; empty otherwise.
-    pub(super) fn auto_exclude_for_backup(&self, backup_id: &QString) -> QString {
-        let id = backup_id.to_string();
-        let guard = crate::state_cache::shared_state().lock_unpoisoned();
-        let Some(state) = guard.state.as_ref() else {
-            return QString::default();
-        };
-        let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
-            return QString::default();
-        };
-        let Some(d) = state
-            .destinations
-            .iter()
-            .find(|d| d.destination.id == b.backup.destination_id)
-        else {
-            return QString::default();
-        };
-        let home = current_home_dir();
-        own_repository_exclude_rule(&b.backup.source.path, &d.destination, home.as_deref())
-            .map_or_else(QString::default, |rule| QString::from(&rule))
-    }
-
-    /// Returns JSON array of other local Kestic destinations whose repository lies inside
-    /// `source_path` and is not already excluded by `excludes_json` (or `backup_id`'s saved
-    /// excludes when `excludes_json` is empty).
-    pub(super) fn source_repositories_in_path(
-        &self,
-        backup_id: &QString,
-        source_path: &QString,
-        own_destination_id: &QString,
-        excludes_json: &QString,
-    ) -> QString {
-        let raw_path = source_path.to_string();
-        let trimmed = raw_path.trim();
-        if trimmed.is_empty() {
-            return QString::from("[]");
-        }
-        let guard = crate::state_cache::shared_state().lock_unpoisoned();
-        let Some(state) = guard.state.as_ref() else {
-            return QString::from("[]");
-        };
-        let destinations: Vec<_> = state
-            .destinations
-            .iter()
-            .map(|d| d.destination.clone())
-            .collect();
-        let own_id_str = own_destination_id.to_string();
-        let own_id = (!own_id_str.trim().is_empty())
-            .then(|| DestinationId::parse(own_id_str.trim()).ok())
-            .flatten();
-        let excludes = if !excludes_json.is_empty() {
-            parsed::<ExcludeRules>(excludes_json)
-        } else {
-            let b_id = backup_id.to_string();
-            state
-                .backups
-                .iter()
-                .find(|b| b.backup.id.as_str() == b_id)
-                .map(|b| b.backup.excludes.clone())
-        };
-        let home = current_home_dir();
-        let matches = find_other_repositories_in_source(
-            Path::new(trimmed),
-            own_id.as_ref(),
-            &destinations,
-            excludes.as_ref(),
-            home.as_deref(),
-        );
-        QString::from(&json_or(&matches, "[]"))
-    }
-
-    pub(super) fn exclude_lint_fix(&self, lines_text: &QString, warning_json: &QString) -> QString {
-        let Some(warning) = parsed::<kestic_core::excludes::ExcludeLintWarning>(warning_json)
-        else {
-            return lines_text.clone();
-        };
-        QString::from(&apply_lint_fix_warning(&lines_text.to_string(), &warning))
-    }
-
-    pub(super) fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {
-        to_qml(&MaintenanceForm::from_schedule(
-            &parsed(maintenance_json).unwrap_or_default(),
-        ))
-    }
-
-    pub(super) fn maintenance_form_state(
-        &self,
-        form_json: &QString,
-        saved_json: &QString,
-    ) -> QString {
-        match parsed::<MaintenanceForm>(form_json) {
-            Some(form) => {
-                to_qml(&form.state(&parsed::<MaintenanceSchedule>(saved_json).unwrap_or_default()))
-            }
-            None => QString::from("{}"),
-        }
-    }
-
-    /// The prune preview `summary_json` as text lines; empty or unreadable: the preview failed.
-    pub(super) fn maintenance_preview_text(&self, summary_json: &QString) -> QString {
-        QString::from(&prune_preview_text(parsed(summary_json)))
-    }
-
-    pub(super) fn command_lines_for_wrap(&self, text: &QString) -> QString {
-        to_qml(&kestic_core::restic::command_lines_for_wrap(
-            &text.to_string(),
-        ))
-    }
-
-    pub(super) fn elide_action_param(&self, raw: &QString) -> QString {
-        QString::from(&elide_action_param(&raw.to_string()))
-    }
-
-    pub(super) fn line_numbers_text(&self, line_count: i32) -> QString {
-        QString::from(&line_numbers_text(line_count))
-    }
-
-    pub(super) fn remove_exclude_folder_at(&self, folders_json: &QString, index: i32) -> QString {
-        QString::from(&remove_folder_at(&folders_json.to_string(), index))
     }
 
     pub(super) fn plan_exclude_folder_import(
@@ -496,66 +268,6 @@ impl qobject::KesticApp {
             )
         })
     }
-
-    pub(super) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {
-        let keys: Vec<String> = parsed(keys_json).unwrap_or_default();
-        let names: Vec<String> = keys
-            .iter()
-            .filter_map(|k| match k.as_str() {
-                "marker_files" => Some(i18n("marker files").to_string()),
-                "exclude_caches" => Some(i18n("cache folders (CACHEDIR.TAG)").to_string()),
-                "size_limit" => Some(i18n("the size limit").to_string()),
-                "other_file_systems" => Some(i18n("other file systems").to_string()),
-                _ => None,
-            })
-            .collect();
-        if names.is_empty() {
-            QString::default()
-        } else {
-            let joined = names.join(", ");
-            QString::from(&i18n("Not checked by this test: %1.").subs(&[&joined]))
-        }
-    }
-
-    pub(super) fn exclude_test_path_result_text(&self, result_json: &QString) -> QString {
-        #[derive(serde::Deserialize, Default)]
-        #[serde(default)]
-        struct TestPathResult {
-            included: bool,
-            matched_rule: Option<String>,
-            matched_line: Option<usize>,
-        }
-        let Some(res) = parsed::<TestPathResult>(result_json) else {
-            return QString::default();
-        };
-        if res.included {
-            return QString::from(&i18n("Will be backed up.").to_string());
-        }
-        let rule_label = res.matched_rule.unwrap_or_default();
-        if let Some(line) = res.matched_line
-            && line > 0
-        {
-            let line_str = line.to_string();
-            QString::from(&i18n("Excluded by line %1 (%2).").subs(&[&line_str, &rule_label]))
-        } else {
-            QString::from(&i18n("Excluded by rule: %1").subs(&[&rule_label]))
-        }
-    }
-
-    pub(super) fn toggle_schedule_weekday(
-        &self,
-        weekdays_json: &QString,
-        key: &QString,
-    ) -> QString {
-        QString::from(&toggle_weekday_in_json(
-            &weekdays_json.to_string(),
-            &key.to_string(),
-        ))
-    }
-
-    pub(super) fn schedule_frequency_index(&self, kind: &QString) -> i32 {
-        schedule_frequency_index(&kind.to_string())
-    }
 }
 
 /// The lines the confirmation shows for a prune preview; `None`: the preview failed.
@@ -581,6 +293,296 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
         parts.push(i18n("The preview reported no data to remove.").to_string());
     }
     parts.join("\n")
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Why `core` refuses an entered password (whitespace at its edges, control character, or
+    /// exceeding 1024 bytes), in the GUI language; empty when it is accepted.
+    pub(crate) fn password_problem(&self, password: &QString) -> QString {
+        match check_password(&password.to_string()) {
+            Ok(()) => QString::default(),
+            Err(PasswordProblem::TooLong) => QString::from(&tr(&Message::new(PASSWORD_TOO_LONG))),
+            Err(_) => QString::from(&tr(&ServiceErrorCode::InvalidPassword.message())),
+        }
+    }
+
+    pub(crate) fn retention_form_json(&self, policy_json: &QString) -> QString {
+        to_qml(&RetentionForm::from_policy(&saved_policy(policy_json)))
+    }
+
+    pub(crate) fn retention_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+    ) -> QString {
+        match parsed::<RetentionForm>(form_json) {
+            Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
+            None => QString::from("{}"),
+        }
+    }
+
+    /// Whether `policy_json` configures an hourly retention rule while `schedule_json` runs less
+    /// often than once per hour.
+    pub(crate) fn hourly_rule_meets_slower_schedule(
+        &self,
+        policy_json: &QString,
+        schedule_json: &QString,
+    ) -> bool {
+        hourly_hint_applies(&policy_json.to_string(), &schedule_json.to_string())
+    }
+
+    /// The timeline of the rules `policy_json` on `schedule_json` over two years, as the
+    /// retention page draws it.
+    pub(crate) fn retention_timeline_example(
+        &self,
+        policy_json: &QString,
+        schedule_json: &QString,
+    ) -> QString {
+        let policy = saved_policy(policy_json);
+        let schedule = saved_schedule(schedule_json);
+        let timeline = example_timeline_for_schedule(
+            &policy,
+            &schedule,
+            cached_daemon_now(),
+            &TimezoneSpec::System,
+        );
+        to_qml(&timeline_view(
+            &timeline,
+            &policy,
+            TimelineSource::Example(&schedule),
+        ))
+    }
+
+    /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons
+    /// as restic writes them) with the previewed rules `policy_json`.
+    pub(crate) fn retention_timeline_preview(
+        &self,
+        snapshots_json: &QString,
+        policy_json: &QString,
+    ) -> QString {
+        let rows: Vec<PreviewSnapshotInput> = parsed(snapshots_json).unwrap_or_default();
+        let policy = saved_policy(policy_json);
+        let timeline = preview_timeline(
+            &preview_result_of(&rows),
+            &policy,
+            cached_daemon_now(),
+            &TimezoneSpec::System,
+        );
+        to_qml(&timeline_view(&timeline, &policy, TimelineSource::Preview))
+    }
+
+    pub(crate) fn schedule_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+        saved_overdue_threshold: i32,
+    ) -> QString {
+        match parsed::<ScheduleForm>(form_json) {
+            Some(form) => to_qml(&form.state(
+                &saved_schedule(saved_json),
+                threshold(saved_overdue_threshold),
+                &cached_today_iso_date(),
+            )),
+            None => QString::from("{}"),
+        }
+    }
+
+    pub(crate) fn exclude_form_json(&self, excludes_json: &QString) -> QString {
+        to_qml(&ExcludeForm::from_rules(
+            &parsed(excludes_json).unwrap_or_default(),
+        ))
+    }
+
+    pub(crate) fn exclude_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
+        match parsed::<ExcludeForm>(form_json) {
+            Some(form) => {
+                to_qml(&form.state(&parsed::<ExcludeRules>(saved_json).unwrap_or_default()))
+            }
+            None => QString::from("{}"),
+        }
+    }
+
+    /// Returns the automatic normalized folder exclude rule when `backup_id`'s own local
+    /// destination repository lies inside its source; empty otherwise.
+    pub(crate) fn auto_exclude_for_backup(&self, backup_id: &QString) -> QString {
+        let id = backup_id.to_string();
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
+            return QString::default();
+        };
+        let Some(d) = state
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == b.backup.destination_id)
+        else {
+            return QString::default();
+        };
+        let home = current_home_dir();
+        own_repository_exclude_rule(&b.backup.source.path, &d.destination, home.as_deref())
+            .map_or_else(QString::default, |rule| QString::from(&rule))
+    }
+
+    /// Returns JSON array of other local Kestic destinations whose repository lies inside
+    /// `source_path` and is not already excluded by `excludes_json` (or `backup_id`'s saved
+    /// excludes when `excludes_json` is empty).
+    pub(crate) fn source_repositories_in_path(
+        &self,
+        backup_id: &QString,
+        source_path: &QString,
+        own_destination_id: &QString,
+        excludes_json: &QString,
+    ) -> QString {
+        let raw_path = source_path.to_string();
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return QString::from("[]");
+        }
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::from("[]");
+        };
+        let destinations: Vec<_> = state
+            .destinations
+            .iter()
+            .map(|d| d.destination.clone())
+            .collect();
+        let own_id_str = own_destination_id.to_string();
+        let own_id = (!own_id_str.trim().is_empty())
+            .then(|| DestinationId::parse(own_id_str.trim()).ok())
+            .flatten();
+        let excludes = if !excludes_json.is_empty() {
+            parsed::<ExcludeRules>(excludes_json)
+        } else {
+            let b_id = backup_id.to_string();
+            state
+                .backups
+                .iter()
+                .find(|b| b.backup.id.as_str() == b_id)
+                .map(|b| b.backup.excludes.clone())
+        };
+        let home = current_home_dir();
+        let matches = find_other_repositories_in_source(
+            Path::new(trimmed),
+            own_id.as_ref(),
+            &destinations,
+            excludes.as_ref(),
+            home.as_deref(),
+        );
+        QString::from(&json_or(&matches, "[]"))
+    }
+
+    pub(crate) fn exclude_lint_fix(&self, lines_text: &QString, warning_json: &QString) -> QString {
+        let Some(warning) = parsed::<kestic_core::excludes::ExcludeLintWarning>(warning_json)
+        else {
+            return lines_text.clone();
+        };
+        QString::from(&apply_lint_fix_warning(&lines_text.to_string(), &warning))
+    }
+
+    pub(crate) fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {
+        to_qml(&MaintenanceForm::from_schedule(
+            &parsed(maintenance_json).unwrap_or_default(),
+        ))
+    }
+
+    pub(crate) fn maintenance_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+    ) -> QString {
+        match parsed::<MaintenanceForm>(form_json) {
+            Some(form) => {
+                to_qml(&form.state(&parsed::<MaintenanceSchedule>(saved_json).unwrap_or_default()))
+            }
+            None => QString::from("{}"),
+        }
+    }
+
+    /// The prune preview `summary_json` as text lines; empty or unreadable: the preview failed.
+    pub(crate) fn maintenance_preview_text(&self, summary_json: &QString) -> QString {
+        QString::from(&prune_preview_text(parsed(summary_json)))
+    }
+
+    pub(crate) fn command_lines_for_wrap(&self, text: &QString) -> QString {
+        to_qml(&kestic_core::restic::command_lines_for_wrap(
+            &text.to_string(),
+        ))
+    }
+
+    pub(crate) fn elide_action_param(&self, raw: &QString) -> QString {
+        QString::from(&elide_action_param(&raw.to_string()))
+    }
+
+    pub(crate) fn line_numbers_text(&self, line_count: i32) -> QString {
+        QString::from(&line_numbers_text(line_count))
+    }
+
+    pub(crate) fn remove_exclude_folder_at(&self, folders_json: &QString, index: i32) -> QString {
+        QString::from(&remove_folder_at(&folders_json.to_string(), index))
+    }
+
+    pub(crate) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {
+        let keys: Vec<String> = parsed(keys_json).unwrap_or_default();
+        let names: Vec<String> = keys
+            .iter()
+            .filter_map(|k| match k.as_str() {
+                "marker_files" => Some(i18n("marker files").to_string()),
+                "exclude_caches" => Some(i18n("cache folders (CACHEDIR.TAG)").to_string()),
+                "size_limit" => Some(i18n("the size limit").to_string()),
+                "other_file_systems" => Some(i18n("other file systems").to_string()),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() {
+            QString::default()
+        } else {
+            let joined = names.join(", ");
+            QString::from(&i18n("Not checked by this test: %1.").subs(&[&joined]))
+        }
+    }
+
+    pub(crate) fn exclude_test_path_result_text(&self, result_json: &QString) -> QString {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct TestPathResult {
+            included: bool,
+            matched_rule: Option<String>,
+            matched_line: Option<usize>,
+        }
+        let Some(res) = parsed::<TestPathResult>(result_json) else {
+            return QString::default();
+        };
+        if res.included {
+            return QString::from(&i18n("Will be backed up.").to_string());
+        }
+        let rule_label = res.matched_rule.unwrap_or_default();
+        if let Some(line) = res.matched_line
+            && line > 0
+        {
+            let line_str = line.to_string();
+            QString::from(&i18n("Excluded by line %1 (%2).").subs(&[&line_str, &rule_label]))
+        } else {
+            QString::from(&i18n("Excluded by rule: %1").subs(&[&rule_label]))
+        }
+    }
+
+    pub(crate) fn toggle_schedule_weekday(
+        &self,
+        weekdays_json: &QString,
+        key: &QString,
+    ) -> QString {
+        QString::from(&toggle_weekday_in_json(
+            &weekdays_json.to_string(),
+            &key.to_string(),
+        ))
+    }
+
+    pub(crate) fn schedule_frequency_index(&self, kind: &QString) -> i32 {
+        schedule_frequency_index(&kind.to_string())
+    }
 }
 
 #[cfg(test)]

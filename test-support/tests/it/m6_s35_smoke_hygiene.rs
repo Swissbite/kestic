@@ -148,7 +148,13 @@ struct CodeAudit {
 }
 
 fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
-    const FIRST_ARG_FNS: &[&str] = &[
+    // Check functions that still accept a numeric fail_code (if any) and verify no manual
+    // numeric error codes are passed to the (__FILE__, __LINE__) check macros/helpers.
+    const CODE_AT_LAST_ARG: &[&str] = &[
+        "assert_page_layout_invariants(",
+        "assert_window_layout_invariants(",
+    ];
+    const NO_NUMERIC_CODE_FIRST_ARG: &[&str] = &[
         "CHECK(",
         "CHECK2(",
         "CHECK3(",
@@ -158,7 +164,7 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
         "requests_at_once(",
         "returns_at_once(",
     ];
-    const SECOND_ARG_FNS: &[&str] = &[
+    const NO_NUMERIC_CODE_SECOND_ARG: &[&str] = &[
         "SMOKE_CHECK(",
         "SMOKE_CHECK2(",
         "SMOKE_CHECK3(",
@@ -174,8 +180,6 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
         "SMOKE_FAIL(",
         "smoke_fail(",
     ];
-    const THIRD_ARG_FNS: &[&str] = &["wait_then("];
-    const FOURTH_ARG_FNS: &[&str] = &["exit_scenario("];
 
     let mut codes: HashMap<u64, Vec<String>> = HashMap::new();
     let mut arithmetic = Vec::new();
@@ -216,79 +220,54 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
                 i += 1;
                 continue;
             }
-            let matched = FIRST_ARG_FNS
+            let no_num = NO_NUMERIC_CODE_FIRST_ARG
                 .iter()
                 .map(|p| (*p, 0usize))
-                .chain(SECOND_ARG_FNS.iter().map(|p| (*p, 1usize)))
-                .chain(THIRD_ARG_FNS.iter().map(|p| (*p, 2usize)))
-                .chain(FOURTH_ARG_FNS.iter().map(|p| (*p, 3usize)))
+                .chain(NO_NUMERIC_CODE_SECOND_ARG.iter().map(|p| (*p, 1usize)))
                 .find(|(pat, _)| {
                     rest.starts_with(pat)
                         && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
                 });
-            if let Some((pat, arg_idx)) = matched {
+            if let Some((pat, arg_idx)) = no_num {
                 let after = &rest[pat.len()..];
                 let args = extract_call_args(after);
-                if let Some(&arg) = args.get(arg_idx) {
-                    if let Ok(code) = arg.parse::<u64>() {
+                if let Some(&arg) = args.get(arg_idx)
+                    && let Ok(code) = arg.parse::<u64>()
+                {
+                    codes.entry(code).or_default().push(format!(
+                        "{}:{} ({} manual code)",
+                        f.rel,
+                        line_no,
+                        pat.trim_end_matches('(')
+                    ));
+                    arithmetic.push(format!(
+                        "{}:{}: {} has manual numeric code {}",
+                        f.rel, line_no, pat, arg
+                    ));
+                }
+                i += pat.len();
+                continue;
+            }
+            if let Some(pat) = CODE_AT_LAST_ARG.iter().find(|pat| {
+                rest.starts_with(*pat)
+                    && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+            }) {
+                let after = &rest[pat.len()..];
+                let args = extract_call_args(after);
+                if let Some(&last) = args.last() {
+                    if let Ok(code) = last.parse::<u64>() {
                         codes.entry(code).or_default().push(format!(
                             "{}:{} ({})",
                             f.rel,
                             line_no,
                             pat.trim_end_matches('(')
                         ));
-                    } else if arg.contains('+') || arg.contains('-') {
-                        arithmetic.push(format!("{}:{}: {} arg={}", f.rel, line_no, pat, arg));
+                    } else if last.contains('+') || last.contains('-') {
+                        arithmetic.push(format!("{}:{}: {} arg={}", f.rel, line_no, pat, last));
                     }
                 }
                 i += pat.len();
                 continue;
-            }
-            // Check shot(..., code) — last argument.
-            if rest.starts_with("shot(")
-                && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
-            {
-                let after = &rest["shot(".len()..];
-                let args = extract_call_args(after);
-                if let Some(&last) = args.last() {
-                    if let Ok(code) = last.parse::<u64>() {
-                        codes
-                            .entry(code)
-                            .or_default()
-                            .push(format!("{}:{} (shot)", f.rel, line_no));
-                    } else if last.contains('+') || last.contains('-') {
-                        arithmetic.push(format!("{}:{}: shot arg={}", f.rel, line_no, last));
-                    }
-                }
-                i += "shot(".len();
-                continue;
-            }
-            // Check helper functions with multiple literal code parameters.
-            for (pat, start_idx, count) in [
-                ("check_unsaved_dialog_open(", 2usize, 4usize),
-                ("cancel_unsaved_dialog(", 1usize, 2usize),
-                ("check_kirigami_texts_translated(", 2usize, 2usize),
-                ("poll_backup_run(", 2usize, 2usize),
-            ] {
-                if rest.starts_with(pat)
-                    && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
-                {
-                    let after = &rest[pat.len()..];
-                    let args = extract_call_args(after);
-                    for &arg in args.iter().skip(start_idx).take(count) {
-                        if let Ok(code) = arg.parse::<u64>() {
-                            codes.entry(code).or_default().push(format!(
-                                "{}:{} ({})",
-                                f.rel,
-                                line_no,
-                                pat.trim_end_matches('(')
-                            ));
-                        } else if arg.contains('+') || arg.contains('-') {
-                            arithmetic.push(format!("{}:{}: {} arg={}", f.rel, line_no, pat, arg));
-                        }
-                    }
-                    break;
-                }
             }
             i += rest.chars().next().map_or(1, char::len_utf8);
         }
@@ -369,12 +348,21 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
         "AC-M6-35-5 (b): smoke_m4.cpp should be a small dispatcher, got {m4_lines} lines"
     );
 
-    // (c) Every error code is globally unique and has no runtime arithmetic.
+    // (c) Smoke checks identify failure locations via (__FILE__, __LINE__) without duplicates
+    // or runtime arithmetic.
     let files = smoke_sources();
+    let common = files
+        .iter()
+        .find(|f| f.rel == "gui/src/smoke/smoke_common.h")
+        .expect("smoke_common.h");
+    assert!(
+        common.text.contains("__FILE__, __LINE__"),
+        "AC-M6-35-5 (c): smoke_common.h must use __FILE__, __LINE__ for unique failure locations"
+    );
     let audit = audit_error_codes(&files);
     assert!(
         audit.arithmetic.is_empty(),
-        "AC-M6-35-5 (c): runtime error code arithmetic found:\n{}",
+        "AC-M6-35-5 (c): manual code or runtime arithmetic found:\n{}",
         audit.arithmetic.join("\n")
     );
     let duplicates: BTreeMap<u64, Vec<String>> = audit
@@ -392,25 +380,26 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
             .join("\n")
     );
 
-    // Counterexamples: verify the auditor catches duplicates, runtime arithmetic, and parameter collisions.
+    // Counterexamples: verify the auditor catches duplicates, runtime arithmetic, and manual codes.
     let bad = vec![SmokeFile {
         rel: "counterexample.cpp".to_string(),
         text: r#"
+            assert_window_layout_invariants(w, opts, 100);
+            assert_page_layout_invariants(w, r, vp, opts, 100);
+            assert_window_layout_invariants(w, opts, code + 1);
             CHECK(100, a, "a");
-            CHECK(code + 1, b, "b");
-            cancel_unsaved_dialog(dlg, 100, 101);
         "#
         .to_string(),
     }];
     let bad_audit = audit_error_codes(&bad);
     assert!(
-        bad_audit.codes.get(&100).is_some_and(|v| v.len() == 2),
-        "auditor must catch parameter-list collision with CHECK(100)"
+        bad_audit.codes.get(&100).is_some_and(|v| v.len() >= 2),
+        "auditor must catch duplicate error code 100"
     );
     assert_eq!(
         bad_audit.arithmetic.len(),
-        1,
-        "auditor must catch runtime arithmetic `code + 1`"
+        2,
+        "auditor must catch runtime arithmetic `code + 1` and manual CHECK code"
     );
 }
 
@@ -482,7 +471,8 @@ fn wave_1c_smoke_splits_and_guards() {
         !smoke_dir.join("smoke_m2.cpp").exists(),
         "smoke_m2.cpp should be replaced by domain-named split files"
     );
-    let build_rs = fs::read_to_string(root.join("gui/build.rs")).expect("read gui/build.rs");
+    let manifest =
+        fs::read_to_string(root.join("gui/src/smoke/manifest.txt")).expect("read smoke manifest");
     for rel in [
         "src/smoke/smoke_backup_excludes.cpp",
         "src/smoke/smoke_backup_exclude_picker.cpp",
@@ -491,8 +481,8 @@ fn wave_1c_smoke_splits_and_guards() {
     ] {
         assert!(root.join("gui").join(rel).is_file(), "missing {rel}");
         assert!(
-            build_rs.contains(rel),
-            "gui/build.rs SMOKE_CPP_FILES missing {rel}"
+            manifest.contains(rel),
+            "gui/src/smoke/manifest.txt missing {rel}"
         );
     }
 

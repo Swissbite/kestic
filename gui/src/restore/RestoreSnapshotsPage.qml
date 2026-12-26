@@ -268,7 +268,7 @@ Kirigami.ScrollablePage {
         }
         function onModelsUpdated() {
             page.backupModelRevision += 1;
-            if (page.pendingDeleteRunId !== "" && appBackend.isRunFinished(page.pendingDeleteRunId)) {
+            if (page.pendingDeleteRunId !== "" && GuiHelpers.isRunFinished(page.pendingDeleteRunId)) {
                 page.pendingDeleteRunId = "";
                 page.reload();
                 appBackend.loadRestoreOverview();
@@ -849,7 +849,7 @@ Kirigami.ScrollablePage {
             icon.name: "edit-copy-symbolic"
             text: i18n("Copy Snapshot ID")
             onTriggered: {
-                page.appBackend.copyToClipboard(snapshotMenu.snapshotId);
+                page.GuiHelpers.copyToClipboard(snapshotMenu.snapshotId);
                 page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }

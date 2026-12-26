@@ -140,16 +140,16 @@ void check_window_chrome(
 
 int self_check_scene(QQuickWindow* w) {
     const QString err = layout_invariants_self_check(w);
-    CHECK(72901, err.isEmpty(), qPrintable(err));
+    CHECK(err.isEmpty(), qPrintable(err));
     return 0;
 }
 
 int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
-    CHECK(72910, !home.isEmpty() && !nas.isEmpty(), "Home and NAS exist");
+    CHECK(!home.isEmpty() && !nas.isEmpty(), "Home and NAS exist");
 
-    CHECK(72909, wait_until([&] { return !run_id_at(w, 0).isEmpty(); }, 5000),
+    CHECK(wait_until([&] { return !run_id_at(w, 0).isEmpty(); }, 5000),
         "runsModel contains at least one run");
     const QString first_run = run_id_at(w, 0);
 
@@ -171,11 +171,11 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
     switch_tab(w, 4);
     call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(72911, snaps && wait_until([&] { return snaps->rowCount() >= 2; }, 30000),
+    CHECK(snaps && wait_until([&] { return snaps->rowCount() >= 2; }, 30000),
         "Home has at least 2 snapshots");
     const QString snap_dest_id = role_value(snaps, 0, "destinationId").toString();
     const QString snap_id = role_value(snaps, 0, "snapshotId").toString();
-    CHECK(72908, !snap_dest_id.isEmpty() && !snap_id.isEmpty(), "snapshot destinationId and snapshotId exist");
+    CHECK(!snap_dest_id.isEmpty() && !snap_id.isEmpty(), "snapshot destinationId and snapshotId exist");
 
     const QList<DialogProbe> dialogs = {
         DialogProbe {
@@ -250,13 +250,13 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
 
     for (const SweepMode& mode : modes) {
         close_extra_windows(w);
-        CHECK(72921, wait_until([] { return visible_windows().size() == 1; }, 3000),
+        CHECK(wait_until([] { return visible_windows().size() == 1; }, 3000),
             "extra windows closed before mode switch");
         call(w, "closeWizardLayer");
-        CHECK(72922, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 3000),
+        CHECK(wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 3000),
             "wizard layer closed before mode switch");
         w->resize(mode.width, mode.height);
-        CHECK(72912, wait_until([&] {
+        CHECK(wait_until([&] {
             return finish_incubation(w) && w->width() == mode.width && w->height() == mode.height
                 && w->property("narrowMode").toBool() == mode.expect_narrow;
         }, 3000), qPrintable(QStringLiteral("window failed to resize for mode '%1' (%2x%3)")
@@ -268,7 +268,7 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
             const ScreenExpectation* exp = expectation_for(screen.label);
             QQuickWindow* target_win = w;
             if (exp && exp->window_name) {
-                CHECK(72923, wait_until([&] {
+                CHECK(wait_until([&] {
                     target_win = find_visible_window(exp->window_name);
                     return target_win != nullptr;
                 }, 5000), qPrintable(QStringLiteral("[%1 | %2] expected window '%3' for '%4'")
@@ -281,13 +281,13 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
                     : qMax(target_win->minimumWidth(), default_w);
                 const int target_h = qMax(target_win->minimumHeight(), 560);
                 target_win->resize(target_w, target_h);
-                CHECK(72924, wait_until([&] {
+                CHECK(wait_until([&] {
                     return target_win->width() == target_w && target_win->height() == target_h;
                 }, 2000), qPrintable(QStringLiteral("[%1 | %2] secondary window '%3' failed to resize to %4x%5")
                     .arg(mode.label, lang, target_win->objectName()).arg(target_w).arg(target_h)));
             }
             if (exp && exp->item_name) {
-                CHECK(72925, wait_until([&] {
+                CHECK(wait_until([&] {
                     return has_active_page(target_win, exp->item_name);
                 }, 5000), qPrintable(QStringLiteral("[%1 | %2] screen '%3' did not show '%4'")
                     .arg(mode.label, lang, screen.label, QLatin1String(exp->item_name))));
@@ -308,21 +308,21 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
                     QStringLiteral("-wide-"),
                     QStringLiteral("-%1-").arg(mode.label)
                 );
-                CHECK_RC(shot(w, shot_path, 72914));
+                CHECK_RC(shot(w, shot_path));
                 ++new_backup_shots_saved;
             }
             ++checked_views;
         }
 
         close_extra_windows(w);
-        CHECK(72926, wait_until([] { return visible_windows().size() == 1; }, 3000),
+        CHECK(wait_until([] { return visible_windows().size() == 1; }, 3000),
             "extra windows closed after MVP screens");
         call(w, "closeWizardLayer");
-        CHECK(72927, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 3000),
+        CHECK(wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 3000),
             "wizard layer closed after MVP screens");
 
         call(w, "openRunDetailById", { first_run });
-        CHECK(72928, wait_until([&] {
+        CHECK(wait_until([&] {
             return has_active_page(w, "runDetailPage");
         }, 5000), qPrintable(QStringLiteral("[%1 | %2] runDetailPage did not open").arg(mode.label, lang)));
         settle(w);
@@ -340,7 +340,7 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
                 return popup_item && popup_item->parent()
                     && popup_item->parent()->objectName() == dlg.expected_dialog_name;
             }, 5000);
-            CHECK(72913, opened, qPrintable(QStringLiteral("[%1 | %2] %3 (%4) did not open")
+            CHECK(opened, qPrintable(QStringLiteral("[%1 | %2] %3 (%4) did not open")
                 .arg(mode.label, lang, dlg.label, dlg.expected_dialog_name)));
             all_violations.append(
                 check_window_layout_invariants(w, base_options(dlg.label, mode.label, lang))
@@ -351,14 +351,14 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
                 if (QQuickItem* open_item = active_open_dialog_item(w); open_item && open_item->parent()) {
                     QMetaObject::invokeMethod(open_item->parent(), "close");
                 }
-                CHECK(72929, wait_until([&] { return active_open_dialog_item(w) == nullptr; }, 3000),
+                CHECK(wait_until([&] { return active_open_dialog_item(w) == nullptr; }, 3000),
                     qPrintable(QStringLiteral("[%1 | %2] %3 did not close").arg(mode.label, lang, dlg.label)));
             }
         }
     }
 
     if (!out_path.isEmpty()) {
-        CHECK(72930, new_backup_shots_saved == 2,
+        CHECK(new_backup_shots_saved == 2,
             qPrintable(QStringLiteral("expected 2 new-backup screenshots (narrow+wide), saved %1")
                 .arg(new_backup_shots_saved)));
     }
@@ -370,7 +370,7 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
             std::fprintf(stderr, "LAYOUT VIOLATION: %s\n", qPrintable(v.format()));
         }
     }
-    CHECK(72920, all_violations.isEmpty(),
+    CHECK(all_violations.isEmpty(),
         qPrintable(QStringLiteral("layout sweep (%1) found %2 violation(s)")
             .arg(lang).arg(all_violations.size())));
     return 0;
@@ -396,7 +396,7 @@ void run_layout_sweep_scene(
         && !save_screenshot(window, out_path)) {
         rc = 72997;
     }
-    exit_scenario("M8-729", scene, rc, 72999, *warnings);
+    exit_scenario("M8-729", scene, rc, *warnings);
 }
 
 } // namespace kestic::smoke

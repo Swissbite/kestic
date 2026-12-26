@@ -60,10 +60,12 @@ fn target_for_connection_test_str(code: &str) -> Option<DocTarget> {
     ConnectionTestCode::parse(code).and_then(help_target_for_connection_test)
 }
 
-impl KesticApp {
+impl KesticApp {}
+
+impl crate::gui_helpers::GuiHelpersRust {
     /// Opens the handbook index in the browser; returns the resolved URL if no browser is
     /// available so the UI can show it for copying.
-    pub(super) fn open_handbook(&self) -> QString {
+    pub(crate) fn open_handbook(&self) -> QString {
         open_doc_target(DocTarget {
             page: "",
             anchor: None,
@@ -72,13 +74,13 @@ impl KesticApp {
 
     /// Opens the troubleshooting anchor (or custom-certificate guide) for `error_kind`; returns
     /// the resolved URL if opening the browser failed.
-    pub(super) fn open_help_for_error_kind(&self, error_kind: &QString) -> QString {
+    pub(crate) fn open_help_for_error_kind(&self, error_kind: &QString) -> QString {
         open_doc_target(target_for_error_kind_str(&error_kind.to_string()))
     }
 
     /// Opens the troubleshooting anchor (or custom-certificate guide) for a destination
     /// connection-test code; returns the resolved URL if opening the browser failed.
-    pub(super) fn open_help_for_connection_test(&self, code: &QString) -> QString {
+    pub(crate) fn open_help_for_connection_test(&self, code: &QString) -> QString {
         let target = target_for_connection_test_str(&code.to_string()).unwrap_or(DocTarget {
             page: "troubleshooting",
             anchor: None,
@@ -87,12 +89,12 @@ impl KesticApp {
     }
 
     /// Whether `code` maps to a troubleshooting anchor or guide chapter.
-    pub(super) fn connection_test_has_help(&self, code: &QString) -> bool {
+    pub(crate) fn connection_test_has_help(&self, code: &QString) -> bool {
         target_for_connection_test_str(&code.to_string()).is_some()
     }
 
     /// Whether the active window currently shows an open modal popup or dialog.
-    pub(super) fn has_open_modal_popup(&self) -> bool {
+    pub(crate) fn has_open_modal_popup(&self) -> bool {
         has_open_popup_in_active_window()
     }
 }

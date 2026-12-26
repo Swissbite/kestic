@@ -270,15 +270,15 @@ void run_input_self_check_scenario(
     const QString& out_path
 ) {
     const QString input_check = input_self_check(window);
-    SMOKE_CHECK("M6", 290, input_check.isEmpty(), "click helper: " + input_check);
+    SMOKE_CHECK("M6", input_check.isEmpty(), "click helper: " + input_check);
     const QString moving_check = moving_target_self_check(window);
-    SMOKE_CHECK("M6", 292, moving_check.isEmpty(), "click helper: " + moving_check);
+    SMOKE_CHECK("M6", moving_check.isEmpty(), "click helper: " + moving_check);
     const QString modal_check = modal_popup_self_check(window);
-    SMOKE_CHECK("M6", 293, modal_check.isEmpty(), "click helper: " + modal_check);
+    SMOKE_CHECK("M6", modal_check.isEmpty(), "click helper: " + modal_check);
     const QString closing_check = closing_popup_self_check(window);
-    SMOKE_CHECK("M6", 294, closing_check.isEmpty(), "click helper: " + closing_check);
+    SMOKE_CHECK("M6", closing_check.isEmpty(), "click helper: " + closing_check);
     const QString label_check = label_target_self_check(window);
-    SMOKE_CHECK("M6", 295, label_check.isEmpty(), "click helper: " + label_check);
+    SMOKE_CHECK("M6", label_check.isEmpty(), "click helper: " + label_check);
     smoke_finish("M6", warnings.get(), window, out_path);
 }
 

@@ -9,13 +9,15 @@ use kestic_core::system_settings::{SettingsModule, settings_launch};
 use std::env;
 use std::process::{Command, Stdio};
 
-impl qobject::KesticApp {
-    pub(super) fn system_settings_available(&self) -> bool {
+impl qobject::KesticApp {}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    pub(crate) fn system_settings_available(&self) -> bool {
         let path = env::var_os("PATH");
         settings_launch(SettingsModule::Autostart, path.as_deref()).is_some()
     }
 
-    pub(super) fn open_system_settings(&self, module: &QString) -> bool {
+    pub(crate) fn open_system_settings(&self, module: &QString) -> bool {
         let Some(module) = SettingsModule::from_module_name(&module.to_string()) else {
             return false;
         };

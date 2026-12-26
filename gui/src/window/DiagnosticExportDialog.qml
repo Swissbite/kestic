@@ -49,7 +49,7 @@ Kirigami.Dialog {
                 try {
                     var parsed = JSON.parse(result);
                     dialog.reportText = parsed.report || "";
-                    dialog.suggestedFilename = parsed.suggestedFilename || dialog.appBackend.suggestedDiagnosticFilename();
+                    dialog.suggestedFilename = parsed.suggestedFilename || dialog.GuiHelpers.suggestedDiagnosticFilename();
                     dialog.suggestedFileUrl = parsed.suggestedFileUrl || "";
                     dialog.fetchError = "";
                 } catch (err) {
@@ -69,7 +69,7 @@ Kirigami.Dialog {
         dialog.savedMessage = "";
         dialog.reportText = "";
         dialog.suggestedFileUrl = "";
-        dialog.suggestedFilename = dialog.appBackend.suggestedDiagnosticFilename();
+        dialog.suggestedFilename = dialog.GuiHelpers.suggestedDiagnosticFilename();
         dialog.loading = true;
         dialog.open();
         daemonAnswer.track(dialog.appBackend.fetchDiagnostics());
@@ -79,7 +79,7 @@ Kirigami.Dialog {
         if ((!dialog.opened && !dialog.visible) || dialog.reportText === "") return;
         var res;
         try {
-            res = JSON.parse(dialog.appBackend.saveDiagnosticFile(url, dialog.reportText));
+            res = JSON.parse(dialog.GuiHelpers.saveDiagnosticFile(url, dialog.reportText));
         } catch (err) {
             dialog.savedMessage = "";
             dialog.saveError = String(err);
@@ -96,7 +96,7 @@ Kirigami.Dialog {
 
     onClosed: {
         if (daemonAnswer.pending !== 0) {
-            dialog.appBackend.forgetDaemonCall(daemonAnswer.pending);
+            dialog.GuiHelpers.forgetDaemonCall(daemonAnswer.pending);
             daemonAnswer.pending = 0;
         }
         dialog.loading = false;

@@ -39,7 +39,7 @@ EditorPage {
         if (initialData) {
             nestedAnswer.track(appBackend.checkNestedSources(backupId, trimmed, initialData.destinationId));
             otherRepoWarnings = rootWindow.parseJsonOr(
-                appBackend.sourceRepositoriesInPath(backupId, trimmed, initialData.destinationId, ""),
+                GuiHelpers.sourceRepositoriesInPath(backupId, trimmed, initialData.destinationId, ""),
                 []
             );
         } else {
@@ -133,7 +133,7 @@ EditorPage {
     // own each time, as a dialog that was open once ignores a new `currentFolder`.
     function chooseSourceFolder() {
         folderDialog.createObject(page, {
-            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+            currentFolder: GuiHelpers.folderDialogStart(page.sourcePath)
         }).open();
     }
 
@@ -145,7 +145,7 @@ EditorPage {
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
                 var reply = page.rootWindow.parseJsonOr(
-                    page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                    page.GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
                     null
                 );
                 if (reply && reply.path && reply.path.length > 0) {

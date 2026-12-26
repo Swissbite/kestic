@@ -30,7 +30,7 @@ Kirigami.Dialog {
             icon.name: "edit-copy-symbolic"
             text: Texts.label("copy")
             onTriggered: {
-                dialog.appBackend.copyToClipboard(dialog.cmdText);
+                dialog.GuiHelpers.copyToClipboard(dialog.cmdText);
                 dialog.rootWindow.showToast(Texts.label("command_copied"));
             }
         }
@@ -39,7 +39,7 @@ Kirigami.Dialog {
 
     function wrapCommandByArguments(text, maxWidth) {
         if (!text || maxWidth <= 0) return text;
-        var rawLines = JSON.parse(dialog.appBackend.commandLinesForWrap(text));
+        var rawLines = JSON.parse(dialog.GuiHelpers.commandLinesForWrap(text));
         var outLines = [];
         for (var r = 0; r < rawLines.length; ++r) {
             var line = rawLines[r];

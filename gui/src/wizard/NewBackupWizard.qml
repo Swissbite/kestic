@@ -46,7 +46,7 @@ WizardPage {
     readonly property string currentStage: stages[Math.min(stepIndex, stages.length - 1)]
 
     // Backup state
-    property string sourcePath: appBackend.homeDir()
+    property string sourcePath: GuiHelpers.homeDir()
     property string selectedDestId: ""
     onSelectedDestIdChanged: refreshSourceMetadata()
     property string selectedDestName: ""
@@ -126,7 +126,7 @@ WizardPage {
         for (var i = 0; i < mounts.length; ++i) {
             var m = mounts[i];
             if (m && !m.will_be_backed_up && m.mount_point) {
-                excluded.push(appBackend.shortenHomePath(m.mount_point));
+                excluded.push(GuiHelpers.shortenHomePath(m.mount_point));
             }
         }
         return excluded.join(", ");
@@ -245,7 +245,7 @@ WizardPage {
         var ownDest = integratedDestFlow ? "" : selectedDestId;
         var excludesJson = JSON.stringify(effectiveExcludesObj());
         otherRepoWarnings = rootWindow.parseJsonOr(
-            appBackend.sourceRepositoriesInPath("", trimmed, ownDest, excludesJson),
+            GuiHelpers.sourceRepositoriesInPath("", trimmed, ownDest, excludesJson),
             []
         );
         if (!integratedDestFlow && selectedDestId !== "") {
@@ -357,7 +357,7 @@ WizardPage {
         var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
         var existing = base.folders ? base.folders.slice() : [];
         var merged = page.rootWindow.parseJsonOr(
-            page.appBackend.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
+            page.GuiHelpers.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
             null
         );
         if (merged && JSON.stringify(merged) !== JSON.stringify(existing)) {
@@ -369,7 +369,7 @@ WizardPage {
 
     function addExcludedFolderUrl(urlString) {
         var res = page.rootWindow.parseJsonOr(
-            page.appBackend.localFolderFromUrl(urlString),
+            page.GuiHelpers.localFolderFromUrl(urlString),
             null
         );
         if (res && res.path && res.path.length > 0) {
@@ -398,7 +398,7 @@ WizardPage {
             if (passphrase === "") {
                 passphrase = appBackend.newRecoveryPassphrase();
             }
-            backupKitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
+            backupKitSheet.kitText = passphrase === "" ? "" : GuiHelpers.recoveryKitText(destDraft.fieldsJson(), passphrase);
         } else if (currentStage === "summary") {
             refreshMounts();
             startSummaryDryRun();
@@ -547,7 +547,7 @@ WizardPage {
                 if (startImmediately) {
                     appBackend.startBackup(createdId);
                     if (integratedDestFlow && kitOutcome === "") {
-                        closingNextBackupText = appBackend.onboardingNextBackupText(createdId);
+                        closingNextBackupText = GuiHelpers.onboardingNextBackupText(createdId);
                         closingRunningScreen = true;
                         finished = true;
                     } else if (kitOutcome === "") {
@@ -569,7 +569,7 @@ WizardPage {
     Component.onCompleted: {
         backupName = deriveDefaultName(sourcePath);
         if (integratedDestFlow) {
-            onboardingExcludes = rootWindow.parseJsonOr(appBackend.onboardingDefaultExcludesJson(), null);
+            onboardingExcludes = rootWindow.parseJsonOr(GuiHelpers.onboardingDefaultExcludesJson(), null);
             oneFileSystem = onboardingExcludes ? !!onboardingExcludes.one_file_system : true;
         } else {
             oneFileSystem = true;
@@ -595,7 +595,7 @@ WizardPage {
     // own each time, as a dialog that was open once ignores a new `currentFolder`.
     function chooseSourceFolder() {
         sourcePickDialog.createObject(page, {
-            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+            currentFolder: GuiHelpers.folderDialogStart(page.sourcePath)
         }).open();
     }
 
@@ -607,7 +607,7 @@ WizardPage {
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
                 var reply = page.rootWindow.parseJsonOr(
-                    page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                    page.GuiHelpers.localFolderFromUrl(selectedFolder.toString()),
                     null
                 );
                 if (reply && reply.path && reply.path.length > 0) {
@@ -1066,7 +1066,7 @@ WizardPage {
                                 if (page.draftDryRunState === "done") {
                                     return i18np("%2 (%1 file)", "%2 (%1 files)",
                                         page.draftDryRunFiles,
-                                        page.appBackend.formatBytes(page.draftDryRunBytes));
+                                        page.GuiHelpers.formatBytes(page.draftDryRunBytes));
                                 }
                                 return i18n("Size estimate unavailable");
                             }
@@ -1289,7 +1289,7 @@ WizardPage {
             text: Texts.label("show_command")
             Accessible.name: text
             onClicked: rootWindow.openShowCommandDialog(
-                appBackend.getWizardCommandText(
+                GuiHelpers.getWizardCommandText(
                     page.integratedDestFlow
                         ? (destDraft.setupMode === "connect"
                             ? "cat_config,snapshots,key_add,backup,forget_plan,forget_snapshots"

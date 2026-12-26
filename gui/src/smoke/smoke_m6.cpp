@@ -104,9 +104,9 @@ int rows_of(QObject* model) {
 }
 
 // requests_at_once for `call`, which also records the request it returns under `method`.
-bool recorded_request_at_once(QMap<QString, int>& requests, int code, const char* method,
+bool recorded_request_at_once(QMap<QString, int>& requests, [[maybe_unused]] int code, const char* method,
     const std::function<int()>& call) {
-    return requests_at_once(code, method, [&]() {
+    return requests_at_once(method, [&]() {
         const int request = call();
         requests.insert(QLatin1String(method), request);
         return request;
@@ -129,12 +129,12 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
     const QString snapshot = qEnvironmentVariable("KESTIC_TEST_SNAPSHOT");
     const QString source = qEnvironmentVariable("KESTIC_TEST_SOURCE");
     const QString probe = qEnvironmentVariable("KESTIC_TEST_PROBE");
-    SMOKE_CHECK("M6", 12138, !bid.isEmpty() && !dest.isEmpty() && !snapshot.isEmpty() && !source.isEmpty() && !probe.isEmpty(),
+    SMOKE_CHECK("M6", !bid.isEmpty() && !dest.isEmpty() && !snapshot.isEmpty() && !source.isEmpty() && !probe.isEmpty(),
         "precondition: backup, destination, snapshot and paths");
     QObject* answers = create_in_window(window, ANSWERS_QML);
     QObject* draft = create_in_window(window, DRAFT_QML);
     QObject* browse = create_in_window(window, BROWSE_QML);
-    SMOKE_CHECK3("M6", 12139, answers, draft, browse, "precondition: the QML helpers");
+    SMOKE_CHECK3("M6", answers, draft, browse, "precondition: the QML helpers");
     auto step = std::make_shared<int>(-1);
     auto dry_run = std::make_shared<int>(0);
     auto settle = std::make_shared<QElapsedTimer>();
@@ -144,7 +144,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
     QObject::connect(poll, &QTimer::timeout, window, [=]() {
         if (waited->elapsed() > 240000) {
             poll->stop();
-            smoke_fail("M6", 12140, *step == 4 ? QStringLiteral("(c) the list loads no further pages after a further page arrived for an old filter")
+            smoke_fail("M6", *step == 4 ? QStringLiteral("(c) the list loads no further pages after a further page arrived for an old filter")
                 : *step == 6 ? QStringLiteral("(d) a search hit beyond the first page of its folder never became the current row")
                 : *step == 11 ? QStringLiteral("(f) a hit above the snapshot's top folder never became the current row")
                 : QStringLiteral("timed out at step %1").arg(*step));
@@ -159,9 +159,9 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             draft->setProperty("location", probe + QStringLiteral("/a"));
             draft->setProperty("repoPassword", QStringLiteral("probe-password"));
             QMetaObject::invokeMethod(draft, "runConnectionTest");
-            SMOKE_CHECK("M6", 12141, draft->property("testing").toBool(), "precondition: the connection test runs");
+            SMOKE_CHECK("M6", draft->property("testing").toBool(), "precondition: the connection test runs");
             draft->setProperty("location", probe + QStringLiteral("/b"));
-            SMOKE_CHECK("M6", 12142, !draft->property("testing").toBool(),
+            SMOKE_CHECK("M6", !draft->property("testing").toBool(),
                 "(a) after the location changed the form still shows the test of the old location");
             *dry_run = 0;
             QMetaObject::invokeMethod(backend, "startBackupDryRun", Q_RETURN_ARG(int, *dry_run), Q_ARG(QString, bid),
@@ -174,7 +174,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
                 QMetaObject::invokeMethod(browse, "poll");
                 return;
             }
-            SMOKE_CHECK2("M6", 12143, rows_of(browse) > 0, can_fetch_more(browse),
+            SMOKE_CHECK2("M6", rows_of(browse) > 0, can_fetch_more(browse),
                 "precondition: the folder list holds more than one page");
             qobject_cast<QAbstractItemModel*>(browse)->fetchMore(QModelIndex());
             QMetaObject::invokeMethod(browse, "setFilter", Q_ARG(QString, QStringLiteral("file-1")));
@@ -192,9 +192,9 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
                 || !answered(answers, *dry_run)) {
                 return;
             }
-            SMOKE_CHECK("M6", 12144, !draft->property("connectionVerified").toBool(),
+            SMOKE_CHECK("M6", !draft->property("connectionVerified").toBool(),
                 "(a) a connection test answered for the old location marks the changed form as tested");
-            SMOKE_CHECK("M6", 12145, answer_of(answers, *dry_run).isEmpty(),
+            SMOKE_CHECK("M6", answer_of(answers, *dry_run).isEmpty(),
                 "(b) the dry run nobody follows was handed to the window");
             qobject_cast<QAbstractItemModel*>(browse)->fetchMore(QModelIndex());
             break;
@@ -217,12 +217,12 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             QQuickItem* list = child_item(window, "browseListView");
             if (!list || list->property("currentIndex").toInt() < 200) return;
             auto* rows = qobject_cast<QAbstractItemModel*>(list->property("model").value<QObject*>());
-            SMOKE_CHECK2("M6", 12146, rows, rows->data(rows->index(list->property("currentIndex").toInt(), 0), 0).toString()
+            SMOKE_CHECK2("M6", rows, rows->data(rows->index(list->property("currentIndex").toInt(), 0), 0).toString()
                     == source + QStringLiteral("/file-99"),
                 QStringLiteral("(d) the current row %1 is '%2', not the search hit")
                     .arg(list->property("currentIndex").toInt())
                     .arg(rows ? rows->data(rows->index(list->property("currentIndex").toInt(), 0), 0).toString() : QString()));
-            SMOKE_CHECK("M6", 12147, !child_item(window, "restoreBrowsePage")->property("title").toString().isEmpty(),
+            SMOKE_CHECK("M6", !child_item(window, "restoreBrowsePage")->property("title").toString().isEmpty(),
                 "the snapshot browser has no title for its breadcrumb");
             // (e) The next hit, left for a filter before its page arrived.
             QMetaObject::invokeMethod(window, "popSubPage");
@@ -231,7 +231,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
         case 7: {
             if (child_item(window, "restoreBrowsePage")) return;
             const int hit = search_hit_row(window, source + QStringLiteral("/file-98"));
-            SMOKE_CHECK("M6", 12148, hit >= 0, "precondition: the hit file-98");
+            SMOKE_CHECK("M6", hit >= 0, "precondition: the hit file-98");
             QMetaObject::invokeMethod(child_object(window, "restoreSearchPage"), "showHit", Q_ARG(QVariant, hit));
             break;
         }
@@ -248,7 +248,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             QQuickItem* list = child_item(window, "browseListView");
             // The filtered list and the page the hit asked for are in.
             if (!list || list->property("count").toInt() >= 200 || settle->elapsed() < 12000) return;
-            SMOKE_CHECK("M6", 12149, page->property("focusPath").toString().isEmpty(),
+            SMOKE_CHECK("M6", page->property("focusPath").toString().isEmpty(),
                 "(e) a hit the user left for a filter is still looked for");
             QMetaObject::invokeMethod(window, "popSubPage");
             break;
@@ -261,7 +261,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             // hit `sub` is then beyond the first page of the start folder.
             auto* hits = qobject_cast<QAbstractItemModel*>(child_object(window, "snapshotSearchModel"));
             const int any = search_hit_row(window, source + QStringLiteral("/file-99"));
-            SMOKE_CHECK2("M6", 12150, hits, any >= 0, "precondition: a hit with its snapshot text");
+            SMOKE_CHECK2("M6", hits, any >= 0, "precondition: a hit with its snapshot text");
             const QString snapshot_text = hits->data(hits->index(any, 0), 2).toString();
             QQmlExpression open(qmlContext(window), window, QStringLiteral(
                 "pushSubPageAtDepth(restoreBrowseComponent.createObject(pageStack, {destinationId: %1, snapshotId: %2,"
@@ -269,7 +269,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
                 .arg(js_text(dest), js_text(snapshot), js_text(source), js_text(source + QStringLiteral("/sub/deeper")),
                     js_text(source + QStringLiteral("/sub")), js_text(snapshot_text)));
             open.evaluate();
-            SMOKE_CHECK("M6", 12151, !open.hasError(), open.error().toString());
+            SMOKE_CHECK("M6", !open.hasError(), open.error().toString());
             break;
         }
         case 11: {
@@ -278,9 +278,9 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
             if (row < 200) return;
             poll->stop();
             auto* rows = qobject_cast<QAbstractItemModel*>(list->property("model").value<QObject*>());
-            SMOKE_CHECK2("M6", 12152, rows, rows->data(rows->index(row, 0), 0).toString() == source + QStringLiteral("/sub"),
+            SMOKE_CHECK2("M6", rows, rows->data(rows->index(row, 0), 0).toString() == source + QStringLiteral("/sub"),
                 "(f) the current row is not the hit above the snapshot's top folder");
-            SMOKE_CHECK("M6", 12153, !child_item(window, "restoreBrowsePage")->property("title").toString().isEmpty(),
+            SMOKE_CHECK("M6", !child_item(window, "restoreBrowsePage")->property("title").toString().isEmpty(),
                 "the snapshot browser has no title for its breadcrumb");
             smoke_finish("M6", warnings.get(), window, out_path);
             return;
@@ -303,11 +303,11 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
     const QString later = qEnvironmentVariable("KESTIC_TEST_SNAPSHOT_B");
     const QString source = qEnvironmentVariable("KESTIC_TEST_SOURCE");
     const QString probe = qEnvironmentVariable("KESTIC_TEST_PROBE");
-    SMOKE_CHECK("M6", 100, !bid.isEmpty() && !dest.isEmpty() && !snapshot.isEmpty() && !later.isEmpty()
+    SMOKE_CHECK("M6", !bid.isEmpty() && !dest.isEmpty() && !snapshot.isEmpty() && !later.isEmpty()
             && !source.isEmpty() && !probe.isEmpty(),
         "precondition: backup, destination, snapshots and paths");
     QObject* answers = create_in_window(window, ANSWERS_QML);
-    SMOKE_CHECK("M6", 12154, answers, "precondition: the answer counter");
+    SMOKE_CHECK("M6", answers, "precondition: the answer counter");
     auto stop = std::make_shared<bool>(false);
     auto largest_gap = watch_main_thread_gaps(window, stop);
     auto requests = std::make_shared<QMap<QString, int>>();
@@ -329,7 +329,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
     QObject::connect(poll, &QTimer::timeout, window, [=]() {
         if (waited->elapsed() > 120000) {
             poll->stop();
-            smoke_fail("M6", 12155, QStringLiteral("timed out at step %1").arg(*step));
+            smoke_fail("M6", QStringLiteral("timed out at step %1").arg(*step));
             return;
         }
         if (*step < 0) {
@@ -415,7 +415,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
         case 9:
             *browse = create_in_window(window, BROWSE_QML);
             *diff = create_in_window(window, DIFF_QML);
-            SMOKE_CHECK2("M6", 12156, *browse, *diff, "the list models could not be made");
+            SMOKE_CHECK2("M6", *browse, *diff, "the list models could not be made");
             QObject::connect(qobject_cast<QAbstractItemModel*>(*diff), &QAbstractItemModel::modelReset, window,
                 [diff_resets]() { ++*diff_resets; });
             break;
@@ -424,11 +424,11 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             took.start();
             QMetaObject::invokeMethod(*browse, "open", Q_ARG(QString, dest), Q_ARG(QString, snapshot),
                 Q_ARG(QString, QStringLiteral("/")));
-            SMOKE_CHECK("M6", 12157, took.elapsed() < 100,
+            SMOKE_CHECK("M6", took.elapsed() < 100,
                 QStringLiteral("(a) opening a folder of a snapshot kept the main thread for %1 ms").arg(took.elapsed()));
             took.restart();
             QMetaObject::invokeMethod(*diff, "compare", Q_ARG(QString, dest), Q_ARG(QString, snapshot), Q_ARG(QString, later));
-            SMOKE_CHECK("M6", 12158, took.elapsed() < 100,
+            SMOKE_CHECK("M6", took.elapsed() < 100,
                 QStringLiteral("(a) starting a comparison kept the main thread for %1 ms").arg(took.elapsed()));
             break;
         }
@@ -441,7 +441,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
                 QElapsedTimer took;
                 took.start();
                 QMetaObject::invokeMethod(model, "poll");
-                SMOKE_CHECK("M6", 12159, took.elapsed() < 100,
+                SMOKE_CHECK("M6", took.elapsed() < 100,
                     QStringLiteral("(a) polling a list kept the main thread for %1 ms").arg(took.elapsed()));
             }
             if (running) return;
@@ -459,22 +459,22 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             }
             if (since_done->elapsed() < 6000) return;
             poll->stop();
-            SMOKE_CHECK("M6", 12160, *diff_resets == *resets_when_done,
+            SMOKE_CHECK("M6", *diff_resets == *resets_when_done,
                 QStringLiteral("(b) the comparison's list was reset %1 more times after it was shown")
                     .arg(*diff_resets - *resets_when_done));
             *stop = true;
-            SMOKE_CHECK("M6", 12161, *largest_gap <= 100,
+            SMOKE_CHECK("M6", *largest_gap <= 100,
                 QStringLiteral("(a) the main thread paused %1 ms while the daemon was slow").arg(*largest_gap));
-            SMOKE_CHECK("M6", 12162, !answer_of(answers, requests->value(QStringLiteral("startBackupDryRun"))).isEmpty(),
+            SMOKE_CHECK("M6", !answer_of(answers, requests->value(QStringLiteral("startBackupDryRun"))).isEmpty(),
                 "(b) the dry run never answered with its id");
-            SMOKE_CHECK("M6", 12163, !answer_of(answers, requests->value(QStringLiteral("detectSource"))).isEmpty(),
+            SMOKE_CHECK("M6", !answer_of(answers, requests->value(QStringLiteral("detectSource"))).isEmpty(),
                 "(b) the source check never answered");
             auto* listed = qobject_cast<QAbstractItemModel*>(*browse);
-            SMOKE_CHECK3("M6", 12252, (*browse)->property("state").toString() == QLatin1String("done"), listed,
+            SMOKE_CHECK3("M6", (*browse)->property("state").toString() == QLatin1String("done"), listed,
                 listed->rowCount() > 0, QStringLiteral("(b) the folder list of the snapshot never arrived: state '%1', error '%2'")
                     .arg((*browse)->property("state").toString(), (*browse)->property("error_text").toString()));
             // The comparison shows its list and the chips of its kinds of change at once.
-            SMOKE_CHECK2("M6", 12253, (*diff)->property("state").toString() == QLatin1String("done"),
+            SMOKE_CHECK2("M6", (*diff)->property("state").toString() == QLatin1String("done"),
                 !(*diff)->property("kind_codes").toStringList().isEmpty(),
                 QStringLiteral("(b) the comparison is done without its kinds of change (state '%1', kinds '%2')")
                     .arg((*diff)->property("state").toString(), (*diff)->property("kind_codes").toStringList().join(QLatin1Char(','))));

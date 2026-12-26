@@ -166,7 +166,7 @@ Item {
         sequences: ["Ctrl+R", "F5"]
         enabled: !keys.rootWindow.inWizardLayer
         onActivated: {
-            if (keys.appBackend.hasOpenModalPopup() || keys.rootWindow.hasOpenModalDialog()) {
+            if (keys.GuiHelpers.hasOpenModalPopup() || keys.rootWindow.hasOpenModalDialog()) {
                 return;
             }
             var page = keys.refreshTarget();

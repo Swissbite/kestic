@@ -306,21 +306,6 @@ impl qobject::KesticApp {
         );
     }
 
-    /// Returns the status icon name for `run_id` from the cached daemon state, or empty if
-    /// unavailable.
-    pub(super) fn run_status_icon(&self, run_id: &QString) -> QString {
-        let run_id = run_id.to_string();
-        let guard = shared_state().lock_unpoisoned();
-        let Some(state) = &guard.state else {
-            return QString::default();
-        };
-        state
-            .recent_runs
-            .iter()
-            .find(|r| r.id().as_str() == run_id)
-            .map_or_else(QString::default, |r| QString::from(run_status(r).1))
-    }
-
     /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
     /// `selected_run_*` properties then hold it).
     pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
@@ -501,10 +486,6 @@ impl qobject::KesticApp {
         self.as_mut().models_updated();
     }
 
-    pub(super) fn copy_to_clipboard(&self, text: &QString) {
-        qt_bridge::ffi::copy_to_clipboard(&text.to_string());
-    }
-
     /// Confirms quitting Kestic. The dialog quits at once: the call is sent on a thread of its
     /// own, and the process waits for pending calls before it ends.
     pub(super) fn confirm_quit(self: Pin<&mut Self>) -> i32 {
@@ -521,24 +502,6 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn home_dir(&self) -> QString {
-        let home = env::var("HOME").unwrap_or_else(|_| "/home".to_string());
-        QString::from(&home)
-    }
-
-    pub(super) fn shorten_home_path(&self, path: &QString) -> QString {
-        let shortened = kestic_core::mount::shorten_home(&path.to_string());
-        QString::from(&shortened)
-    }
-
-    pub(super) fn recovery_action_label(&self, action_code: &QString) -> QString {
-        let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
-            Some(action) => crate::i18n::tr(&action.label_message()),
-            None => crate::i18n::tr(&Label::Retry.message()),
-        };
-        QString::from(&label)
-    }
-
     /// The networks known to the system, as a JSON list in the request's result (empty when the
     /// daemon cannot list them).
     pub(super) fn list_known_networks_json(self: Pin<&mut Self>) -> i32 {
@@ -551,33 +514,6 @@ impl qobject::KesticApp {
                 _ => (true, "[]".to_string()),
             },
         )
-    }
-
-    pub(super) fn today_iso_date(&self) -> QString {
-        QString::from(&cached_today_iso_date())
-    }
-
-    pub(super) fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
-        QString::from(&validate_schedule_json_reply(&schedule_json.to_string()).to_string())
-    }
-
-    pub(super) fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
-        let Ok(schedule) = serde_json::from_str::<Schedule>(&schedule_json.to_string()) else {
-            return QString::from("[]");
-        };
-        if schedule.validate().is_err() {
-            return QString::from("[]");
-        }
-        let slots = preview_next_schedule_slots(&schedule, cached_daemon_now());
-        QString::from(&json_or(&slots, "[]"))
-    }
-
-    pub(super) fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
-        let Ok(maint) = serde_json::from_str::<MaintenanceSchedule>(&maintenance_json.to_string())
-        else {
-            return QString::from("");
-        };
-        QString::from(&format_maintenance_summary(&maint))
     }
 }
 
@@ -701,6 +637,72 @@ fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
         "field": field,
         "message": message,
     })
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Returns the status icon name for `run_id` from the cached daemon state, or empty if
+    /// unavailable.
+    pub(crate) fn run_status_icon(&self, run_id: &QString) -> QString {
+        let run_id = run_id.to_string();
+        let guard = shared_state().lock_unpoisoned();
+        let Some(state) = &guard.state else {
+            return QString::default();
+        };
+        state
+            .recent_runs
+            .iter()
+            .find(|r| r.id().as_str() == run_id)
+            .map_or_else(QString::default, |r| QString::from(run_status(r).1))
+    }
+
+    pub(crate) fn copy_to_clipboard(&self, text: &QString) {
+        qt_bridge::ffi::copy_to_clipboard(&text.to_string());
+    }
+
+    pub(crate) fn home_dir(&self) -> QString {
+        let home = env::var("HOME").unwrap_or_else(|_| "/home".to_string());
+        QString::from(&home)
+    }
+
+    pub(crate) fn shorten_home_path(&self, path: &QString) -> QString {
+        let shortened = kestic_core::mount::shorten_home(&path.to_string());
+        QString::from(&shortened)
+    }
+
+    pub(crate) fn recovery_action_label(&self, action_code: &QString) -> QString {
+        let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
+            Some(action) => crate::i18n::tr(&action.label_message()),
+            None => crate::i18n::tr(&Label::Retry.message()),
+        };
+        QString::from(&label)
+    }
+
+    pub(crate) fn today_iso_date(&self) -> QString {
+        QString::from(&cached_today_iso_date())
+    }
+
+    pub(crate) fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
+        QString::from(&validate_schedule_json_reply(&schedule_json.to_string()).to_string())
+    }
+
+    pub(crate) fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
+        let Ok(schedule) = serde_json::from_str::<Schedule>(&schedule_json.to_string()) else {
+            return QString::from("[]");
+        };
+        if schedule.validate().is_err() {
+            return QString::from("[]");
+        }
+        let slots = preview_next_schedule_slots(&schedule, cached_daemon_now());
+        QString::from(&json_or(&slots, "[]"))
+    }
+
+    pub(crate) fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
+        let Ok(maint) = serde_json::from_str::<MaintenanceSchedule>(&maintenance_json.to_string())
+        else {
+            return QString::from("");
+        };
+        QString::from(&format_maintenance_summary(&maint))
+    }
 }
 
 #[cfg(test)]

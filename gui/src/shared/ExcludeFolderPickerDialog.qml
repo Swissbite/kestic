@@ -92,10 +92,10 @@ Kirigami.ApplicationWindow {
         dialog.showBusy = false;
         dialog.loading = false;
         if (pickerAnswer.waiting) {
-            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
+            dialog.GuiHelpers.forgetDaemonCall(pickerAnswer.pending);
             pickerAnswer.pending = 0;
         }
-        dialog.appBackend.closeExcludeFolderPicker();
+        dialog.GuiHelpers.closeExcludeFolderPicker();
         dialog.allEntries = [];
         dialog.filteredEntries = [];
         dialog.breadcrumbs = [];
@@ -190,7 +190,7 @@ Kirigami.ApplicationWindow {
 
     function hasExcludedDescendant(rule) {
         if (!rule) return false;
-        return dialog.appBackend.hasExcludedDescendant(
+        return dialog.GuiHelpers.hasExcludedDescendant(
             JSON.stringify(dialog.existingRules),
             JSON.stringify(dialog.selectedList),
             rule
@@ -199,7 +199,7 @@ Kirigami.ApplicationWindow {
 
     function toggleRule(rule) {
         if (!rule) return;
-        var nextJson = dialog.appBackend.togglePendingExcludeRule(
+        var nextJson = dialog.GuiHelpers.togglePendingExcludeRule(
             JSON.stringify(dialog.selectedList),
             rule
         );
@@ -248,10 +248,10 @@ Kirigami.ApplicationWindow {
 
     Component.onDestruction: {
         if (pickerAnswer.waiting) {
-            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
+            dialog.GuiHelpers.forgetDaemonCall(pickerAnswer.pending);
             pickerAnswer.pending = 0;
         }
-        dialog.appBackend.closeExcludeFolderPicker();
+        dialog.GuiHelpers.closeExcludeFolderPicker();
     }
 
     Timer {

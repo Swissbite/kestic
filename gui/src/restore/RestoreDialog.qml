@@ -71,7 +71,7 @@ Kirigami.Dialog {
             return;
         }
         var reply = dialog.rootWindow.parseJsonOr(
-            dialog.appBackend.localFolderFromUrl(text),
+            dialog.GuiHelpers.localFolderFromUrl(text),
             null
         );
         if (!reply || !reply.path || reply.path.length === 0) {
@@ -151,7 +151,7 @@ Kirigami.Dialog {
                 var modes = ["never", "if-newer", "if-changed", "always"];
                 var mode = modes[overwriteBox.currentIndex] || "never";
                 dialog.rootWindow.openShowCommandDialog(
-                    dialog.appBackend.getRestoreCommandText(
+                    dialog.GuiHelpers.getRestoreCommandText(
                         dialog.destinationId,
                         mode,
                         Boolean(dialog.model && dialog.model.preview_required)

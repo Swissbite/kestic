@@ -87,6 +87,23 @@ if [[ ${#sources[@]} -eq 0 ]]; then
     exit 1
 fi
 
+manifest="$src/smoke/manifest.txt"
+if [[ -f "$manifest" ]]; then
+    mapfile -t manifest_cpps < <(grep -E '\.cpp$' "$manifest" | sed 's|^src/||')
+    for m in "${manifest_cpps[@]}"; do
+        if ! printf '%s\n' "${sources[@]}" | grep -qxF "$m"; then
+            echo "clazy: gui/src/$m in manifest.txt is missing from the compilation database" >&2
+            exit 1
+        fi
+    done
+    for s in "${sources[@]}"; do
+        if [[ "$s" == smoke/*.cpp ]] && ! printf '%s\n' "${manifest_cpps[@]}" | grep -qxF "$s"; then
+            echo "clazy: gui/src/$s is missing from gui/src/smoke/manifest.txt" >&2
+            exit 1
+        fi
+    done
+fi
+
 # Diagnostics in headers count for the headers below gui/src/, also through the copies cxx-qt
 # compiles them from (…/include/kestic-gui/src/), but not for the code cxx-qt generates there.
 header_filter='^$'
