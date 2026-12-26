@@ -90,6 +90,17 @@ fi
 manifest="$src/smoke/manifest.txt"
 if [[ -f "$manifest" ]]; then
     mapfile -t manifest_entries < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$manifest" | grep -vE '^(#|$)')
+    dup_entry="$(printf '%s\n' "${manifest_entries[@]}" | sort | uniq -d | head -n 1)"
+    if [[ -n "$dup_entry" ]]; then
+        echo "clazy: duplicate entry in gui/src/smoke/manifest.txt: $dup_entry" >&2
+        exit 1
+    fi
+    for entry in "${manifest_entries[@]}"; do
+        if [[ "$entry" != *.cpp && "$entry" != *.h ]]; then
+            echo "clazy: unknown extension in gui/src/smoke/manifest.txt: $entry" >&2
+            exit 1
+        fi
+    done
     mapfile -t manifest_cpps < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.cpp$' | sed 's|^src/||' || true)
     mapfile -t manifest_hs < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.h$' | sed 's|^src/||' || true)
     for m in "${manifest_cpps[@]}"; do
@@ -107,6 +118,12 @@ if [[ -f "$manifest" ]]; then
     for s in "${sources[@]}"; do
         if [[ "$s" == smoke/*.cpp ]] && ! printf '%s\n' "${manifest_cpps[@]}" | grep -qxF "$s"; then
             echo "clazy: gui/src/$s is missing from gui/src/smoke/manifest.txt" >&2
+            exit 1
+        fi
+    done
+    for h_disk in "${headers[@]}"; do
+        if [[ "$h_disk" == smoke/*.h ]] && ! printf '%s\n' "${manifest_hs[@]}" | grep -qxF "$h_disk"; then
+            echo "clazy: gui/src/$h_disk is missing from gui/src/smoke/manifest.txt" >&2
             exit 1
         fi
     done

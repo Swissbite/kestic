@@ -227,6 +227,14 @@ printf 'src/smoke/smoke_missing.cpp\n' >> "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt entry missing from compilation database passes"
 fi
+printf '# duplicate and unknown extension\nsrc/smoke/smoke_x.cpp\nsrc/smoke/smoke_x.cpp\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "duplicate entry in manifest.txt passes"
+fi
+printf 'src/smoke/bogus.cc\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unknown extension in manifest.txt passes"
+fi
 
 if [[ "$failures" -ne 0 ]]; then
     echo "$failures check(s) of clazy.sh failed" >&2

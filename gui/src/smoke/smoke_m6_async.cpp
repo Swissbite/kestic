@@ -141,7 +141,7 @@ bool returns_at_once_at(const char* file, int line, const char* method, const st
     return true;
 }
 
-#define returns_at_once(method, call) returns_at_once_at(__FILE__, __LINE__, (method), (call))
+#define returns_at_once(method, ...) returns_at_once_at(__FILE__, __LINE__, (method), __VA_ARGS__)
 
 // AC-M6-33-1: every daemon reply comes 5 s late. The window is up at once and shows that it
 // loads; the actions return at once and their results arrive later; the main thread never

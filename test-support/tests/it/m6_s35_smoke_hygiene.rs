@@ -182,6 +182,8 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
         "recorded_request_at_once(",
         "shot(",
     ];
+    const NO_NUMERIC_CODE_THIRD_ARG: &[&str] = &["wait_then(", "poll_backup_run(", "shot("];
+    const NO_NUMERIC_CODE_FOURTH_ARG: &[&str] = &["exit_scenario("];
 
     let mut codes: HashMap<u64, Vec<String>> = HashMap::new();
     let mut arithmetic = Vec::new();
@@ -226,6 +228,8 @@ fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
                 .iter()
                 .map(|p| (*p, 0usize))
                 .chain(NO_NUMERIC_CODE_SECOND_ARG.iter().map(|p| (*p, 1usize)))
+                .chain(NO_NUMERIC_CODE_THIRD_ARG.iter().map(|p| (*p, 2usize)))
+                .chain(NO_NUMERIC_CODE_FOURTH_ARG.iter().map(|p| (*p, 3usize)))
                 .find(|(pat, _)| {
                     rest.starts_with(pat)
                         && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
@@ -357,10 +361,40 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
         .iter()
         .find(|f| f.rel == "gui/src/smoke/smoke_common.h")
         .expect("smoke_common.h");
-    assert!(
-        common.text.contains("__FILE__, __LINE__"),
-        "AC-M6-35-5 (c): smoke_common.h must use __FILE__, __LINE__ for unique failure locations"
-    );
+    for macro_def in [
+        "smoke_fail_at((tag), __FILE__, __LINE__",
+        "poll_backup_run_at((window), (tag), __FILE__, __LINE__",
+        "\"%s:%d check failed:",
+    ] {
+        assert!(
+            common.text.contains(macro_def),
+            "AC-M6-35-5 (c): smoke_common.h missing (__FILE__, __LINE__) forwarding `{macro_def}`"
+        );
+    }
+    for (rel, sym) in [
+        (
+            "gui/src/smoke/smoke_m6.h",
+            "wait_then_at((window), (limit_ms), __FILE__, __LINE__",
+        ),
+        (
+            "gui/src/smoke/smoke_m6.h",
+            "requests_at_once_at(__FILE__, __LINE__",
+        ),
+        (
+            "gui/src/smoke/smoke_m6.cpp",
+            "recorded_request_at_once_at(__FILE__, __LINE__",
+        ),
+        (
+            "gui/src/smoke/smoke_m6_async.cpp",
+            "returns_at_once_at(__FILE__, __LINE__",
+        ),
+    ] {
+        let src = files.iter().find(|f| f.rel == rel).expect(rel);
+        assert!(
+            src.text.contains(sym),
+            "AC-M6-35-5 (c): {rel} missing (__FILE__, __LINE__) forwarding `{sym}`"
+        );
+    }
     let audit = audit_error_codes(&files);
     assert!(
         audit.arithmetic.is_empty(),
