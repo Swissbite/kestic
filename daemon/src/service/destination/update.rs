@@ -197,7 +197,6 @@ struct Accepted {
 #[derive(Debug, Clone, Default)]
 struct PreCheckRemovableState {
     was_connected: Option<bool>,
-    was_uuid_mismatch: bool,
     probe_write_seq: u64,
 }
 
@@ -259,7 +258,6 @@ fn prepare_destination_update<'a>(
     };
     let pre_check_removable = PreCheckRemovableState {
         was_connected: guard.probes.removable_connected.get(&updated.id).copied(),
-        was_uuid_mismatch: guard.probes.dest_uuid_mismatch.contains(&updated.id),
         probe_write_seq: guard.probes.dest_probe_write_seq(&updated.id),
     };
     Ok(PreparedUpdate {
@@ -958,8 +956,7 @@ fn reconcile_removable_probe_after_save(
     let current_connected = guard.probes.removable_connected.get(dest_id).copied();
     let current_mismatch = guard.probes.dest_uuid_mismatch.contains(dest_id);
     let current_probe_seq = guard.probes.dest_probe_write_seq(dest_id);
-    let same_wrong_drive_as_saved = pre_check.was_uuid_mismatch
-        && current_mismatch
+    let mismatch_matches_saved = current_mismatch
         && meta.fs_uuid.as_deref().is_some_and(|saved_uuid| {
             guard
                 .probes
@@ -969,8 +966,9 @@ fn reconcile_removable_probe_after_save(
         });
     let disconnected_meanwhile = !path_changed
         && current_connected == Some(false)
+        && !mismatch_matches_saved
         && (pre_check.was_connected == Some(true)
-            || (current_probe_seq != pre_check.probe_write_seq && !same_wrong_drive_as_saved));
+            || current_probe_seq != pre_check.probe_write_seq);
     if !disconnected_meanwhile {
         let now = guard.clock.now_utc();
         let mut ds = guard.load_destination_maintenance_state(dest_id);

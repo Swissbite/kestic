@@ -630,6 +630,11 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 .client
                 .list_destination_snapshots(dest_id.as_str())
                 .expect("list snapshots after foreign cleanup");
+            assert_eq!(
+                snaps_after_fc.error_kind, None,
+                "post-cleanup snapshot listing failed: {:?}",
+                snaps_after_fc.error_detail
+            );
             assert!(
                 snaps_after_fc
                     .orphaned

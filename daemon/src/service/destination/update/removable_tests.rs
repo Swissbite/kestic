@@ -344,6 +344,12 @@ fn assert_overlapping_same_wrong_drive_and_replugged_save(
         )
         .expect("save 7a");
         assert!(!guard.probes.dest_uuid_mismatch.contains(&saved.id));
+        assert!(
+            !guard
+                .probes
+                .dest_uuid_mismatch_found
+                .contains_key(&saved.id)
+        );
         assert_eq!(guard.probes.removable_connected.get(&saved.id), Some(&true));
         assert!(guard.probes.dest_availability[&saved.id].reachable);
         r
@@ -455,7 +461,15 @@ fn assert_uuid_b_c_b_swap_and_replugged_save(
     drop(prepared_ab);
 
     // Replugged previously-disconnected drive saved before monitor probe runs.
-    assert_replugged_save(shared, saved, &rev_7c, new_meta);
+    let rev_after_replug = assert_replugged_save(shared, saved, &rev_7c, new_meta);
+    // Concurrent probe recording UuidMismatch for the newly-saved UUID from a non-mismatch
+    // pre-check state (None, Some(false), Some(true)) is resolved on save.
+    assert_concurrent_mismatch_for_new_uuid_from_non_mismatch(
+        shared,
+        saved,
+        &rev_after_replug,
+        new_meta,
+    );
 }
 
 fn assert_replugged_save(
@@ -463,7 +477,7 @@ fn assert_replugged_save(
     saved: &Destination,
     rev_7b: &str,
     new_meta: &crate::removable_drives::DetectedRemovableMetadata,
-) {
+) -> String {
     use crate::dbus_api::DestinationAvailabilityDto;
     use time::macros::datetime;
 
@@ -475,6 +489,7 @@ fn assert_replugged_save(
             .removable_connected
             .insert(saved.id.clone(), false);
         guard.probes.dest_uuid_mismatch.remove(&saved.id);
+        guard.probes.dest_uuid_mismatch_found.remove(&saved.id);
         guard.probes.record_dest_availability(
             saved.id.clone(),
             DestinationAvailabilityDto {
@@ -500,9 +515,9 @@ fn assert_replugged_save(
     )
     .expect("prepare 7b");
     let pre_7b = prepared_b.pre_check_removable.clone();
-    {
+    let rev_out = {
         let mut guard = shared.lock_unpoisoned();
-        save_update(
+        let r = save_update(
             &mut guard,
             saved,
             saved.clone(),
@@ -525,8 +540,92 @@ fn assert_replugged_save(
                 .last_unplugged_reminded_at,
             None
         );
-    }
+        r
+    };
     drop(prepared_b);
+    rev_out
+}
+
+fn assert_concurrent_mismatch_for_new_uuid_from_non_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    initial_rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    use crate::dbus_api::DestinationAvailabilityDto;
+    use crate::removable_drives::LocalDestinationProbe;
+    use crate::service::removable::apply_single_removable_probe;
+
+    let mut rev = initial_rev.to_string();
+    for initial in [None, Some(false), Some(true)] {
+        {
+            let mut guard = shared.lock_unpoisoned();
+            guard.probes.dest_uuid_mismatch.remove(&saved.id);
+            guard.probes.dest_uuid_mismatch_found.remove(&saved.id);
+            match initial {
+                Some(v) => {
+                    guard.probes.removable_connected.insert(saved.id.clone(), v);
+                }
+                None => {
+                    guard.probes.removable_connected.remove(&saved.id);
+                }
+            }
+        }
+        let prepared = prepare_destination_update(
+            shared,
+            saved,
+            &BackendCredentials::none(),
+            DestinationSetupMode::ConnectExisting,
+            true,
+            &rev,
+        )
+        .expect("prepare concurrent mismatch");
+        let pre = prepared.pre_check_removable.clone();
+        rev = {
+            let mut guard = shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            let probe = LocalDestinationProbe {
+                availability: DestinationAvailabilityDto {
+                    destination_id: saved.id.as_str().to_string(),
+                    reachable: false,
+                    detail: Some("different drive NewUSB mounted".to_string()),
+                    checked_at_unix: 70,
+                },
+                is_removable: true,
+                connected: false,
+                uuid_mismatch: Some(("uuid-new-drive".to_string(), "NewUSB".to_string())),
+                shifted_path: None,
+                refreshed_label: None,
+            };
+            let _ = apply_single_removable_probe(&mut guard, &saved.id, probe, now, false);
+            let r = save_update(
+                &mut guard,
+                saved,
+                saved.clone(),
+                Accepted {
+                    credentials: BackendCredentials::none(),
+                    credentials_entered: false,
+                    repository_id: None,
+                    new_repository: false,
+                },
+                &rev,
+                Some(new_meta.clone()),
+                &pre,
+            )
+            .expect("save concurrent mismatch");
+            assert!(!guard.probes.dest_uuid_mismatch.contains(&saved.id));
+            assert!(
+                !guard
+                    .probes
+                    .dest_uuid_mismatch_found
+                    .contains_key(&saved.id)
+            );
+            assert_eq!(guard.probes.removable_connected.get(&saved.id), Some(&true));
+            assert!(guard.probes.dest_availability[&saved.id].reachable);
+            r
+        };
+        drop(prepared);
+    }
 }
 
 fn assert_midcheck_unplug_after_uuid_mismatch(
