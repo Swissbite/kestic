@@ -243,7 +243,7 @@ jobs:
           # once, clearly. The integration parts therefore leave them out.
           - part: unit
             first: package(kestic-test-support)
-            filter: not (group(gui-smoke) | group(heavy-integration) | test(/^(m0_s05_)?deb_packaging::/))
+            filter: not (group(gui-smoke) | group(heavy-integration) | test(/^deb_packaging::/))
           - part: integration-1
             filter: group(heavy-integration) & not package(kestic-test-support)
             partition: count:1/4
@@ -310,6 +310,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/kestic-setup
+        with:
+          build-cache: dev
       - uses: actions/download-artifact@v8
         with:
           name: nextest-archive
@@ -319,7 +321,9 @@ jobs:
           name: kestic-deb
           path: target/debian
       - run: chmod a+r "$RUNNER_TEMP/$ARCHIVE_NAME" && chown -R kesticci:kesticci target
-      - run: .github/scripts/ci-just.sh _nextest-from-archive "$RUNNER_TEMP/$ARCHIVE_NAME" 'test(/^(m0_s05_)?deb_packaging::/)'
+      - run: .github/scripts/ci-just.sh _nextest-from-archive "$RUNNER_TEMP/$ARCHIVE_NAME" 'test(/^deb_packaging::/)'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
 
   # The tests that read the specification (ci-scope.sh spec-tests), built on
   # their own, for a pull request that changes docs/spec/ but no code.

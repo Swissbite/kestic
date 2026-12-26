@@ -23,7 +23,7 @@ void run_m5_smoke_scenario(
     for (auto find : { find_m5_destinations_scenario, find_m5_restic_install_scenario }) {
         run = run ? run : find(scen);
     }
-    exit_scenario("M5", scen, run ? run(ctx) : -1, 599, *warnings);
+    exit_scenario("M5", scen, run ? run(ctx) : -1, *warnings);
 }
 
 } // namespace kestic::smoke

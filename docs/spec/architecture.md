@@ -243,7 +243,7 @@ In the GUI, the models, texts, and QML files of a page sit in their area's folde
 
 | Area | Modules in `gui/src/<area>/` |
 | --- | --- |
-| `backend` | `backups`, `daemon_call`, `destinations`, `diagnostics`, `file_chooser`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
+| `backend` | `backups`, `daemon_call`, `destinations`, `diagnostics`, `file_chooser`, `forms`, `handbook`, `previews`, `recovery_kit`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
 | `backup` | `backups_model`, `dto_builders`, `retention_texts`, `retention_timeline_view`, `summary_texts` |
 | `destination` | `destination_input`, `destinations_model` |
 | `overview` | `announcements`, `overall_text` |

@@ -71,11 +71,11 @@ Kirigami.Dialog {
     function cancelOngoing() {
         pollTimer.stop();
         if (startRequest !== 0) {
-            appBackend.forgetDaemonCall(startRequest);
+            GuiHelpers.forgetDaemonCall(startRequest);
             startRequest = 0;
         }
         if (previewLoading && previewId !== "") {
-            appBackend.cancelDeleteSnapshotsPreview(previewId);
+            GuiHelpers.cancelDeleteSnapshotsPreview(previewId);
         }
         previewLoading = false;
     }
@@ -112,7 +112,7 @@ Kirigami.Dialog {
                 dialog.startRequest = 0;
                 if (!dialog.visible || !dialog.previewLoading) {
                     if (ok && result !== "") {
-                        dialog.appBackend.cancelDeleteSnapshotsPreview(result);
+                        GuiHelpers.cancelDeleteSnapshotsPreview(result);
                     }
                     return;
                 }

@@ -85,16 +85,16 @@ QQuickItem* wait_for_placeholder(QQuickWindow* w, const char* name) {
 int empty_start_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     a11y::switch_tab(w, 3);
     QQuickItem* history = wait_for_placeholder(w, "historyEmptyPlaceholder");
-    CHECK(15100, history != nullptr, "(a) «History» shows no placeholder without runs");
-    CHECK_EQ(15101, history->property("text").toString(),
+    CHECK(history != nullptr, "(a) «History» shows no placeholder without runs");
+    CHECK_EQ(history->property("text").toString(),
              german(lang) ? QStringLiteral("Noch keine Läufe") : QStringLiteral("No runs yet"),
              "(a) the placeholder of «History» without runs");
-    CHECK(15102, placeholder_button(history) == nullptr, "(a) «History» without runs offers to reset a filter");
-    CHECK_RC(shot(w, other_shot(out_path, "empty-start", "empty-start-history"), 15103));
+    CHECK(placeholder_button(history) == nullptr, "(a) «History» without runs offers to reset a filter");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-start", "empty-start-history")));
 
     a11y::switch_tab(w, 2);
     QQuickItem* destinations = wait_for_placeholder(w, "destinationsEmptyPlaceholder");
-    CHECK(15104, destinations != nullptr, "(d) «Destinations» shows no placeholder without destinations");
+    CHECK(destinations != nullptr, "(d) «Destinations» shows no placeholder without destinations");
     const QString explanation = destinations->property("explanation").toString();
     // One name per destination type of «Add Destination».
     const QStringList types = german(lang)
@@ -105,10 +105,10 @@ int empty_start_checks(QQuickWindow* w, const QString& lang, const QString& out_
                         QStringLiteral("SSH"), QStringLiteral("REST server"), QStringLiteral("cloud storage"),
                         QStringLiteral("rclone") };
     for (const QString& type : types) {
-        CHECK(15105, explanation.contains(type),
+        CHECK(explanation.contains(type),
               qPrintable(QStringLiteral("(d) the placeholder of «Destinations» does not name «%1»: %2").arg(type, explanation)));
     }
-    return shot(w, out_path, 15106);
+    return shot(w, out_path);
 }
 
 int run_count(QQuickWindow* w) {
@@ -120,43 +120,42 @@ int run_count(QQuickWindow* w) {
 // Now», which starts a run.
 int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     const QString backup = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
-    CHECK(15110, !backup.isEmpty(), "KESTIC_SMOKE_BACKUP_ID is not set");
-    CHECK(15111, wait_until([&] { return !backup_id_at(w, 0).isEmpty() && run_count(w) >= 0; }, 10000),
+    CHECK(!backup.isEmpty(), "KESTIC_SMOKE_BACKUP_ID is not set");
+    CHECK(wait_until([&] { return !backup_id_at(w, 0).isEmpty() && run_count(w) >= 0; }, 10000),
           "no backup is listed");
     a11y::switch_tab(w, 1);
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(15119, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
+    CHECK(wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
           "the backup detail did not open");
     QQuickItem* show_btn = lookup(w, "showSnapshotsButton");
-    CHECK(15150, show_btn != nullptr && click_ui_item(w, show_btn, "Show All Snapshots"),
+    CHECK(show_btn != nullptr && click_ui_item(w, show_btn, "Show All Snapshots"),
           "(c) clicking Show All Snapshots failed");
-    CHECK(15151, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 5000),
+    CHECK(wait_until([&] { return w->property("activeTab").toInt() == 4; }, 5000),
           "(c) Show All Snapshots did not switch to the Restore tab");
     QQuickItem* placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
-    CHECK(15112, placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
+    CHECK(placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
     QQuickItem* button = placeholder_button(placeholder);
-    CHECK(15113, button != nullptr, "(c) the placeholder of the snapshot list has no button");
-    CHECK_EQ(15114, button->property("text").toString(), eval_qml(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
+    CHECK(button != nullptr, "(c) the placeholder of the snapshot list has no button");
+    CHECK_EQ(button->property("text").toString(), eval_qml(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
              "(c) the button of the empty snapshot list");
-    CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
-    CHECK_RC(shot(w, out_path, 15116));
+    CHECK(button->isEnabled(), "(c) «Back Up Now» is locked");
+    CHECK_RC(shot(w, out_path));
 
-    CHECK(15117, click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
+    CHECK(click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
     // The test holds the run, so it stays active. Kirigami hides the button of a placeholder whose
     // action is disabled, so the list does not offer «Back Up Now» while the run is active.
     QObject* action = placeholder->property("helpfulAction").value<QObject*>();
-    CHECK(15118, action != nullptr, "(c) the placeholder of the snapshot list lost its action");
-    CHECK(15157, wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
+    CHECK(action != nullptr, "(c) the placeholder of the snapshot list lost its action");
+    CHECK(wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
           "(c) «Back Up Now» started no run, or stays enabled while the run is active");
     settle(w);
-    CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
+    CHECK(placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
     QQuickItem* explanation = lookup(w, "restoreSnapshotsEmptyExplanation");
-    CHECK(15170,
-          explanation != nullptr && explanation->isVisible()
+    CHECK(explanation != nullptr && explanation->isVisible()
               && !explanation->property("text").toString().isEmpty()
               && explanation->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
           "(c) the snapshot list does not show a plain-text explanation why «Back Up Now» is missing during the run");
-    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
+    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running")));
     return 0;
 }
 
@@ -164,77 +163,77 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
 int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     a11y::switch_tab(w, 3);
     QQuickItem* list = lookup(w, "runsListView");
-    CHECK(15120, wait_until([&] { return list != nullptr && list->property("count").toInt() > 0; }, 15000),
+    CHECK(wait_until([&] { return list != nullptr && list->property("count").toInt() > 0; }, 15000),
           "«History» lists no run");
     QQuickItem* search = lookup(w, "historySearchField");
-    CHECK(15121, search != nullptr, "the search field of «History» is missing");
+    CHECK(search != nullptr, "the search field of «History» is missing");
     QQuickItem* page = lookup(w, "historyPage");
-    CHECK(15160, page != nullptr, "the page «History» is missing");
+    CHECK(page != nullptr, "the page «History» is missing");
     QQuickItem* combo = lookup(w, "historyBackupFilter");
     QQuickItem* chip = lookup(w, "historyIssuesChip");
-    CHECK(15161, combo != nullptr, "the backup filter of «History» is missing");
-    CHECK(15162, chip != nullptr, "the chip «Issues» of «History» is missing");
+    CHECK(combo != nullptr, "the backup filter of «History» is missing");
+    CHECK(chip != nullptr, "the chip «Issues» of «History» is missing");
     // All three filters at once: a backup, «Issues» and a search without hits.
     // Evaluated in the scope of the combo box, where the ids of «History» resolve.
-    CHECK(15163, eval_qml(combo, QStringLiteral("(function() { currentIndex = 1;"
+    CHECK(eval_qml(combo, QStringLiteral("(function() { currentIndex = 1;"
                                             " page.selectedBackupId = model[1].backupId;"
                                             " issuesChip.checked = true; page.applyFilter(); return true; })()"))
                      .toBool(),
           "setting the filters of «History» failed");
     search->setProperty("text", QStringLiteral("zzz-no-such-run"));
     QQuickItem* placeholder = wait_for_placeholder(w, "historyEmptyPlaceholder");
-    CHECK(15122, placeholder != nullptr, "(b) «History» shows no placeholder for a filter without hits");
-    CHECK_EQ(15123, placeholder->property("text").toString(),
+    CHECK(placeholder != nullptr, "(b) «History» shows no placeholder for a filter without hits");
+    CHECK_EQ(placeholder->property("text").toString(),
              german(lang) ? QStringLiteral("Keine passenden Läufe") : QStringLiteral("No matching runs"),
              "(b) the placeholder of a filter without hits");
     QQuickItem* button = placeholder_button(placeholder);
-    CHECK(15124, button != nullptr, "(b) the placeholder of a filter without hits has no button");
-    CHECK_EQ(15125, button->property("text").toString(),
+    CHECK(button != nullptr, "(b) the placeholder of a filter without hits has no button");
+    CHECK_EQ(button->property("text").toString(),
              german(lang) ? QStringLiteral("Filter zurücksetzen") : QStringLiteral("Reset Filter"),
              "(b) the button of a filter without hits");
-    CHECK_RC(shot(w, out_path, 15126));
-    CHECK(15127, click_ui_item(w, button, "Reset Filter"), "click on «Reset Filter» failed");
+    CHECK_RC(shot(w, out_path));
+    CHECK(click_ui_item(w, button, "Reset Filter"), "click on «Reset Filter» failed");
     settle(w);
-    CHECK_EQ(15128, search->property("text").toString(), QString(), "(b) «Reset Filter» left the search");
-    CHECK(15164, combo->property("currentIndex").toInt() == 0, "(b) «Reset Filter» left the backup filter");
-    CHECK_EQ(15165, page->property("selectedBackupId").toString(), QString(), "(b) «Reset Filter» left the selected backup");
-    CHECK(15166, !chip->property("checked").toBool(), "(b) «Reset Filter» left «Issues» checked");
-    CHECK(15173, search->hasActiveFocus(), "(b) after «Reset Filter» the focus is not in the search field");
-    CHECK(15129, list->property("count").toInt() > 0, "(b) after «Reset Filter» «History» lists no run");
+    CHECK_EQ(search->property("text").toString(), QString(), "(b) «Reset Filter» left the search");
+    CHECK(combo->property("currentIndex").toInt() == 0, "(b) «Reset Filter» left the backup filter");
+    CHECK_EQ(page->property("selectedBackupId").toString(), QString(), "(b) «Reset Filter» left the selected backup");
+    CHECK(!chip->property("checked").toBool(), "(b) «Reset Filter» left «Issues» checked");
+    CHECK(search->hasActiveFocus(), "(b) after «Reset Filter» the focus is not in the search field");
+    CHECK(list->property("count").toInt() > 0, "(b) after «Reset Filter» «History» lists no run");
     return 0;
 }
 
 // AC-M6-40-6 (b): after a failed run, the emblem of the tab «Backups» sits on the top right corner of the tab's icon.
 int emblem_checks(QQuickWindow* w, const QString& out_path) {
     QObject* backend = child_object(w, "appBackend");
-    CHECK(15130, backend != nullptr, "appBackend missing");
-    CHECK(15137, wait_until([&] { return backend->property("backups_have_attention").toBool(); }, 15000),
+    CHECK(backend != nullptr, "appBackend missing");
+    CHECK(wait_until([&] { return backend->property("backups_have_attention").toBool(); }, 15000),
           "«Backups» does not need attention");
     const bool narrow = w->width() < 600;
     const char* name = narrow ? "bottomTabEmblem" : "topTabEmblem";
     const char* nav_name = narrow ? "bottomNavBar" : "topNavBar";
     QQuickItem* nav = shown(w, nav_name);
-    CHECK(15139, nav != nullptr, "(b) the navigation bar is missing");
+    CHECK(nav != nullptr, "(b) the navigation bar is missing");
     QQuickItem* emblem = nullptr;
-    CHECK(15131, wait_until([&] {
+    CHECK(wait_until([&] {
         emblem = shown(w, name);
         return emblem != nullptr;
     }, 3000), "(b) the tab «Backups» shows no emblem");
     settle(w);
-    CHECK(15138, emblem->isVisible(), "(b) the emblem of the tab «Backups» went away");
+    CHECK(emblem->isVisible(), "(b) the emblem of the tab «Backups» went away");
     auto* icon = eval_qml(emblem, QStringLiteral("tabIcon")).value<QQuickItem*>();
-    CHECK2(15132, icon != nullptr, icon->isVisible() && icon->width() > 0, "(b) the tab of the emblem has no icon");
+    CHECK2(icon != nullptr, icon->isVisible() && icon->width() > 0, "(b) the tab of the emblem has no icon");
     const QRectF e = scene_rect(emblem);
     const QRectF i = scene_rect(icon);
-    CHECK(15198, e.top() >= scene_rect(nav).top(),
+    CHECK(e.top() >= scene_rect(nav).top(),
           qPrintable(QStringLiteral("(b) the emblem top %1 is clipped above the nav bar at %2")
                          .arg(e.top()).arg(scene_rect(nav).top())));
-    CHECK(15133, e.contains(i.topRight()),
+    CHECK(e.contains(i.topRight()),
           qPrintable(QStringLiteral("(b) the emblem at (%1, %2) does not cover the icon's corner at (%3, %4)")
                          .arg(e.left()).arg(e.top()).arg(i.right()).arg(i.top())));
-    CHECK(15134, e.intersects(i), "(b) the emblem lies beside the tab's icon");
-    CHECK(15135, e.width() < i.width(), "(b) the emblem is not smaller than the tab's icon");
-    return shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-tab"), 15136);
+    CHECK(e.intersects(i), "(b) the emblem lies beside the tab's icon");
+    CHECK(e.width() < i.width(), "(b) the emblem is not smaller than the tab's icon");
+    return shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-tab"));
 }
 
 bool near(qreal actual, qreal expected) {
@@ -245,13 +244,13 @@ bool near(qreal actual, qreal expected) {
 // gap to the window's edge.
 int margin_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const qreal gap = large_spacing(w);
-    CHECK(15140, gap > 0, "Kirigami.Units.largeSpacing is 0");
+    CHECK(gap > 0, "Kirigami.Units.largeSpacing is 0");
 
     a11y::switch_tab(w, 3);
     QQuickItem* combo = nullptr;
     QQuickItem* search = nullptr;
     QQuickItem* bar = nullptr;
-    CHECK(15141, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         combo = shown(w, "historyBackupFilter");
         search = shown(w, "historySearchField");
@@ -261,38 +260,38 @@ int margin_checks(QQuickWindow* w, const QString& lang, const QString& out_path)
     settle(w);
     const qreal combo_left = scene_rect(combo).left();
     const qreal search_gap = scene_rect(bar).right() - scene_rect(search).right();
-    CHECK(15142, near(combo_left, gap),
+    CHECK(near(combo_left, gap),
           qPrintable(QStringLiteral("(c) the filter of «History» stands %1 px from the window's edge, not %2").arg(combo_left).arg(gap)));
-    CHECK(15143, near(search_gap, gap),
+    CHECK(near(search_gap, gap),
           qPrintable(QStringLiteral("(c) the search of «History» ends %1 px before the bar's edge, not %2").arg(search_gap).arg(gap)));
     if (lang == QLatin1String("de")) {
         const QList<QObject*> summaries = objects_named(w, "runRowSummary");
-        CHECK(15195, !summaries.isEmpty(), "DE emblem-margins history shows no runRowSummary");
+        CHECK(!summaries.isEmpty(), "DE emblem-margins history shows no runRowSummary");
         bool found_de = false;
         for (QObject* label : summaries) {
             const QString text = label->property("text").toString();
-            CHECK(15196, !text.contains(QLatin1String("Saved password")),
+            CHECK(!text.contains(QLatin1String("Saved password")),
                 qPrintable(QStringLiteral("DE history row contains English failure summary: %1").arg(text)));
             if (text.contains(QStringLiteral("Gespeichertes Passwort stimmt nicht überein"))) {
                 found_de = true;
             }
         }
-        CHECK(15197, found_de, "DE history row missing German password failure summary");
+        CHECK(found_de, "DE history row missing German password failure summary");
     }
-    CHECK_RC(shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-history"), 15144));
+    CHECK_RC(shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-history")));
 
     QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
     QQuickItem* cancel = nullptr;
-    CHECK(15145, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         cancel = shown(w, "wizardCancelButton");
         return cancel != nullptr && !pages_moving(w);
     }, 5000), "«Add Destination» shows no «Cancel»");
     settle(w);
     const qreal cancel_gap = w->width() - scene_rect(cancel).right();
-    CHECK(15146, near(cancel_gap, gap),
+    CHECK(near(cancel_gap, gap),
           qPrintable(QStringLiteral("(c) «Cancel» ends %1 px before the window's edge, not %2").arg(cancel_gap).arg(gap)));
-    return shot(w, out_path, 15147);
+    return shot(w, out_path);
 }
 
 // AC-M6-40-6 (a): every `-symbolic` name in `KESTIC_SMOKE_ICON_NAMES` (comma-separated) draws
@@ -300,11 +299,11 @@ int margin_checks(QQuickWindow* w, const QString& lang, const QString& out_path)
 // true then, so the check looks at the pixels).
 int icon_names_checks(QQuickWindow* w, const QString& out_path) {
     const QStringList names = qEnvironmentVariable("KESTIC_SMOKE_ICON_NAMES").split(QLatin1Char(','), Qt::SkipEmptyParts);
-    CHECK(15180, names.size() >= 50, qPrintable(QStringLiteral("only %1 icon names to look up").arg(names.size())));
+    CHECK(names.size() >= 50, qPrintable(QStringLiteral("only %1 icon names to look up").arg(names.size())));
     QObject* sheet = eval_qml(w->contentItem(),
         QStringLiteral("Qt.createQmlObject('import QtQuick; Rectangle { z: 1000; color: \"white\"; anchors.fill: parent }', this)"))
         .value<QObject*>();
-    CHECK(15183, sheet != nullptr, "the sheet for the icons could not be created");
+    CHECK(sheet != nullptr, "the sheet for the icons could not be created");
     QList<QQuickItem*> icons;
     for (const QString& name : names) {
         const int i = static_cast<int>(icons.size());
@@ -330,38 +329,38 @@ int icon_names_checks(QQuickWindow* w, const QString& out_path) {
             empty << names[i];
         }
     }
-    CHECK(15181, empty.isEmpty(),
+    CHECK(empty.isEmpty(),
           qPrintable(QStringLiteral("(a) the icon theme draws nothing for: %1").arg(empty.join(QStringLiteral(", ")))));
-    return shot(w, out_path, 15182);
+    return shot(w, out_path);
 }
 
 int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const bool de = lang == QLatin1String("de");
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_META_RUN_ID");
-    CHECK(17501, !run_id.isEmpty(), "KESTIC_SMOKE_META_RUN_ID missing");
+    CHECK(!run_id.isEmpty(), "KESTIC_SMOKE_META_RUN_ID missing");
 
-    auto shot_named = [&](const QString& kind, int code) {
+    auto shot_named = [&](const QString& kind, [[maybe_unused]] int code) {
         QString path = out_path;
         path.replace(QStringLiteral("m6-forms-meta-pending"), kind);
-        return shot(w, path, code);
+        return shot(w, path);
     };
 
     a11y::switch_tab(w, 1);
-    CHECK(17503, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         QQuickItem* lbl = shown(w, "backupRowMetaPendingLabel");
         return lookup(w, "backupsListPage") != nullptr && lbl != nullptr && lbl->isVisible();
     }, 5000), "backupRowMetaPendingLabel not visible");
     QQuickItem* row_lbl = shown(w, "backupRowMetaPendingLabel");
-    CHECK_EQ(17504, row_lbl->property("text").toString(),
+    CHECK_EQ(row_lbl->property("text").toString(),
              de ? QStringLiteral("Metadaten ausstehend") : QStringLiteral("Metadata pending"),
              "backup row meta pending text");
     CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-backups"), 17505));
 
     const QString backup_id = backup_id_at(w, 0);
-    CHECK(17506, !backup_id.isEmpty(), "no backup in model");
+    CHECK(!backup_id.isEmpty(), "no backup in model");
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
-    CHECK(17507, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
         auto* banner_content = banner ? banner->property("contentItem").value<QQuickItem*>() : nullptr;
@@ -370,7 +369,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
             && banner_content != nullptr && banner_content->opacity() >= 1.0;
     }, 5000), "backupDetailMetaPendingBanner not visible");
     QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
-    CHECK_EQ(17508, banner->property("text").toString(),
+    CHECK_EQ(banner->property("text").toString(),
              de ? QStringLiteral("Metadaten ausstehend: Backup-Beschreibung wird beim nächsten Kontakt gespeichert")
                 : QStringLiteral("Metadata pending: backup description will be saved on next contact"),
              "backup detail meta pending banner text");
@@ -380,7 +379,7 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     const QString expected_row_title = de
         ? QStringLiteral("Backup-Beschreibung gespeichert")
         : QStringLiteral("Backup description saved");
-    CHECK(17511, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         if (lookup(w, "historyPage") == nullptr) return false;
         const QList<QObject*> titles = objects_named(w, "runRowTitle");
@@ -391,55 +390,55 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     }, 5000), "history row for meta run not visible");
     const QList<QObject*> row_titles = objects_named(w, "runRowTitle");
     const QList<QObject*> row_summaries = objects_named(w, "runRowSummary");
-    CHECK(17519, !row_titles.isEmpty() && !row_summaries.isEmpty(), "history row labels missing");
-    CHECK(17520, row_titles.first()->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+    CHECK(!row_titles.isEmpty() && !row_summaries.isEmpty(), "history row labels missing");
+    CHECK(row_titles.first()->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
           "runRowTitle renders plain text");
-    CHECK(17526, row_summaries.first()->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+    CHECK(row_summaries.first()->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
           "runRowSummary renders plain text");
     CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-history"), 17512));
 
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
-    CHECK(17513, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return backend != nullptr && lookup(w, "runDetailPage") != nullptr
             && backend->property("selected_run_id").toString() == run_id
             && !backend->property("selected_run_result_summary").toString().isEmpty();
     }, 10000), "meta run detail did not load");
     const QString title = backend->property("selected_run_title").toString();
-    CHECK(17514, title.startsWith(de ? QStringLiteral("Beschreibung vom ") : QStringLiteral("Description on ")),
+    CHECK(title.startsWith(de ? QStringLiteral("Beschreibung vom ") : QStringLiteral("Description on ")),
           qPrintable(QStringLiteral("unexpected meta run title: %1").arg(title)));
     const QString status_line = backend->property("selected_run_status_line").toString();
-    CHECK(17515, status_line.startsWith(de ? QStringLiteral("Gespeichert · ") : QStringLiteral("Saved · ")),
+    CHECK(status_line.startsWith(de ? QStringLiteral("Gespeichert · ") : QStringLiteral("Saved · ")),
           qPrintable(QStringLiteral("unexpected meta run status: %1").arg(status_line)));
-    CHECK_EQ(17516, backend->property("selected_run_subtitle").toString(),
+    CHECK_EQ(backend->property("selected_run_subtitle").toString(),
              QStringLiteral("Documents · Rest"), "meta run subtitle");
     const QString expected_result = de
         ? QStringLiteral("Backup: Documents\nZiel: Rest")
         : QStringLiteral("Backup: Documents\nDestination: Rest");
-    CHECK_EQ(17517, backend->property("selected_run_result_summary").toString(),
+    CHECK_EQ(backend->property("selected_run_result_summary").toString(),
              expected_result, "meta run result tab");
-    return shot(w, out_path, 17518);
+    return shot(w, out_path);
 }
 
 int meta_cleared_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     a11y::switch_tab(w, 1);
-    CHECK(17521, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return lookup(w, "backupsListPage") != nullptr && !backup_id_at(w, 0).isEmpty();
     }, 5000), "backupsListPage did not load");
     QQuickItem* row_lbl = shown(w, "backupRowMetaPendingLabel");
-    CHECK(17522, row_lbl == nullptr || !row_lbl->isVisible(), "backupRowMetaPendingLabel must hide once cleared");
+    CHECK(row_lbl == nullptr || !row_lbl->isVisible(), "backupRowMetaPendingLabel must hide once cleared");
 
     const QString backup_id = backup_id_at(w, 0);
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
-    CHECK(17523, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return lookup(w, "backupDetailPage") != nullptr;
     }, 5000), "backupDetailPage did not load");
     QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
-    CHECK(17524, banner == nullptr || !banner->isVisible(), "backupDetailMetaPendingBanner must hide once cleared");
-    return shot(w, out_path, 17525);
+    CHECK(banner == nullptr || !banner->isVisible(), "backupDetailMetaPendingBanner must hide once cleared");
+    return shot(w, out_path);
 }
 
 // Checks DestinationDetailPage while `UnlockDestination` is held: busy row/indicator running and
@@ -456,7 +455,7 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(17540, row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_act && remove_act
+    CHECK(row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_act && remove_act
         && adopt_row && kit_row && wait_until([&] {
             return detail_page->property("unlocking").toBool()
                 && row->isVisible() && ind->isVisible() && ind->property("running").toBool()
@@ -471,9 +470,9 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
         }, 5000),
         "DestinationDetailPage: busy indicator running and colliding actions disabled while unlocking");
     const QString expected = m3::loc(lang, "Removing lock\u2026", "Sperre wird entfernt\u2026");
-    CHECK_EQ(17541, lbl->property("text").toString(), expected, "DestinationDetailPage: unlocking label text");
-    CHECK_EQ(17542, m3::accessible_name(ind), expected, "DestinationDetailPage: BusyIndicator Accessible.name");
-    CHECK_EQ(17543, m3::accessible_name(lbl), expected, "DestinationDetailPage: unlocking label Accessible.name");
+    CHECK_EQ(lbl->property("text").toString(), expected, "DestinationDetailPage: unlocking label text");
+    CHECK_EQ(m3::accessible_name(ind), expected, "DestinationDetailPage: BusyIndicator Accessible.name");
+    CHECK_EQ(m3::accessible_name(lbl), expected, "DestinationDetailPage: unlocking label Accessible.name");
     return 0;
 }
 
@@ -485,12 +484,12 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
     const QString repo_cfg = qEnvironmentVariable("KESTIC_SMOKE_REPO_CONFIG");
     const bool leave_on_escape = qEnvironmentVariable("KESTIC_SMOKE_UNLOCK_ESCAPE") == QLatin1String("1");
-    CHECK(17530, !dest_id.isEmpty() && !hold_file.isEmpty(), "dest-unlock-busy env vars missing");
-    CHECK(17531, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
+    CHECK(!dest_id.isEmpty() && !hold_file.isEmpty(), "dest-unlock-busy env vars missing");
+    CHECK(wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
 
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     QQuickItem* detail = nullptr;
-    CHECK(17532, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return !pages_moving(w) && (detail = lookup(w, "destinationDetailPage")) != nullptr;
     }, 5000), "destinationDetailPage did not open");
@@ -505,7 +504,7 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(17533, banner && row && ind && unlock_act && edit_act && pw_act && remove_act
+    CHECK(banner && row && ind && unlock_act && edit_act && pw_act && remove_act
         && adopt_row && kit_row && wait_until([&] {
         return banner->isVisible() && unlock_act->property("enabled").toBool()
             && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
@@ -517,9 +516,9 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     // destUnlockAction + colliding actions re-enable.
     if (!repo_cfg.isEmpty()) {
         const QString hidden = repo_cfg + QStringLiteral(".hidden");
-        CHECK(17534, QFile::rename(repo_cfg, hidden), "failed to move repo config aside for error check");
+        CHECK(QFile::rename(repo_cfg, hidden), "failed to move repo config aside for error check");
         HoldGate hold_err(hold_file);
-        CHECK(17535, click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Unlock"),
+        CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Unlock"),
             "destUnlockAction button takes no click (error path)");
         const int held_rc = check_dest_unlock_held(w, detail, lang);
         hold_err.release();
@@ -533,21 +532,21 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
                 && banner->isVisible() && unlock_act->property("enabled").toBool()
                 && adopt_row->isEnabled() && kit_row->isEnabled();
         }, 15000);
-        CHECK(17536, QFile::rename(hidden, repo_cfg), "failed to restore repo config after error check");
-        CHECK(17537, recovered, "DestinationDetailPage: unlocking did not clear after UnlockDestination error");
+        CHECK(QFile::rename(hidden, repo_cfg), "failed to restore repo config after error check");
+        CHECK(recovered, "DestinationDetailPage: unlocking did not clear after UnlockDestination error");
         settle(w);
     }
 
     // Success (or Escape-while-unlocking) path.
     HoldGate hold(hold_file);
     QQuickItem* unlock_btn = action_button(w, QStringLiteral("destUnlockAction"));
-    CHECK(17538, unlock_btn && click_ui_item(w, unlock_btn, "Unlock"), "destUnlockAction button takes no click");
+    CHECK(unlock_btn && click_ui_item(w, unlock_btn, "Unlock"), "destUnlockAction button takes no click");
     CHECK_RC(check_dest_unlock_held(w, detail, lang));
     settle(w);
-    CHECK_RC(shot(w, out_path, 17544));
+    CHECK_RC(shot(w, out_path));
     if (leave_on_escape) {
         send_key(w, Qt::Key_Escape);
-        CHECK(17545, wait_until([&] {
+        CHECK(wait_until([&] {
             return lookup(w, "destinationDetailPage") == nullptr;
         }, 3000), "DestinationDetailPage: Escape closes cleanly while unlocking");
         hold.release();
@@ -559,7 +558,7 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     // restore the busy state while the unlock is still in flight.
     if (!other_dest_id.isEmpty()) {
         QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_dest_id));
-        CHECK(17548, wait_until([&] {
+        CHECK(wait_until([&] {
             return detail->property("destinationId").toString() == other_dest_id
                 && !detail->property("unlocking").toBool()
                 && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
@@ -569,7 +568,7 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
                 && adopt_row->isEnabled() && kit_row->isEnabled();
         }, 5000), "DestinationDetailPage: switching to another destination leaked unlock busy state");
         QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
-        CHECK(17549, wait_until([&] {
+        CHECK(wait_until([&] {
             return detail->property("destinationId").toString() == dest_id;
         }, 5000), "DestinationDetailPage: failed to switch back to unlocking destination");
         CHECK_RC(check_dest_unlock_held(w, detail, lang));
@@ -579,13 +578,13 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     for (int step = 0; step < 6; ++step) {
         send_key(w, Qt::Key_Tab);
         QCoreApplication::processEvents();
-        CHECK(17546, lookup(w, "destinationDetailPage") == detail && ind->property("running").toBool()
+        CHECK(lookup(w, "destinationDetailPage") == detail && ind->property("running").toBool()
             && w->activeFocusItem() != nullptr && w->activeFocusItem()->isEnabled(),
             "DestinationDetailPage: Tab stays clean and skips disabled controls while unlocking");
     }
 
     hold.release();
-    CHECK(17547, wait_until([&] {
+    CHECK(wait_until([&] {
         return !detail->property("unlocking").toBool()
             && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
             && !banner->isVisible() && adopt_row->isEnabled() && kit_row->isEnabled();
@@ -602,21 +601,21 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
     const QString second_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_SECOND");
     const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
     const QString list_hold_file = qEnvironmentVariable("KESTIC_SMOKE_LIST_HOLD_FILE");
-    CHECK(17550, !dest_id.isEmpty() && !first_id.isEmpty() && !second_id.isEmpty()
+    CHECK(!dest_id.isEmpty() && !first_id.isEmpty() && !second_id.isEmpty()
         && !hold_file.isEmpty() && !list_hold_file.isEmpty(),
         "adopt-reload env vars missing");
-    CHECK(17551, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
+    CHECK(wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
 
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
-    CHECK(17552, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000),
+    CHECK(wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000),
         "no destination detail");
     settle(w);
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     m4::scroll_into_view(adopt_row);
     settle(w);
-    CHECK(17553, click_ui_item(w, adopt_row, "Take backups over"), "Take backups over row takes no click");
+    CHECK(click_ui_item(w, adopt_row, "Take backups over"), "Take backups over row takes no click");
     QQuickItem* adopt_page = nullptr;
-    CHECK(17554, wait_until([&] { return (adopt_page = lookup(w, "adoptBackupsPage")) != nullptr; }, 5000),
+    CHECK(wait_until([&] { return (adopt_page = lookup(w, "adoptBackupsPage")) != nullptr; }, 5000),
         "no AdoptBackupsPage");
 
     const QByteArray first_row_name = QStringLiteral("adoptRow_%1").arg(first_id).toUtf8();
@@ -627,7 +626,7 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
     QQuickItem* loading_ind = lookup(w, "adoptLoadingIndicator");
     QQuickItem* orphaned_line = lookup(w, "adoptOrphanedLine");
     QObject* action = lookup<QObject>(w, "adoptSelectedAction");
-    CHECK(17555, waiting_row && loading_ind && orphaned_line && action && wait_until([&] {
+    CHECK(waiting_row && loading_ind && orphaned_line && action && wait_until([&] {
         return !adopt_page->property("loading").toBool() && !loading_ind->isVisible()
             && lookup(w, first_row_name.constData()) != nullptr
             && lookup(w, second_row_name.constData()) != nullptr
@@ -636,28 +635,28 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
     settle(w);
 
     QQuickItem* first_check = lookup(w, first_check_name.constData());
-    CHECK(17556, first_check && click_ui_item(w, first_check, "first backup checkbox"),
+    CHECK(first_check && click_ui_item(w, first_check, "first backup checkbox"),
         "first backup checkbox takes no click");
-    CHECK(17557, wait_until([&] { return action->property("enabled").toBool(); }, 2000),
+    CHECK(wait_until([&] { return action->property("enabled").toBool(); }, 2000),
         "Take Over Selected stayed disabled");
-    CHECK(17558, click_ui_item(w, action_button(w, QStringLiteral("adoptSelectedAction")), "Take Over Selected"),
+    CHECK(click_ui_item(w, action_button(w, QStringLiteral("adoptSelectedAction")), "Take Over Selected"),
         "Take Over Selected takes no click");
     QObject* dialog = lookup<QObject>(w, "confirmAdoptDialog");
-    CHECK(17559, dialog && wait_until([&] { return is_open(dialog); }, 2000), "confirmation dialog did not open");
+    CHECK(dialog && wait_until([&] { return is_open(dialog); }, 2000), "confirmation dialog did not open");
     settle(w);
 
     HoldGate hold_adopt(hold_file);
     HoldGate hold_list(list_hold_file);
     QQuickItem* confirm_btn = action_button(w, QStringLiteral("confirmAdoptAction"));
-    CHECK(17560, confirm_btn && click_ui_item(w, confirm_btn, "Take Over"), "Take Over button takes no click");
-    CHECK(17561, wait_until([&] {
+    CHECK(confirm_btn && click_ui_item(w, confirm_btn, "Take Over"), "Take Over button takes no click");
+    CHECK(wait_until([&] {
         return is_closed(dialog) && waiting_row->isVisible() && !loading_ind->isVisible();
     }, 5000), "AdoptBackupsPage: waiting state did not appear");
 
     // Release AdoptBackups while keeping ListAdoptableBackups held: stale rows and orphaned line
     // must disappear immediately and adoptLoadingIndicator must be visible and running while reloading.
     hold_adopt.release();
-    CHECK(17562, wait_until([&] {
+    CHECK(wait_until([&] {
         return !waiting_row->isVisible() && adopt_page->property("loading").toBool()
             && loading_ind->isVisible() && loading_ind->property("running").toBool()
             && loading_ind->width() > 0.0 && loading_ind->height() > 0.0
@@ -668,11 +667,11 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
             && !action->property("enabled").toBool();
     }, 60000), "AdoptBackupsPage: stale rows/orphaned line did not clear or loading indicator did not show during reload");
     settle(w);
-    CHECK_RC(shot(w, out_path, 17563));
+    CHECK_RC(shot(w, out_path));
 
     // Release ListAdoptableBackups: page updates in place to show only the remaining backup.
     hold_list.release();
-    CHECK(17564, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* sr = lookup(w, second_row_name.constData());
         QQuickItem* sc = lookup(w, second_check_name.constData());
         return !adopt_page->property("loading").toBool()
@@ -683,7 +682,7 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
             && m3::count_visible(w, "adoptEmptyMessage") == 0;
     }, 30000), "AdoptBackupsPage: reloaded list did not show only the remaining un-adopted backup");
     settle(w);
-    return shot(w, m4::screenshot_variant(out_path, "-after"), 17565);
+    return shot(w, m4::screenshot_variant(out_path, "-after"));
 }
 
 } // namespace
@@ -730,7 +729,7 @@ void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QSt
     QQmlComponent component(qmlEngine(window));
     component.setData("import QtQml\nTimer { interval: 50 }", QUrl());
     const std::unique_ptr<QObject> timer(component.create());
-    SMOKE_CHECK("M6", 15190, timer != nullptr, QStringLiteral("the QML Timer: %1").arg(component.errorString()));
+    SMOKE_CHECK("M6", timer != nullptr, QStringLiteral("the QML Timer: %1").arg(component.errorString()));
     QObject target;
     target.setProperty("value", 0);
     for (int round = 0; round < 3; ++round) {
@@ -741,7 +740,7 @@ void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QSt
         QObject::connect(&animation, &QAbstractAnimation::finished, timer.get(),
             [&timer] { QMetaObject::invokeMethod(timer.get(), "start"); });
         animation.start();
-        SMOKE_CHECK("M6", 15191, wait_until([&] {
+        SMOKE_CHECK("M6", wait_until([&] {
             return animation.state() == QAbstractAnimation::Stopped && !timer->property("running").toBool();
         }, 3000), "the animation and the Timer after it did not end");
         wait_until([] { return false; }, 100);
@@ -754,9 +753,9 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     Q_UNUSED(lang);
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
-    SMOKE_CHECK("M6", 17700, !dest_id.isEmpty() && !backup_id.isEmpty(),
+    SMOKE_CHECK("M6", !dest_id.isEmpty() && !backup_id.isEmpty(),
         "KESTIC_SMOKE_DEST_ID and KESTIC_SMOKE_BACKUP_ID must be set");
-    SMOKE_CHECK("M6", 17701, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         QString txt;
         QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, txt),
@@ -767,18 +766,18 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     }, 15000), "daemon state did not load destination");
 
     QObject* cmd_dlg = window->findChild<QObject*>(QStringLiteral("showCommandDialog"));
-    SMOKE_CHECK("M6", 17702, cmd_dlg != nullptr, "showCommandDialog missing");
-    auto trigger_and_check = [&](int c_missing, int c_open, int c_text, QObject* action_or_btn,
+    SMOKE_CHECK("M6", cmd_dlg != nullptr, "showCommandDialog missing");
+    auto trigger_and_check = [&]([[maybe_unused]] int c_missing, [[maybe_unused]] int c_open, [[maybe_unused]] int c_text, QObject* action_or_btn,
         const char* method, const QStringList& expected_substrings, const char* label) {
-        SMOKE_CHECK("M6", c_missing, action_or_btn != nullptr,
+        SMOKE_CHECK("M6", action_or_btn != nullptr,
             QStringLiteral("%1 missing").arg(QLatin1String(label)));
         QMetaObject::invokeMethod(action_or_btn, method);
-        SMOKE_CHECK("M6", c_open, wait_until([&] {
+        SMOKE_CHECK("M6", wait_until([&] {
             return cmd_dlg->property("opened").toBool();
         }, 3000), QStringLiteral("showCommandDialog did not open for %1").arg(QLatin1String(label)));
         const QString text = cmd_dlg->property("cmdText").toString();
         for (const QString& sub : expected_substrings) {
-            SMOKE_CHECK("M6", c_text, text.contains(sub),
+            SMOKE_CHECK("M6", text.contains(sub),
                 QStringLiteral("%1 missing `%2` in: %3").arg(QLatin1String(label), sub, text));
         }
         QMetaObject::invokeMethod(cmd_dlg, "close");
@@ -787,19 +786,19 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
     // 1. SettingsDialog: `version` at restic status.
     QObject* settings_win = window->findChild<QObject*>(QStringLiteral("settingsWindow"));
-    SMOKE_CHECK("M6", 17703, settings_win != nullptr, "settingsWindow missing");
+    SMOKE_CHECK("M6", settings_win != nullptr, "settingsWindow missing");
     QMetaObject::invokeMethod(settings_win, "show");
-    SMOKE_CHECK("M6", 17704, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         return settings_win->property("visible").toBool();
     }, 3000), "settingsWindow did not open");
     QObject* restic_btn = settings_win->findChild<QObject*>(QStringLiteral("resticShowCommandButton"));
-    SMOKE_CHECK("M6", 17705, restic_btn != nullptr, "resticShowCommandButton missing");
+    SMOKE_CHECK("M6", restic_btn != nullptr, "resticShowCommandButton missing");
     QMetaObject::invokeMethod(restic_btn, "click");
     QObject* settings_dlg = settings_win->findChild<QObject*>(QStringLiteral("settingsShowCommandDialog"));
-    SMOKE_CHECK("M6", 17706, settings_dlg != nullptr && wait_until([&] {
+    SMOKE_CHECK("M6", settings_dlg != nullptr && wait_until([&] {
         return settings_dlg->property("opened").toBool();
     }, 3000), "settingsShowCommandDialog did not open");
-    SMOKE_CHECK("M6", 17707, settings_dlg->property("cmdText").toString().contains(QLatin1String(" version --json")),
+    SMOKE_CHECK("M6", settings_dlg->property("cmdText").toString().contains(QLatin1String(" version --json")),
         "settingsShowCommandDialog did not show version --json");
     QMetaObject::invokeMethod(settings_dlg, "close");
     QMetaObject::invokeMethod(settings_win, "close");
@@ -807,7 +806,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     // 2. DestinationMaintenancePage: `prune`, `check`, and `prune_dry_run` in preview.
     QMetaObject::invokeMethod(window, "openDestinationMaintenancePage", Q_ARG(QVariant, dest_id));
     QObject* maint_action = nullptr;
-    SMOKE_CHECK("M6", 17708, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         maint_action = window->findChild<QObject*>(QStringLiteral("maintenanceShowCommandAction"));
         return maint_action != nullptr && !pages_moving(window);
@@ -822,7 +821,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     //    plus RecoveryKitPage (`key_list`, `key_add`, `key_remove`) and AdoptBackupsPage (`tag`, `dump`, `meta_backup`, `meta_forget`).
     QMetaObject::invokeMethod(window, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     QObject* dest_detail = nullptr;
-    SMOKE_CHECK("M6", 17715, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         dest_detail = window->findChild<QObject*>(QStringLiteral("destinationDetailPage"));
         return dest_detail != nullptr && !pages_moving(window);
@@ -833,7 +832,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
     QMetaObject::invokeMethod(dest_detail, "openRecoveryKit");
     QObject* kit_action = nullptr;
-    SMOKE_CHECK("M6", 17719, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         kit_action = window->findChild<QObject*>(QStringLiteral("recoveryKitShowCommandAction"));
         return kit_action != nullptr && !pages_moving(window);
@@ -845,7 +844,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
     QMetaObject::invokeMethod(dest_detail, "openAdoptBackups");
     QObject* adopt_action = nullptr;
-    SMOKE_CHECK("M6", 17723, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         adopt_action = window->findChild<QObject*>(QStringLiteral("adoptShowCommandAction"));
         return adopt_action != nullptr && !pages_moving(window);
@@ -860,14 +859,14 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     // 4. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
     //    `RestoreSearchPage`, `RestoreComparePage`) and `RestoreDialog`.
     a11y::switch_tab(window, 4);
-    SMOKE_CHECK("M6", 17731, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         return window->findChild<QObject*>(QStringLiteral("restorePage")) != nullptr && !pages_moving(window);
     }, 10000), "restorePage missing");
 
     QMetaObject::invokeMethod(window, "openRestoreSnapshots", Q_ARG(QVariant, backup_id));
     QObject* r_snap_action = nullptr;
-    SMOKE_CHECK("M6", 17735, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         r_snap_action = window->findChild<QObject*>(QStringLiteral("restoreSnapshotsShowCommandAction"));
         return r_snap_action != nullptr && !pages_moving(window);
@@ -878,7 +877,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "openSnapshotBrowser",
         Q_ARG(QVariant, dest_id), Q_ARG(QVariant, QStringLiteral("snap1")));
     QObject* browse_action = nullptr;
-    SMOKE_CHECK("M6", 17739, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         browse_action = window->findChild<QObject*>(QStringLiteral("restoreBrowseShowCommandAction"));
         return browse_action != nullptr && !pages_moving(window);
@@ -890,7 +889,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "openSnapshotSearch",
         Q_ARG(QVariant, backup_id), Q_ARG(QVariant, QStringLiteral("file")));
     QObject* search_btn = nullptr;
-    SMOKE_CHECK("M6", 17743, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         search_btn = window->findChild<QObject*>(QStringLiteral("restoreSearchShowCommandButton"));
         return search_btn != nullptr && !pages_moving(window);
@@ -902,7 +901,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "openSnapshotCompare",
         Q_ARG(QVariant, dest_id), Q_ARG(QVariant, QStringLiteral("snap1")), Q_ARG(QVariant, QStringLiteral("snap2")));
     QObject* compare_btn = nullptr;
-    SMOKE_CHECK("M6", 17747, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         compare_btn = window->findChild<QObject*>(QStringLiteral("restoreCompareShowCommandButton"));
         return compare_btn != nullptr && !pages_moving(window);
@@ -912,7 +911,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "popSubPage");
 
     QObject* restore_dlg = window->findChild<QObject*>(QStringLiteral("restoreDialog"));
-    SMOKE_CHECK("M6", 17751, restore_dlg != nullptr, "restoreDialog missing");
+    SMOKE_CHECK("M6", restore_dlg != nullptr, "restoreDialog missing");
     restore_dlg->setProperty("destinationId", dest_id);
     trigger_and_check(17752, 17753, 17754, window->findChild<QObject*>(QStringLiteral("restoreShowCommandAction")),
         "trigger", { QStringLiteral(" restore ") }, "restoreShowCommandAction");
@@ -921,7 +920,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "openAddDestinationWizard",
         Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
     QObject* wiz_dest_btn = nullptr;
-    SMOKE_CHECK("M6", 17755, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         wiz_dest_btn = window->findChild<QObject*>(QStringLiteral("wizDestShowCommandButton"));
         return wiz_dest_btn != nullptr;
@@ -941,7 +940,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
     QMetaObject::invokeMethod(window, "openNewBackupWizard", Q_ARG(QVariant, false));
     QObject* wiz_backup_btn = nullptr;
-    SMOKE_CHECK("M6", 17759, wait_until([&] {
+    SMOKE_CHECK("M6", wait_until([&] {
         finish_incubation(window);
         wiz_backup_btn = window->findChild<QObject*>(QStringLiteral("wizBackupShowCommandButton"));
         return wiz_backup_btn != nullptr;
@@ -953,18 +952,18 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     }
     // Leave ShowCommandDialog open with the wizard summary commands for the screenshot.
     QMetaObject::invokeMethod(wiz_backup_btn, "click");
-    SMOKE_CHECK("M6", 17760, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
+    SMOKE_CHECK("M6", wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
         "final showCommandDialog did not open from wizBackupShowCommandButton");
     const QString final_text = cmd_dlg->property("cmdText").toString();
-    SMOKE_CHECK("M6", 17761, final_text.contains(QLatin1String(" backup "))
+    SMOKE_CHECK("M6", final_text.contains(QLatin1String(" backup "))
         && final_text.contains(QLatin1String(" forget ")),
         QStringLiteral("wizBackupShowCommandButton incomplete: %1").arg(final_text));
     QObject* final_area = window->findChild<QObject*>(QStringLiteral("showCommandTextArea"));
-    SMOKE_CHECK("M6", 17762, final_area != nullptr, "showCommandTextArea missing on final dialog");
+    SMOKE_CHECK("M6", final_area != nullptr, "showCommandTextArea missing on final dialog");
     const QString final_wrapped = final_area->property("text").toString();
     QString final_unfolded = final_wrapped;
     final_unfolded.replace(QStringLiteral("\\\n"), QString());
-    SMOKE_CHECK("M6", 17763,
+    SMOKE_CHECK("M6",
         final_wrapped.contains(QStringLiteral(" \\\n"))
             && !final_wrapped.endsWith(QLatin1Char('\\'))
             && final_unfolded == final_text,
@@ -987,7 +986,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
             && !backend->property("selected_run_title").toString().isEmpty();
     }, 10000);
     if (!loaded) {
-        smoke_fail("M6", 12870, "the run detail page did not load");
+        smoke_fail("M6", "the run detail page did not load");
         return 12870;
     }
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 1);
@@ -995,20 +994,20 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
 
     QAbstractItemModel* logs = model_named(w, "runLogsModel");
     if (!(logs != nullptr && wait_until([&] { return logs->rowCount() == 4; }, 5000))) {
-        smoke_fail("M6", 12871, "expected 4 log rows");
+        smoke_fail("M6", "expected 4 log rows");
         return 12871;
     }
     for (int r = 0; r < logs->rowCount(); ++r) {
         const QString text = role_value(logs, r, "lineText").toString();
         if (text.contains(QLatin1Char('{')) || text.contains(QLatin1Char('['))
             || text.contains(QLatin1String("short_id")) || text.contains(QLatin1String("message_type"))) {
-            smoke_fail("M6", 12872, QStringLiteral("(510-1a) row %1 shows raw JSON: %2").arg(r).arg(text));
+            smoke_fail("M6", QStringLiteral("(510-1a) row %1 shows raw JSON: %2").arg(r).arg(text));
             return 12872;
         }
     }
-    auto check_eq = [&](int code, const QString& actual, const QString& expected, const char* what) -> bool {
+    auto check_eq = [&]([[maybe_unused]] int code, const QString& actual, const QString& expected, const char* what) -> bool {
         if (actual != expected) {
-            smoke_fail("M6", code, QStringLiteral("%1: expected '%2', got '%3'").arg(QLatin1String(what), expected, actual));
+            smoke_fail("M6", QStringLiteral("%1: expected '%2', got '%3'").arg(QLatin1String(what), expected, actual));
             return false;
         }
         return true;
@@ -1033,25 +1032,25 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     if (!raw_snap.contains(QLatin1String("<b>tag</b>"))
         || !raw_snap.contains(QLatin1String("R&D backup"))
         || !raw_snap.contains(QLatin1String("short_id"))) {
-        smoke_fail("M6", 12883, "(510-1c) rawLine did not preserve raw snapshot JSON");
+        smoke_fail("M6", "(510-1c) rawLine did not preserve raw snapshot JSON");
         return 12883;
     }
     QQuickItem* open_log = find_visible_item_by_text(
         w->contentItem(), { m3::loc(lang, "Open Log File", "Protokolldatei öffnen") });
     if (!open_log || !open_log->isEnabled()) {
-        smoke_fail("M6", 12884, "(510-1c) Open Log File button missing or disabled");
+        smoke_fail("M6", "(510-1c) Open Log File button missing or disabled");
         return 12884;
     }
     QFile raw_log_file(backend->property("selected_run_log_path").toString());
     if (!raw_log_file.open(QIODevice::ReadOnly)
         || !QString::fromUtf8(raw_log_file.readAll()).contains(QLatin1String("\"short_id\":\"1a2b3c4d\""))) {
-        smoke_fail("M6", 12885, "(510-1c) log file does not hold raw snapshot JSON");
+        smoke_fail("M6", "(510-1c) log file does not hold raw snapshot JSON");
         return 12885;
     }
 
     QQuickItem* list = lookup(w, "runLogsListView");
     if (!list) {
-        smoke_fail("M6", 12876, "runLogsListView missing");
+        smoke_fail("M6", "runLogsListView missing");
         return 12876;
     }
     auto find_log_row = [&](int idx) -> QQuickItem* {
@@ -1073,7 +1072,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
         snap_row = find_log_row(0);
         return snap_row != nullptr;
     }, 5000)) {
-        smoke_fail("M6", 12886, "snapshot log row missing");
+        smoke_fail("M6", "snapshot log row missing");
         return 12886;
     }
     const bool prev_expert = backend->property("expert_mode").toBool();
@@ -1082,20 +1081,20 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     list->forceActiveFocus();
     QObject* raw_tip = child_object(snap_row, "runLogRawToolTip");
     if (!raw_tip || !wait_until([&] { return raw_tip->property("visible").toBool(); }, 3000)) {
-        smoke_fail("M6", 12887, "(510-1c) expert-mode raw tooltip did not open");
+        smoke_fail("M6", "(510-1c) expert-mode raw tooltip did not open");
         return 12887;
     }
     QObject* tip_label = child_object(raw_tip, "runLogRawToolTipLabel");
     if (!tip_label || tip_label->property("textFormat").toInt() != Qt::PlainText
         || tip_label->property("text").toString() != raw_snap) {
-        smoke_fail("M6", 12888, "(510-1c) expert-mode tooltip must use PlainText and preserve rawLine verbatim");
+        smoke_fail("M6", "(510-1c) expert-mode tooltip must use PlainText and preserve rawLine verbatim");
         return 12888;
     }
 
     // Issue #787 (2b): hovering another tooltip closes raw_tip, and re-hovering the focused row reopens it.
     QQuickItem* menu_btn = lookup(w, "mainMenuButton");
     if (!menu_btn) {
-        smoke_fail("M6", 27553, "Issue #787 (2b): mainMenuButton missing");
+        smoke_fail("M6", "Issue #787 (2b): mainMenuButton missing");
         return 27553;
     }
     menu_btn->setProperty("hoverEnabled", true);
@@ -1103,7 +1102,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     const QPointF menu_center = menu_btn->mapToScene(QPointF(menu_btn->width() / 2.0, menu_btn->height() / 2.0));
     QTest::mouseMove(w, menu_center.toPoint(), 20);
     if (!wait_until([&] { return !raw_tip->property("visible").toBool(); }, 5000)) {
-        smoke_fail("M6", 27554, "Issue #787 (2b): hovering mainMenuButton did not close focused row's runLogRawToolTip");
+        smoke_fail("M6", "Issue #787 (2b): hovering mainMenuButton did not close focused row's runLogRawToolTip");
         return 27554;
     }
     QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
@@ -1111,7 +1110,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     const QPointF row_center = snap_row->mapToScene(QPointF(snap_row->width() / 2.0, snap_row->height() / 2.0));
     QTest::mouseMove(w, row_center.toPoint(), 20);
     if (!wait_until([&] { return raw_tip->property("visible").toBool(); }, 5000)) {
-        smoke_fail("M6", 27555, "Issue #787 (2b): re-hovering focused log row did not reopen runLogRawToolTip");
+        smoke_fail("M6", "Issue #787 (2b): re-hovering focused log row did not reopen runLogRawToolTip");
         return 27555;
     }
     QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
@@ -1126,14 +1125,14 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
         err_row = find_log_row(3);
         return err_row != nullptr;
     }, 5000)) {
-        smoke_fail("M6", 12877, "error row missing");
+        smoke_fail("M6", "error row missing");
         return 12877;
     }
     QObject* err_label = child_object(err_row, "runLogTextLabel");
     QObject* sev_label = child_object(err_row, "runLogSeverityLabel");
     QObject* sev_icon = child_object(err_row, "runLogSeverityIcon");
     if (!err_label || !sev_label || !sev_icon) {
-        smoke_fail("M6", 12878, "error row labels or icon missing");
+        smoke_fail("M6", "error row labels or icon missing");
         return 12878;
     }
     QQmlExpression neg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.negativeTextColor"));
@@ -1165,7 +1164,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     const bool is_dark = rel_lum(bg) < 0.2;
     const bool expected_dark = qEnvironmentVariable("KESTIC_SMOKE_ICON_THEME") == QLatin1String("breeze-dark");
     if (is_dark != expected_dark) {
-        smoke_fail("M6", 12889, "(510-2b) dark theme background did not match KESTIC_SMOKE_ICON_THEME");
+        smoke_fail("M6", "(510-2b) dark theme background did not match KESTIC_SMOKE_ICON_THEME");
         return 12889;
     }
     if (is_dark) {
@@ -1176,7 +1175,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
               && text_color.rgb() != plain_text.rgb()
               && text_color.rgb() != neg.rgb()
               && contrast >= 4.5)) {
-            smoke_fail("M6", 12879, QStringLiteral("(510-2a/b) dark error color/contrast invalid (%1, neg=%2 expected=%3 text=%4 sev=%5 icon=%6 bg=%7)")
+            smoke_fail("M6", QStringLiteral("(510-2a/b) dark error color/contrast invalid (%1, neg=%2 expected=%3 text=%4 sev=%5 icon=%6 bg=%7)")
                 .arg(contrast).arg(neg.name(), expected_dark_neg.name(), text_color.name(), sev_color.name(), icon_color.name(), bg.name()));
             return 12879;
         }
@@ -1187,22 +1186,22 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
             bg.blueF() * 0.7 + hover_color.blueF() * 0.3);
         const double hover_contrast = contrast_of(text_color, hovered_bg);
         if (hover_contrast < 4.5) {
-            smoke_fail("M6", 12891, QStringLiteral("(510-2b) hovered dark error contrast %1 < 4.5").arg(hover_contrast));
+            smoke_fail("M6", QStringLiteral("(510-2b) hovered dark error contrast %1 < 4.5").arg(hover_contrast));
             return 12891;
         }
     } else if (!(neg.isValid() && text_color == neg && sev_color == neg && icon_color == neg)) {
-        smoke_fail("M6", 12890, "(510-2a) error row must use Kirigami.Theme.negativeTextColor");
+        smoke_fail("M6", "(510-2a) error row must use Kirigami.Theme.negativeTextColor");
         return 12890;
     }
     if (text_color == bg) {
-        smoke_fail("M6", 12880, "(510-2b) error text color must differ from background");
+        smoke_fail("M6", "(510-2b) error text color must differ from background");
         return 12880;
     }
     // Pressed (`down`) error row must switch to highlightedTextColor and invert icon.
     err_row->setProperty("down", true);
     QCoreApplication::processEvents();
     if (err_label->property("color").value<QColor>() != hl_text || !sev_icon->property("selected").toBool()) {
-        smoke_fail("M6", 12892, "(510-2a) pressed error row must use highlightedTextColor and selected icon");
+        smoke_fail("M6", "(510-2a) pressed error row must use highlightedTextColor and selected icon");
         return 12892;
     }
     err_row->setProperty("down", false);

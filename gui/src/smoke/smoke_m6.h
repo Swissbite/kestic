@@ -48,9 +48,9 @@ inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, cons
     return largest;
 }
 
-// Polls `done` every 50 ms for at most `limit_ms`; then `finish` runs, or the scene fails with
-// `code` and `what`.
-inline void wait_then(QQuickWindow* window, int limit_ms, int code, const QString& what,
+// Polls `done` every 50 ms for at most `limit_ms`; then `finish` runs, or the scene fails at
+// `(file, line)` with `what`.
+inline void wait_then_at(QQuickWindow* window, int limit_ms, const char* file, int line, const QString& what,
     const std::function<bool()>& done, const std::function<void()>& finish) {
     auto waited = std::make_shared<QElapsedTimer>();
     waited->start();
@@ -61,29 +61,35 @@ inline void wait_then(QQuickWindow* window, int limit_ms, int code, const QStrin
             finish();
         } else if (waited->elapsed() > limit_ms) {
             poll->stop();
-            smoke_fail("M6", code, what);
+            smoke_fail_at("M6", file, line, what);
         }
     });
     poll->start(std::chrono::milliseconds(50));
 }
 
+#define wait_then(window, limit_ms, ...) \
+    ::kestic::smoke::wait_then_at((window), (limit_ms), __FILE__, __LINE__, __VA_ARGS__)
+
 // Calls `method` on the backend and fails the scene unless it returns a request id (> 0) within
 // 100 ms (AC-M6-33-1 (a)).
-inline bool requests_at_once(int code, const char* method, const std::function<int()>& call) {
+inline bool requests_at_once_at(const char* file, int line, const char* method, const std::function<int()>& call) {
     QElapsedTimer took;
     took.start();
     const int request = call();
     const qint64 ms = took.elapsed();
     if (request <= 0) {
-        smoke_fail("M6", code, QStringLiteral("%1 returned no request").arg(QLatin1String(method)));
+        smoke_fail_at("M6", file, line, QStringLiteral("%1 returned no request").arg(QLatin1String(method)));
         return false;
     }
     if (ms >= 100) {
-        smoke_fail("M6", code, QStringLiteral("(a) %1 kept the main thread for %2 ms").arg(QLatin1String(method)).arg(ms));
+        smoke_fail_at("M6", file, line, QStringLiteral("(a) %1 kept the main thread for %2 ms").arg(QLatin1String(method)).arg(ms));
         return false;
     }
     return true;
 }
+
+#define requests_at_once(method, ...) \
+    ::kestic::smoke::requests_at_once_at(__FILE__, __LINE__, (method), __VA_ARGS__)
 
 // Waits until the connection test of the form `prefix` (its «Testing the connection…» line) has
 // answered, at most `limit_ms`.

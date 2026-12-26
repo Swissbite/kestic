@@ -167,10 +167,10 @@ check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tes
 site_tests_block="$(sed -n '/^_site-tests:/,/^$/p' "$root/justfile")"
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
-    if [ "$module" = m6_s13_manpage ]; then
+    if [ "$module" = manpage ]; then
         continue
-    elif [ "$module" = m7_docs_html ]; then
-        check true "$(grep -qF 'm7_docs_html::' <<< "$site_tests_block" && echo true || echo false)" \
+    elif [ "$module" = docs_html ]; then
+        check true "$(grep -qF 'deb_packaging::docs_html::' <<< "$site_tests_block" && echo true || echo false)" \
             "AC-M6-14-2 (b): $file reads README.md and is in _site-tests"
     else
         check true "$([[ "$file" == */tests/it/"$module".rs ]] && grep -q " $module\$" <<< "$CI_SPEC_TESTS" &&
@@ -336,7 +336,7 @@ check true "$(grep -qF 'KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site' <<< "$s
     "AC-M6-14-2 (b): _site-tests runs online site build"
 check true "$(grep -qx '    just site-offline' <<< "$site_tests_recipe" && echo true || echo false)" \
     "AC-M6-14-2 (b): _site-tests runs offline site build"
-for mod in m6_s22_qt_requirement m6_s61_spec_sync spec_verhalten_sync ac_m7_276_6_ m7_docs_html; do
+for mod in m6_s22_qt_requirement m6_s61_spec_sync spec_verhalten_sync deb_packaging::apt_keyrings_and_scripts::ac_m7_276_6_ deb_packaging::docs_html::; do
     check true "$(grep -qF "$mod" <<< "$site_tests_recipe" && echo true || echo false)" \
         "AC-M6-14-2 (b): _site-tests runs $mod"
 done

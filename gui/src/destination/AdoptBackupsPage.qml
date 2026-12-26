@@ -130,7 +130,7 @@ ActionScrollablePage {
     // Looks at the adoption run once the daemon state changed; an ended run shows its outcome.
     function followRun() {
         if (starting) return;
-        var progress = JSON.parse(appBackend.adoptionProgressJson(destinationId, runId));
+        var progress = JSON.parse(GuiHelpers.adoptionProgressJson(destinationId, runId));
         if (progress.waiting) {
             runId = progress.runId;
             return;
@@ -195,7 +195,7 @@ ActionScrollablePage {
         objectName: "confirmAdoptDialog"
         title: i18n("Take Backups Over?")
         // qml-token-allow: V-06 adoptConfirmText formats only an integer snapshot count; subtitle asserted by smoke_m6_adopt
-        subtitle: appBackend.adoptConfirmText(page.confirmSnapshots)
+        subtitle: GuiHelpers.adoptConfirmText(page.confirmSnapshots)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {

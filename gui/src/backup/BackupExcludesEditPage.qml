@@ -62,7 +62,7 @@ EditorPage {
     // What core makes of the fields: the rules, whether they differ from the saved ones, and
     // how many expert rules the simple mode does not show.
     readonly property var formState: rootWindow.parseJsonOr(
-        appBackend.excludeFormState(JSON.stringify(currentForm()), savedExcludesJson), ({}))
+        GuiHelpers.excludeFormState(JSON.stringify(currentForm()), savedExcludesJson), ({}))
 
     property bool syncingExcludesText: false
 
@@ -78,7 +78,7 @@ EditorPage {
 
     function loadFromExcludesJson(jsonStr) {
         hydrating = true;
-        var form = rootWindow.parseJsonOr(appBackend.excludeFormJson(jsonStr), {});
+        var form = rootWindow.parseJsonOr(GuiHelpers.excludeFormJson(jsonStr), {});
         folders = form.folders;
         setExcludesText(form.lines_text);
         excludeCaches = form.exclude_caches;
@@ -112,7 +112,7 @@ EditorPage {
         revision = appBackend.backupRevision(backupId);
         if (initialData) {
             savedExcludesJson = initialData.excludesJson;
-            autoExcludeFolder = appBackend.autoExcludeForBackup(backupId);
+            autoExcludeFolder = GuiHelpers.autoExcludeForBackup(backupId);
             loadFromExcludesJson(savedExcludesJson);
         } else {
             autoExcludeFolder = "";
@@ -213,7 +213,7 @@ EditorPage {
     function addExcludeFolders(paths) {
         if (!paths || paths.length === 0) return;
         var merged = rootWindow.parseJsonOr(
-            appBackend.mergeExcludeFolders(JSON.stringify(folders), JSON.stringify(paths)),
+            GuiHelpers.mergeExcludeFolders(JSON.stringify(folders), JSON.stringify(paths)),
             null
         );
         if (merged) {
@@ -227,7 +227,7 @@ EditorPage {
     function removeExcludeFolder(idx) {
         missingFoldersMap = ({});
         folders = rootWindow.parseJsonOr(
-            appBackend.removeExcludeFolderAt(JSON.stringify(folders), idx),
+            GuiHelpers.removeExcludeFolderAt(JSON.stringify(folders), idx),
             folders
         );
         refreshLint();
@@ -236,7 +236,7 @@ EditorPage {
 
     function applyLintSuggestion(warningItem) {
         if (!warningItem) return;
-        setExcludesText(appBackend.excludeLintFix(
+        setExcludesText(GuiHelpers.excludeLintFix(
             excludesText, JSON.stringify(warningItem)));
         refreshLint();
         refreshMissingScan();
@@ -288,7 +288,7 @@ EditorPage {
     }
 
     function elidedActionParam(raw) {
-        return appBackend.elideActionParam(raw || "");
+        return GuiHelpers.elideActionParam(raw || "");
     }
 
     function runTestPath() {
@@ -299,7 +299,7 @@ EditorPage {
 
     // The options «Test path» does not look at, as a sentence; empty when none is set.
     function uncheckedOptionsText() {
-        return appBackend.excludeUncheckedOptionsText(
+        return GuiHelpers.excludeUncheckedOptionsText(
             JSON.stringify(formState.unchecked_by_path_test || [])
         );
     }
@@ -308,7 +308,7 @@ EditorPage {
         if (!res) return;
         testPathIncluded = Boolean(res.included);
         hasTestPathResult = true;
-        testPathResultText = appBackend.excludeTestPathResultText(JSON.stringify(res));
+        testPathResultText = GuiHelpers.excludeTestPathResultText(JSON.stringify(res));
     }
 
     // Saves; `done(ok)` runs once the daemon has answered.
@@ -887,7 +887,7 @@ EditorPage {
                             horizontalAlignment: Text.AlignRight
                             opacity: 0.6
                             textFormat: Text.PlainText
-                            text: appBackend.lineNumbersText(excludesTextArea.lineCount)
+                            text: GuiHelpers.lineNumbersText(excludesTextArea.lineCount)
                         }
                     }
 

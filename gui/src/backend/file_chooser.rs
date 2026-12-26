@@ -7,6 +7,59 @@ use super::daemon_call::Lane;
 use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Toggles `rule` in `pending_json`, pruning nested children when a parent is selected.
+    pub(crate) fn toggle_pending_exclude_rule(
+        &self,
+        pending_json: &QString,
+        rule: &QString,
+    ) -> QString {
+        let pending: Vec<String> =
+            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
+        let home = current_home_dir();
+        let next = toggle_pending_exclude_rule(&pending, &rule.to_string(), home.as_deref());
+        let json = serde_json::to_string(&next).unwrap_or_else(|_| "[]".to_string());
+        QString::from(&json)
+    }
+
+    /// Clears the per-dialog RAM cache and invalidates in-flight folder loads.
+    pub(crate) fn close_exclude_folder_picker(&self) {
+        with_session(FolderPickerSession::close);
+    }
+
+    /// Normalizes and deduplicates `candidates_json` against `existing_json`.
+    pub(crate) fn merge_exclude_folders(
+        &self,
+        existing_json: &QString,
+        candidates_json: &QString,
+    ) -> QString {
+        let existing: Vec<String> =
+            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let candidates: Vec<String> =
+            serde_json::from_str(&candidates_json.to_string()).unwrap_or_default();
+        let home = current_home_dir();
+        let merged = merge_exclude_folders(&existing, &candidates, home.as_deref());
+        let json = serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string());
+        QString::from(&json)
+    }
+
+    /// Returns `true` when any rule in `existing_json` or `pending_json` is a strict descendant
+    /// of `rule`.
+    pub(crate) fn has_excluded_descendant(
+        &self,
+        existing_json: &QString,
+        pending_json: &QString,
+        rule: &QString,
+    ) -> bool {
+        let existing: Vec<String> =
+            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let pending: Vec<String> =
+            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
+        let home = current_home_dir();
+        has_excluded_descendant(&rule.to_string(), &existing, &pending, home.as_deref())
+    }
+}
+
 #[cfg(test)]
 use kestic_core::excludes::form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
 use kestic_core::excludes::form::{
@@ -263,57 +316,6 @@ impl qobject::KesticApp {
             };
             (true, serde_json::to_string(&reply).unwrap_or_default())
         })
-    }
-
-    /// Toggles `rule` in `pending_json`, pruning nested children when a parent is selected.
-    pub(super) fn toggle_pending_exclude_rule(
-        &self,
-        pending_json: &QString,
-        rule: &QString,
-    ) -> QString {
-        let pending: Vec<String> =
-            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
-        let home = current_home_dir();
-        let next = toggle_pending_exclude_rule(&pending, &rule.to_string(), home.as_deref());
-        let json = serde_json::to_string(&next).unwrap_or_else(|_| "[]".to_string());
-        QString::from(&json)
-    }
-
-    /// Clears the per-dialog RAM cache and invalidates in-flight folder loads.
-    pub(super) fn close_exclude_folder_picker(&self) {
-        with_session(FolderPickerSession::close);
-    }
-
-    /// Normalizes and deduplicates `candidates_json` against `existing_json`.
-    pub(super) fn merge_exclude_folders(
-        &self,
-        existing_json: &QString,
-        candidates_json: &QString,
-    ) -> QString {
-        let existing: Vec<String> =
-            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
-        let candidates: Vec<String> =
-            serde_json::from_str(&candidates_json.to_string()).unwrap_or_default();
-        let home = current_home_dir();
-        let merged = merge_exclude_folders(&existing, &candidates, home.as_deref());
-        let json = serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string());
-        QString::from(&json)
-    }
-
-    /// Returns `true` when any rule in `existing_json` or `pending_json` is a strict descendant
-    /// of `rule`.
-    pub(super) fn has_excluded_descendant(
-        &self,
-        existing_json: &QString,
-        pending_json: &QString,
-        rule: &QString,
-    ) -> bool {
-        let existing: Vec<String> =
-            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
-        let pending: Vec<String> =
-            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
-        let home = current_home_dir();
-        has_excluded_descendant(&rule.to_string(), &existing, &pending, home.as_deref())
     }
 }
 

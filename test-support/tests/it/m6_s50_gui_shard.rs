@@ -977,9 +977,9 @@ fn discover_workspace_tests_in(root: &std::path::Path) -> Vec<DiscoveredTest> {
             if parts.is_empty() || parts[0] == "common" || parts[0] == "main.rs" {
                 continue;
             }
-            // `m0_s05_deb_packaging` and its submodules run in the dedicated `deb-check` CI job.
+            // `deb_packaging` and its submodules run in the dedicated `deb-check` CI job.
             if pkg == "kestic-core"
-                && (parts[0] == "m0_s05_deb_packaging" || parts[0] == "m0_s05_deb_packaging.rs")
+                && (parts[0] == "deb_packaging" || parts[0] == "deb_packaging.rs")
             {
                 continue;
             }
@@ -1391,11 +1391,11 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
         "#[test] fn heavy_big_tree() { let _ = copy_big_tree_template_repo(); }\n",
     );
     write(
-        "core/tests/it/m0_s05_deb_packaging.rs",
+        "core/tests/it/deb_packaging.rs",
         "#[test] fn top_level_deb() {}\n",
     );
     write(
-        "core/tests/it/m0_s05_deb_packaging/sub.rs",
+        "core/tests/it/deb_packaging/sub.rs",
         "#[test] fn sub_deb() {}\n",
     );
 
@@ -1419,10 +1419,8 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
         "kestic-pdeathsig test calling copy_big_tree_template_repo discovered as heavy: {tests:?}"
     );
     assert!(
-        tests
-            .iter()
-            .all(|t| !t.module.starts_with("m0_s05_deb_packaging")),
-        "m0_s05_deb_packaging.rs and submodules excluded: {tests:?}"
+        tests.iter().all(|t| !t.module.starts_with("deb_packaging")),
+        "deb_packaging.rs and submodules excluded: {tests:?}"
     );
 
     let overrides = parse_toml_overrides(
@@ -1441,7 +1439,7 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
 
     let real = discover_workspace_tests();
     assert!(
-        real.iter().all(|t| t.module != "m0_s05_deb_packaging"),
-        "real workspace excludes top-level m0_s05_deb_packaging.rs"
+        real.iter().all(|t| t.module != "deb_packaging"),
+        "real workspace excludes top-level deb_packaging.rs"
     );
 }
