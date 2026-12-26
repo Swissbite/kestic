@@ -1208,7 +1208,7 @@ fn ac_m6_20_1_refused_delete_has_its_own_error() {
                     "(a) mode {mode:#o}: not Internal"
                 );
                 let KesticDbusError::NotWritable(detail) = &err else {
-                    panic!("expected NotWritable, got {err:?}");
+                    panic!("expected NotWritable, got {:?}", err.code());
                 };
                 assert_eq!(
                     detail,

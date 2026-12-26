@@ -202,7 +202,7 @@ struct PausedResticGuard(Vec<u32>);
 
 impl PausedResticGuard {
     fn resume(mut self) {
-        for pid in self.0.drain(..) {
+        while let Some(pid) = self.0.pop() {
             send_signal(pid, "CONT");
         }
     }
