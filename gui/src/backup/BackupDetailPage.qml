@@ -42,7 +42,7 @@ ActionScrollablePage {
         if (found) {
             nestedWarnings = rootWindow.parseJsonOr(found.nestedWarningsJson, []);
             otherRepoWarnings = rootWindow.parseJsonOr(
-                appBackend.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
+                GuiHelpers.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
                 []
             );
             lintWarnings = rootWindow.parseJsonOr(found.excludeLintJson, []);
@@ -55,7 +55,7 @@ ActionScrollablePage {
 
     function readSnapshotPreview() {
         snapshotPreview = rootWindow.parseJsonOr(
-            appBackend.backupSnapshotPreviewJson(backupId),
+            GuiHelpers.backupSnapshotPreviewJson(backupId),
             { loading: false, totalCount: 0, rows: [] }
         );
     }
@@ -105,7 +105,7 @@ ActionScrollablePage {
             text: currentData && currentData.isRunning
                 ? Texts.label("cancel")
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    ? appBackend.recoveryActionLabel("update_stored_password")
+                    ? GuiHelpers.recoveryActionLabel("update_stored_password")
                     : Texts.label("back_up_now"))
             enabled: currentData !== null && ((currentData.isRunning && appBackend.daemon_usable)
                 || (currentData.hasError && currentData.errorAction === "update_stored_password" && appBackend.blocking_kind === "")
@@ -276,7 +276,7 @@ ActionScrollablePage {
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
                         : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
-                        : appBackend.recoveryActionLabel(currentData.errorAction)
+                        : GuiHelpers.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;
                         if (currentData.errorAction === "update_stored_password") {

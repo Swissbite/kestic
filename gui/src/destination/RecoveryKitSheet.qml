@@ -66,7 +66,7 @@ ColumnLayout {
     function saveTo(url) {
         var res;
         try {
-            res = JSON.parse(appBackend.saveRecoveryKitFile(url, kitText, chosenSource));
+            res = JSON.parse(GuiHelpers.saveRecoveryKitFile(url, kitText, chosenSource));
         } catch (e) {
             res = { status: "error", message: String(e) };
         }
@@ -77,7 +77,7 @@ ColumnLayout {
     function saveToDrive(mountPoint, driveName) {
         var res;
         try {
-            res = JSON.parse(appBackend.saveRecoveryKitToDrive(mountPoint, driveName, kitText, chosenSource));
+            res = JSON.parse(GuiHelpers.saveRecoveryKitToDrive(mountPoint, driveName, kitText, chosenSource));
         } catch (e) {
             res = { status: "error", message: String(e) };
         }

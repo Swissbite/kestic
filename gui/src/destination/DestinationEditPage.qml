@@ -118,7 +118,7 @@ EditorPage {
             text: Texts.label("show_command")
             enabled: destinationId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
-                appBackend.getWizardCommandText(
+                GuiHelpers.getWizardCommandText(
                     destDraft.setupMode === "connect" ? "cat_config" : "init",
                     destinationId,
                     destDraft.fieldsJson(),

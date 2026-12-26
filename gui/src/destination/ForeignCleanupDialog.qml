@@ -79,23 +79,23 @@ Kirigami.Dialog {
     function cancelOngoing() {
         pollTimer.stop();
         if (inventoryRequest !== 0) {
-            appBackend.forgetDaemonCall(inventoryRequest);
+            GuiHelpers.forgetDaemonCall(inventoryRequest);
             inventoryRequest = 0;
         }
         if (startRequest !== 0) {
-            appBackend.forgetDaemonCall(startRequest);
+            GuiHelpers.forgetDaemonCall(startRequest);
             startRequest = 0;
         }
         if (pollRequest !== 0) {
-            appBackend.forgetDaemonCall(pollRequest);
+            GuiHelpers.forgetDaemonCall(pollRequest);
             pollRequest = 0;
         }
         if (executeRequest !== 0) {
-            appBackend.forgetDaemonCall(executeRequest);
+            GuiHelpers.forgetDaemonCall(executeRequest);
             executeRequest = 0;
         }
         if (previewLoading && previewId !== "") {
-            appBackend.cancelForeignCleanupPreview(previewId);
+            GuiHelpers.cancelForeignCleanupPreview(previewId);
         }
         loadingInventory = false;
         previewLoading = false;
@@ -152,7 +152,7 @@ Kirigami.Dialog {
                 dialog.startRequest = 0;
                 if (!dialog.visible || !dialog.previewLoading) {
                     if (ok && payload !== "") {
-                        appBackend.cancelForeignCleanupPreview(payload);
+                        GuiHelpers.cancelForeignCleanupPreview(payload);
                     }
                     return;
                 }

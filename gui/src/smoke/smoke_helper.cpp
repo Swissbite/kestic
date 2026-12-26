@@ -950,11 +950,11 @@ bool backup_run_finished(QQuickWindow* window, bool* has_error) {
     return has_backup && !running && runs && runs->rowCount() >= 1;
 }
 
-void poll_backup_run(
+void poll_backup_run_at(
     QQuickWindow* window,
     const char* tag,
-    int error_code,
-    int timeout_code,
+    const char* file,
+    int line,
     const std::function<void()>& on_finished
 ) {
     auto* timer = new QTimer(window);
@@ -964,13 +964,13 @@ void poll_backup_run(
         if (backup_run_finished(window, &has_error)) {
             timer->stop();
             if (has_error) {
-                smoke_fail(tag, error_code, QStringLiteral("backup run finished with error"));
+                smoke_fail_at(tag, file, line, QStringLiteral("backup run finished with error"));
                 return;
             }
             on_finished();
         } else if (++*ticks >= 75) {
             timer->stop();
-            smoke_fail(tag, timeout_code, QStringLiteral("timed out waiting for the real restic backup run"));
+            smoke_fail_at(tag, file, line, QStringLiteral("timed out waiting for the real restic backup run"));
         }
     });
     timer->start(200ms);
@@ -980,10 +980,10 @@ bool pages_moving(QQuickWindow* window) {
     return page_rows_moving(window);
 }
 
-void smoke_fail(const char* tag, int code, const QString& msg) {
+void smoke_fail_at(const char* tag, const char* file, int line, const QString& msg) {
     g_smoke_failed = true;
-    std::fprintf(stderr, "%s smoke failed (%d): %s\n", tag, code, qPrintable(msg));
-    QCoreApplication::exit(code);
+    std::fprintf(stderr, "%s smoke failed (%s:%d): %s\n", tag, file, line, qPrintable(msg));
+    QCoreApplication::exit(1);
 }
 
 QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
@@ -1014,13 +1014,13 @@ QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
     return out;
 }
 
-void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings) {
+void exit_scenario(const char* tag, const QString& scen, int rc, const QStringList& warnings) {
     if (g_smoke_failed) {
         return;
     }
     if (rc < 0) {
-        std::fprintf(stderr, "%s smoke failed (%d): unknown smoke scenario %s\n", tag, unknown_code, qPrintable(scen));
-        QCoreApplication::exit(unknown_code);
+        std::fprintf(stderr, "%s smoke failed: unknown smoke scenario %s\n", tag, qPrintable(scen));
+        QCoreApplication::exit(1);
         return;
     }
     if (rc != 0) {

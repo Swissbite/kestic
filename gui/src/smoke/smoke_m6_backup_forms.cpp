@@ -264,28 +264,28 @@ QString settings_problems(QQuickWindow* w, int& messages) {
 // shows line numbers in expert mode.
 int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(14612, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         QQuickItem* detail = lookup(w, "backupDetailPage");
         return detail != nullptr && detail->isVisible() && !pages_moving(w);
     }, 5000), "backupDetailPage did not open for AC-M6-40-9");
     QObject* show_cmd = lookup<QObject>(w, "backupDetailShowCommandAction");
-    CHECK(14613, show_cmd != nullptr && show_cmd->property("enabled").toBool(),
+    CHECK(show_cmd != nullptr && show_cmd->property("enabled").toBool(),
         "backupDetailShowCommandAction missing or disabled");
     trigger(show_cmd);
     QObject* cmd_dlg = lookup<QObject>(w, "showCommandDialog");
-    CHECK(14614, cmd_dlg != nullptr && wait_until([&] { return is_open(cmd_dlg); }, 3000),
+    CHECK(cmd_dlg != nullptr && wait_until([&] { return is_open(cmd_dlg); }, 3000),
         "showCommandDialog did not open");
     const qreal grid_unit = QQmlExpression(qmlContext(w), w, QStringLiteral("Kirigami.Units.gridUnit")).evaluate().toReal();
-    CHECK(14615, grid_unit > 0.0, "Kirigami.Units.gridUnit is not positive");
+    CHECK(grid_unit > 0.0, "Kirigami.Units.gridUnit is not positive");
     const qreal width_gu = cmd_dlg->property("width").toReal() / grid_unit;
-    CHECK(14616, width_gu >= 36.0 && width_gu <= 44.0,
+    CHECK(width_gu >= 36.0 && width_gu <= 44.0,
         qPrintable(QStringLiteral("AC-M6-40-9 (a): ShowCommandDialog width is %1 grid units, expected 36..44").arg(width_gu)));
     QQuickItem* cmd_area = lookup(w, "showCommandTextArea");
-    CHECK(14617, cmd_area != nullptr && cmd_area->isVisible(), "showCommandTextArea missing");
+    CHECK(cmd_area != nullptr && cmd_area->isVisible(), "showCommandTextArea missing");
     const QString raw_cmd = cmd_dlg->property("cmdText").toString();
     const QString cmd_text = cmd_area->property("text").toString();
-    CHECK(14618, !raw_cmd.isEmpty() && !cmd_text.isEmpty(), "showCommandTextArea is empty");
+    CHECK(!raw_cmd.isEmpty() && !cmd_text.isEmpty(), "showCommandTextArea is empty");
     for (int i = 1; i < cmd_text.size(); ++i) {
         if (cmd_text.at(i - 1).isSpace() || cmd_text.at(i).isSpace()) {
             continue;
@@ -297,7 +297,7 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
         const bool ok_curr = QMetaObject::invokeMethod(cmd_area, "positionToRectangle", Qt::DirectConnection,
             Q_RETURN_ARG(QRectF, curr_rect), Q_ARG(int, i));
         if (!ok_prev || !ok_curr || std::abs(curr_rect.y() - prev_rect.y()) >= 1.0) {
-            CHECK(14619, false,
+            CHECK(false,
                 qPrintable(QStringLiteral("AC-M6-40-9 (b): line break inside argument at index %1 in: %2").arg(i).arg(cmd_text)));
         }
     }
@@ -306,28 +306,28 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
     // wrapped multi-token lines stay inside the viewport, and Copy copies unwrapped `cmdText`.
     const QStringList raw_lines = raw_cmd.split(QLatin1Char('\n'));
     const QStringList wrapped_lines = cmd_text.split(QLatin1Char('\n'));
-    CHECK(14627, raw_lines.size() >= 2 && wrapped_lines.size() > raw_lines.size(),
+    CHECK(raw_lines.size() >= 2 && wrapped_lines.size() > raw_lines.size(),
         qPrintable(QStringLiteral("#548-1: expected multi-command wrapping (raw=%1, wrapped=%2)")
             .arg(raw_lines.size()).arg(wrapped_lines.size())));
-    CHECK(14628, !wrapped_lines.last().endsWith(QLatin1Char('\\')),
+    CHECK(!wrapped_lines.last().endsWith(QLatin1Char('\\')),
         qPrintable(QStringLiteral("#548-1 (b): final line must not end with backslash: %1").arg(wrapped_lines.last())));
     QStringList reconstructed;
     QString cur_cmd;
     int continuation_lines = 0;
     QQuickItem* cmd_scroll = cmd_dlg->findChild<QQuickItem*>(QStringLiteral("showCommandScrollView"));
     const qreal avail_w = cmd_scroll ? cmd_scroll->property("availableWidth").toReal() : 0.0;
-    CHECK(14629, avail_w > 0.0, "#548-1: showCommandScrollView availableWidth not positive");
+    CHECK(avail_w > 0.0, "#548-1: showCommandScrollView availableWidth not positive");
     int line_start = 0;
     for (int li = 0; li < wrapped_lines.size(); ++li) {
         const QString& line = wrapped_lines.at(li);
         const bool is_cont = line.endsWith(QStringLiteral(" \\"));
         if (is_cont) {
-            CHECK(14630, li + 1 < wrapped_lines.size(),
+            CHECK(li + 1 < wrapped_lines.size(),
                 "#548-1 (b): continuation backslash on final line");
             ++continuation_lines;
             cur_cmd += line.left(line.size() - 1);
         } else {
-            CHECK(14631, !line.endsWith(QLatin1Char('\\')),
+            CHECK(!line.endsWith(QLatin1Char('\\')),
                 qPrintable(QStringLiteral("#548-1 (b): unexpected trailing backslash on line: %1").arg(line)));
             cur_cmd += line;
             reconstructed << cur_cmd;
@@ -339,30 +339,30 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
             QRectF end_rect;
             const bool ok_end = QMetaObject::invokeMethod(cmd_area, "positionToRectangle", Qt::DirectConnection,
                 Q_RETURN_ARG(QRectF, end_rect), Q_ARG(int, line_start + line.size()));
-            CHECK(14632, ok_end && end_rect.right() <= avail_w + 1.0,
+            CHECK(ok_end && end_rect.right() <= avail_w + 1.0,
                 qPrintable(QStringLiteral("#548-1 (a): wrapped line overflows viewport (%1 > %2): %3")
                     .arg(end_rect.right()).arg(avail_w).arg(line)));
         }
         line_start += line.size() + 1;
     }
-    CHECK(14633, continuation_lines > 0, "#548-1 (a): no continuation lines ended with ` \\`");
-    CHECK(14634, reconstructed == raw_lines,
+    CHECK(continuation_lines > 0, "#548-1 (a): no continuation lines ended with ` \\`");
+    CHECK(reconstructed == raw_lines,
         qPrintable(QStringLiteral("#548-1 (b)/(d): POSIX unfolding mismatch.\nExpected:\n%1\nActual:\n%2")
             .arg(raw_lines.join(QLatin1Char('\n')), reconstructed.join(QLatin1Char('\n')))));
     QObject* copy_act = cmd_dlg->findChild<QObject*>(QStringLiteral("showCommandCopyAction"));
-    CHECK(14635, copy_act != nullptr, "#548-1 (d): showCommandCopyAction missing");
+    CHECK(copy_act != nullptr, "#548-1 (d): showCommandCopyAction missing");
     QGuiApplication::clipboard()->clear();
     trigger(copy_act);
-    CHECK(14636, wait_until([&] { return QGuiApplication::clipboard()->text() == raw_cmd; }, 2000),
+    CHECK(wait_until([&] { return QGuiApplication::clipboard()->text() == raw_cmd; }, 2000),
         qPrintable(QStringLiteral("#548-1 (d): Copy button did not copy unwrapped cmdText (got: %1)")
             .arg(QGuiApplication::clipboard()->text())));
     QGuiApplication::clipboard()->clear();
     QMetaObject::invokeMethod(cmd_area, "selectAll");
     QMetaObject::invokeMethod(cmd_area, "copy");
-    CHECK(14637, wait_until([&] { return QGuiApplication::clipboard()->text() == cmd_text; }, 2000),
+    CHECK(wait_until([&] { return QGuiApplication::clipboard()->text() == cmd_text; }, 2000),
         "#548-1 (d): selecting and copying showCommandTextArea did not copy wrapped text");
     QMetaObject::invokeMethod(cmd_dlg, "close");
-    CHECK(14620, wait_until([&] { return is_closed(cmd_dlg); }, 2000), "showCommandDialog did not close");
+    CHECK(wait_until([&] { return is_closed(cmd_dlg); }, 2000), "showCommandDialog did not close");
 
     // Issue #548 / AC-M6-40-9 (a): an SFTP command with an overlong unbroken `sftp.args` token,
     // an ANSI-C `$'...'` path with escaped quote and space, and a `#` comment with an apostrophe
@@ -380,46 +380,46 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
     const QString sftp_payload = sftp_comment + QLatin1Char('\n') + sftp_cmd;
     QMetaObject::invokeMethod(w, "openShowCommandDialog",
         Q_ARG(QVariant, sftp_payload), Q_ARG(QVariant, QStringLiteral("SFTP")));
-    CHECK(14638, wait_until([&] { return is_open(cmd_dlg); }, 3000),
+    CHECK(wait_until([&] { return is_open(cmd_dlg); }, 3000),
         "#548-1: showCommandDialog did not open for SFTP payload");
     settle(w);
     const qreal sftp_width_gu = cmd_dlg->property("width").toReal() / grid_unit;
-    CHECK(14639, sftp_width_gu >= 36.0 && sftp_width_gu <= 44.0,
+    CHECK(sftp_width_gu >= 36.0 && sftp_width_gu <= 44.0,
         qPrintable(QStringLiteral("AC-M6-40-9 (a): SFTP ShowCommandDialog width is %1 gu, expected 36..44").arg(sftp_width_gu)));
     const QString sftp_wrapped = cmd_area->property("text").toString();
     const QStringList sftp_lines = sftp_wrapped.split(QLatin1Char('\n'));
-    CHECK(14640, sftp_lines.size() >= 3 && sftp_lines.first() == sftp_comment,
+    CHECK(sftp_lines.size() >= 3 && sftp_lines.first() == sftp_comment,
         qPrintable(QStringLiteral("#548-1 (b): comment line was altered or swallowed command: %1").arg(sftp_wrapped)));
-    CHECK(14641, !sftp_lines.last().endsWith(QLatin1Char('\\')) && sftp_wrapped.contains(QStringLiteral(" \\\n")),
+    CHECK(!sftp_lines.last().endsWith(QLatin1Char('\\')) && sftp_wrapped.contains(QStringLiteral(" \\\n")),
         qPrintable(QStringLiteral("#548-1 (a)/(b): SFTP command did not wrap with continuation backslashes: %1").arg(sftp_wrapped)));
-    CHECK(14642, sftp_wrapped.contains(QStringLiteral("$'/tmp/a\\' b\\nc\\rd'")),
+    CHECK(sftp_wrapped.contains(QStringLiteral("$'/tmp/a\\' b\\nc\\rd'")),
         qPrintable(QStringLiteral("#548-1: ANSI-C quoted token was split or corrupted: %1").arg(sftp_wrapped)));
-    CHECK(14645, sftp_wrapped.contains(sftp_args_token),
+    CHECK(sftp_wrapped.contains(sftp_args_token),
         qPrintable(QStringLiteral("AC-M6-40-9 (b): sftp.args token was broken across lines:\n%1").arg(sftp_wrapped)));
     QString sftp_unfolded = sftp_wrapped;
     sftp_unfolded.replace(QStringLiteral("\\\n"), QString());
-    CHECK(14643, sftp_unfolded == sftp_payload,
+    CHECK(sftp_unfolded == sftp_payload,
         qPrintable(QStringLiteral("#548-1 (d): SFTP POSIX unfolding mismatch:\n%1").arg(sftp_unfolded)));
     QMetaObject::invokeMethod(cmd_dlg, "close");
-    CHECK(14644, wait_until([&] { return is_closed(cmd_dlg); }, 2000),
+    CHECK(wait_until([&] { return is_closed(cmd_dlg); }, 2000),
         "#548-1: SFTP showCommandDialog did not close");
 
     QQuickItem* excl_page = open_backup_editor(w, "editExcludesRow", "backupExcludesEditPage");
-    CHECK(14621, excl_page != nullptr, "backupExcludesEditPage did not open for AC-M6-40-9");
+    CHECK(excl_page != nullptr, "backupExcludesEditPage did not open for AC-M6-40-9");
     QObject* backend = child_object(w, "appBackend");
-    CHECK(14622, backend != nullptr, "appBackend missing");
+    CHECK(backend != nullptr, "appBackend missing");
     const bool prev_expert = backend->property("expert_mode").toBool();
     if (!prev_expert) {
         QMetaObject::invokeMethod(backend, "updateExpertMode", Q_ARG(bool, true));
-        CHECK(14623, wait_until([&] { return backend->property("expert_mode").toBool(); }, 15000),
+        CHECK(wait_until([&] { return backend->property("expert_mode").toBool(); }, 15000),
             "expert mode did not switch on");
     }
     QQuickItem* expert_sec = lookup(w, "excludeExpertSection");
     QQuickItem* excl_area = lookup(w, "excludesTextArea");
-    CHECK2(14624, expert_sec != nullptr && expert_sec->isVisible(), excl_area != nullptr && excl_area->isVisible(),
+    CHECK2(expert_sec != nullptr && expert_sec->isVisible(), excl_area != nullptr && excl_area->isVisible(),
         "excludeExpertSection or excludesTextArea not visible");
     excl_area->setProperty("text", QStringLiteral("*.tmp\ndir\n!dir/inner"));
-    CHECK(14625, wait_until([&] { return excl_area->property("lineCount").toInt() >= 3; }, 2000),
+    CHECK(wait_until([&] { return excl_area->property("lineCount").toInt() >= 3; }, 2000),
         "excludesTextArea did not lay out 3 lines");
     settle(w);
     const double area_left = left_of(excl_area);
@@ -446,7 +446,7 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
         }
     }
     for (const QLatin1String expected : { QLatin1String("1"), QLatin1String("2"), QLatin1String("3") }) {
-        CHECK(14626, seen_numbers.contains(expected),
+        CHECK(seen_numbers.contains(expected),
             qPrintable(QStringLiteral("AC-M6-40-9 (c): line number %1 missing beside excludesTextArea (saw: %2)")
                 .arg(expected, seen_numbers.join(QLatin1Char(',')))));
     }
@@ -466,26 +466,26 @@ int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     qputenv("KESTIC_SMOKE_BACKUP_ID", backup.toUtf8());
     int messages = 0;
     const QString source = opened_form_problems(w, "editSourceRow", "backupSourceEditPage", messages);
-    CHECK(14601, source.isEmpty(), qPrintable(source));
+    CHECK(source.isEmpty(), qPrintable(source));
     const QString schedule = opened_form_problems(w, "editScheduleRow", "backupScheduleEditPage", messages);
-    CHECK(14602, schedule.isEmpty(), qPrintable(schedule));
+    CHECK(schedule.isEmpty(), qPrintable(schedule));
     const QString conditions = opened_form_problems(w, "editConditionsRow", "backupConditionsEditPage", messages);
-    CHECK(14603, conditions.isEmpty(), qPrintable(conditions));
+    CHECK(conditions.isEmpty(), qPrintable(conditions));
     const QString config = function_page_problems(w, "openBackupFullConfigPage", backup, "backupFullConfigPage", messages);
-    CHECK(14605, config.isEmpty(), qPrintable(config));
+    CHECK(config.isEmpty(), qPrintable(config));
     const QString destination
         = function_page_problems(w, "openDestinationDetailById", destination_id_at(w, 0), "destinationDetailPage", messages);
-    CHECK(14606, destination.isEmpty(), qPrintable(destination));
+    CHECK(destination.isEmpty(), qPrintable(destination));
     // (a) At the wide size both forms of the destination keep their labels left of the values.
     const QString narrow = narrow_forms(lookup(w, "destinationDetailPage"));
-    CHECK(14611, w->width() >= 900, "the window is not at the wide size");
-    CHECK(14610, narrow.isEmpty(), qPrintable(QStringLiteral("narrow forms: %1").arg(narrow)));
+    CHECK(w->width() >= 900, "the window is not at the wide size");
+    CHECK(narrow.isEmpty(), qPrintable(QStringLiteral("narrow forms: %1").arg(narrow)));
     const QString wizards = wizard_problems(w, messages);
-    CHECK(14608, wizards.isEmpty(), qPrintable(wizards));
+    CHECK(wizards.isEmpty(), qPrintable(wizards));
     const QString settings = settings_problems(w, messages);
-    CHECK(14609, settings.isEmpty(), qPrintable(settings));
-    CHECK(14607, messages > 0, "(b) no page holds a message, so its place was not checked");
-    CHECK_RC(shot(w, out_path, 14604));
+    CHECK(settings.isEmpty(), qPrintable(settings));
+    CHECK(messages > 0, "(b) no page holds a message, so its place was not checked");
+    CHECK_RC(shot(w, out_path));
     if (auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"))) {
         sw->close();
     }
@@ -508,25 +508,25 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     QQuickItem* page = child_item(w, "backupExcludesEditPage");
     QQuickItem* box = child_item(w, "oneFileSystemCheckbox");
     QQuickItem* help = child_item(w, "oneFileSystemHelp");
-    CHECK(14701, box != nullptr && box->isVisible(), "(a) the checkbox is not shown");
-    CHECK(14702, text_has(box, "Only this file system", "Nur dieses Dateisystem", lang), "(a) the checkbox has a wrong label");
-    CHECK(14703, help != nullptr && help->isVisible(), "(a) the help line is not shown");
-    CHECK(14704, text_has(help, "Other drives and mounts", "Andere Laufwerke und Einh", lang), "(a) the help line has a wrong text");
-    CHECK(14705, !box->property("checked").toBool(), "(a) the checkbox starts checked");
-    CHECK(14706, click_ui_item(w, box, "oneFileSystemCheckbox"), "click on " "oneFileSystemCheckbox" " failed");
-    CHECK(14707, page->property("oneFileSystem").toBool() && box->property("checked").toBool(), "(a) the click did not check the box");
+    CHECK(box != nullptr && box->isVisible(), "(a) the checkbox is not shown");
+    CHECK(text_has(box, "Only this file system", "Nur dieses Dateisystem", lang), "(a) the checkbox has a wrong label");
+    CHECK(help != nullptr && help->isVisible(), "(a) the help line is not shown");
+    CHECK(text_has(help, "Other drives and mounts", "Andere Laufwerke und Einh", lang), "(a) the help line has a wrong text");
+    CHECK(!box->property("checked").toBool(), "(a) the checkbox starts checked");
+    CHECK(click_ui_item(w, box, "oneFileSystemCheckbox"), "click on " "oneFileSystemCheckbox" " failed");
+    CHECK(page->property("oneFileSystem").toBool() && box->property("checked").toBool(), "(a) the click did not check the box");
     // The path test names the options it does not look at.
-    CHECK(14708, click_ui_item(w, child_item(w, "excludeCachesCheckbox"), "excludeCachesCheckbox"), "click on excludeCachesCheckbox failed");
+    CHECK(click_ui_item(w, child_item(w, "excludeCachesCheckbox"), "excludeCachesCheckbox"), "click on excludeCachesCheckbox failed");
     child_item(w, "testExcludePathField")->setProperty("text", QStringLiteral("some/file.txt"));
     QQuickItem* test_btn = child_item(w, "testExcludePathButton");
-    CHECK(14716, test_btn != nullptr, "testExcludePathButton missing");
+    CHECK(test_btn != nullptr, "testExcludePathButton missing");
     show_on_page(w, "backupExcludesEditPage", test_btn);
     wait_settled(w, test_btn);
-    CHECK(14709, click_ui_item(w, test_btn, "testExcludePathButton"), "click on " "testExcludePathButton" " failed");
+    CHECK(click_ui_item(w, test_btn, "testExcludePathButton"), "click on " "testExcludePathButton" " failed");
     wait_until([&] { return child_item(w, "testPathResultBanner") != nullptr && child_item(w, "testPathResultBanner")->isVisible(); }, 10000);
     QQuickItem* banner = child_item(w, "testPathResultBanner");
-    CHECK(14710, banner != nullptr && banner->isVisible(), "(a) the path test shows no result");
-    CHECK(14711, text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG), other file systems.",
+    CHECK(banner != nullptr && banner->isVisible(), "(a) the path test shows no result");
+    CHECK(text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG), other file systems.",
                       "Dieser Test pr\u00fcft nicht: Cache-Ordner (CACHEDIR.TAG), andere Dateisysteme.", lang),
         qPrintable(QStringLiteral("the result does not name the cache folders: %1").arg(banner ? banner->property("text").toString() : QString())));
     // The notice is the last line of the page; scroll so that the screenshot shows it.
@@ -534,7 +534,7 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     while (flick != nullptr && !flick->inherits("QQuickFlickable")) {
         flick = flick->parentItem();
     }
-    CHECK(14713, flick != nullptr, "the excludes page has no flickable around the result");
+    CHECK(flick != nullptr, "the excludes page has no flickable around the result");
     auto* content = qvariant_cast<QQuickItem*>(flick->property("contentItem"));
     const auto banner_in_view = [&] {
         return banner->mapToScene(QPointF(0, banner->height())).y() <= flick->mapToScene(QPointF(0, flick->height())).y() + 0.5;
@@ -548,12 +548,12 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     }, 2000);
     // The message fades in; the screenshot waits until it is opaque.
     auto* banner_content = banner->property("contentItem").value<QQuickItem*>();
-    CHECK(14715, wait_until([&] {
+    CHECK(wait_until([&] {
         return banner->property("opacity").toReal() >= 1.0 && banner->height() >= 40.0
             && banner_content != nullptr && banner_content->opacity() >= 1.0;
     }, 3000), "(a) the result of the path test did not finish showing");
-    CHECK(14714, banner_in_view(), "(a) the notice of the path test is not wholly in view");
-    return shot(w, out_path, 14712);
+    CHECK(banner_in_view(), "(a) the notice of the path test is not wholly in view");
+    return shot(w, out_path);
 }
 
 // AC-M6-47-2 (a): the preview lists the mount points below the source and whether each is backed up.
@@ -564,12 +564,12 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
     wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
     QQuickItem* page = child_item(w, "backupPreviewPage");
-    CHECK(14721, page != nullptr, "the preview did not open");
+    CHECK(page != nullptr, "the preview did not open");
     wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
     QVariantMap result = page->property("dryRunResult").value<QJSValue>().toVariant().toMap();
     // The mounts lie below the backup's source; the daemon fills the answer from the option.
     const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
-    CHECK(14728, !source.isEmpty(), "the smoke source path is missing");
+    CHECK(!source.isEmpty(), "the smoke source path is missing");
     const auto inject = [&](bool backed_up) {
         QVariantList mounts;
         mounts << QVariantMap { { "mount_point", source + QStringLiteral("/usb") }, { "will_be_backed_up", backed_up } }
@@ -598,16 +598,16 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     int rows = 0;
     inject(true);
     QQuickItem* heading = child_item(w, "dryRunMountsHeading");
-    CHECK(14722, heading != nullptr && heading->isVisible(), "(a) the mount heading is not shown");
-    CHECK(14723, text_has(heading, "Mount Points Below the Source", "Einh\u00e4ngepunkte unterhalb der Quelle", lang), "(a) the heading has a wrong text");
+    CHECK(heading != nullptr && heading->isVisible(), "(a) the mount heading is not shown");
+    CHECK(text_has(heading, "Mount Points Below the Source", "Einh\u00e4ngepunkte unterhalb der Quelle", lang), "(a) the heading has a wrong text");
     QStringList texts = state_texts(rows);
-    CHECK(14724, rows == 2, "(a) the preview does not show one row per mount point");
-    CHECK(14726, texts.contains(backed_up_text), "(b) the included mount is not named as backed up");
+    CHECK(rows == 2, "(a) the preview does not show one row per mount point");
+    CHECK(texts.contains(backed_up_text), "(b) the included mount is not named as backed up");
     inject(false);
     texts = state_texts(rows);
-    CHECK(14725, texts.contains(skipped_text), "(b) the excluded mount is not named as not backed up");
-    CHECK(14729, !texts.contains(backed_up_text), "(b) the excluded mount is still named as backed up");
-    return shot(w, out_path, 14727);
+    CHECK(texts.contains(skipped_text), "(b) the excluded mount is not named as not backed up");
+    CHECK(!texts.contains(backed_up_text), "(b) the excluded mount is still named as backed up");
+    return shot(w, out_path);
 }
 
 // AC-M6-47c-3 (a): the preview with a mount under an excluded folder shows «Not backed up (excluded)».
@@ -618,7 +618,7 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
     QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
     wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
     QQuickItem* page = child_item(w, "backupPreviewPage");
-    CHECK(24730, page != nullptr, "the preview did not open");
+    CHECK(page != nullptr, "the preview did not open");
     wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
     wait_until([&] { return child_item(w, "dryRunMountsHeading") != nullptr && child_item(w, "dryRunMountsHeading")->isVisible(); }, 3000);
 
@@ -630,7 +630,7 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
         if (item->objectName() == QLatin1String("dryRunMountRow")) {
             ++rows;
         } else if (item->objectName() == QLatin1String("dryRunMountPath")) {
-            CHECK(24735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
+            CHECK(item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
         } else if (item->objectName() == QLatin1String("dryRunMountState")) {
             texts << item->property("text").toString();
         }
@@ -641,10 +641,10 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
                                      : QStringLiteral("Not backed up (excluded)");
     const QString backed_up_text = de ? QStringLiteral("Wird gesichert")
                                       : QStringLiteral("Will be backed up");
-    CHECK(24731, rows == 2, "the preview does not show one row per mount point");
-    CHECK(24732, texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
-    CHECK(24733, texts.contains(backed_up_text), "the included empty mount is not named as backed up");
-    return shot(w, out_path, 24734);
+    CHECK(rows == 2, "the preview does not show one row per mount point");
+    CHECK(texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
+    CHECK(texts.contains(backed_up_text), "the included empty mount is not named as backed up");
+    return shot(w, out_path);
 }
 
 
@@ -654,55 +654,55 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
     const QString created = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOT_ID").left(8);
     const QString removed = qEnvironmentVariable("KESTIC_SMOKE_REMOVED_ID").left(8);
-    CHECK(14740, !run_id.isEmpty() && created.size() == 8 && removed.size() == 8, "the smoke environment is incomplete");
+    CHECK(!run_id.isEmpty() && created.size() == 8 && removed.size() == 8, "the smoke environment is incomplete");
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
-    CHECK(14741, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return backend != nullptr && lookup(w, "runDetailPage") != nullptr
             && backend->property("selected_run_id").toString() == run_id
             && !backend->property("selected_run_result_summary").toString().isEmpty();
     }, 10000), "the run detail did not load");
     QObject* result = lookup<QObject>(w, "runResultSummaryLabel");
-    CHECK(14742, result != nullptr, "runResultSummaryLabel missing");
+    CHECK(result != nullptr, "runResultSummaryLabel missing");
     const QStringList lines = result->property("text").toString().split(QLatin1Char('\n'));
     const bool de = lang == QLatin1String("de");
-    CHECK_EQ(14743, lines.value(1), (de ? QStringLiteral("Snapshot erstellt: ") : QStringLiteral("Snapshot created: ")) + created,
+    CHECK_EQ(lines.value(1), (de ? QStringLiteral("Snapshot erstellt: ") : QStringLiteral("Snapshot created: ")) + created,
              "(a) the created snapshot");
-    CHECK_EQ(14744, lines.value(2),
+    CHECK_EQ(lines.value(2),
              (de ? QStringLiteral("1 Snapshot entfernt: ") : QStringLiteral("1 snapshot removed: ")) + removed,
              "(b) the removed snapshot");
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 2);
     finish_incubation(w);
-    CHECK(14745, wait_until([&] { return objects_named(w, "runCommandMeta").size() >= 3; }, 5000),
+    CHECK(wait_until([&] { return objects_named(w, "runCommandMeta").size() >= 3; }, 5000),
           "the commands tab lists fewer than three commands");
     static const QRegularExpression started(QStringLiteral("^\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4} \\d{2}:\\d{2} · "));
     const auto metas = objects_named(w, "runCommandMeta");
     for (QObject* meta : metas) {
         const QString text = meta->property("text").toString();
-        CHECK(14746, started.match(text).hasMatch(), qPrintable(QStringLiteral("(c) no start time: %1").arg(text)));
+        CHECK(started.match(text).hasMatch(), qPrintable(QStringLiteral("(c) no start time: %1").arg(text)));
     }
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 0);
     finish_incubation(w);
-    return shot(w, out_path, 14747);
+    return shot(w, out_path);
 }
 
 // Issue #662: At narrow width (432 px / min window width, DE & EN), command cards and their Copy
 // button in RunDetailPage -> Commands tab fit inside the viewport with zero horizontal clipping.
 int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    CHECK(16620, w->property("narrowMode").toBool(), "the window is not in narrow mode");
+    CHECK(w->property("narrowMode").toBool(), "the window is not in narrow mode");
     const int narrow_w = qMax(432, w->minimumWidth());
     w->resize(narrow_w, 600);
-    CHECK(16621, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return w->width() == narrow_w && w->height() == 600 && w->property("narrowMode").toBool();
     }, 3000), qPrintable(QStringLiteral("window did not resize to %1x600 narrow dimensions").arg(narrow_w)));
 
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
-    CHECK(16622, !run_id.isEmpty(), "KESTIC_SMOKE_RUN_ID missing");
+    CHECK(!run_id.isEmpty(), "KESTIC_SMOKE_RUN_ID missing");
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
-    CHECK(16623, wait_until([&] {
+    CHECK(wait_until([&] {
         finish_incubation(w);
         return backend != nullptr && lookup(w, "runDetailPage") != nullptr
             && backend->property("selected_run_id").toString() == run_id
@@ -711,7 +711,7 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
 
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 2);
     finish_incubation(w);
-    CHECK(16624, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* p = lookup(w, "runDetailPage");
         return p && std::abs(p->mapToScene(QPointF(0, 0)).x()) < 0.5
             && objects_named(w, "runCommandMeta").size() >= 3;
@@ -722,7 +722,7 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
     QQuickItem* page = lookup(w, "runDetailPage");
     QQuickItem* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
     QQuickItem* stack = lookup(w, "runDetailStack");
-    CHECK3(16625, page != nullptr, flick != nullptr, stack != nullptr, "runDetailPage, flickable or stack missing");
+    CHECK3(page != nullptr, flick != nullptr, stack != nullptr, "runDetailPage, flickable or stack missing");
 
     const auto fits_horizontally = [&](QQuickItem* item, QQuickItem* card, const char* label, int idx) -> bool {
         if (!item || !item->isVisible() || item->width() <= 0.0) {
@@ -751,7 +751,7 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
         const auto areas = objects_named(w, "runCommandTextArea");
         const auto metas = objects_named(w, "runCommandMeta");
         const auto copy_btns = objects_named(w, "runCommandCopyButton");
-        CHECK(16626, cards.size() >= expected_min
+        CHECK(cards.size() >= expected_min
                   && cards.size() == areas.size()
                   && cards.size() == metas.size()
                   && cards.size() == copy_btns.size(),
@@ -761,18 +761,18 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
             auto* area = qobject_cast<QQuickItem*>(areas.at(i));
             auto* meta = qobject_cast<QQuickItem*>(metas.at(i));
             auto* copy_btn = qobject_cast<QQuickItem*>(copy_btns.at(i));
-            CHECK(16627, card && card->width() <= stack->width() + 0.5,
+            CHECK(card && card->width() <= stack->width() + 0.5,
                   qPrintable(QStringLiteral("%1 card[%2] exceeds runDetailStack width").arg(QLatin1String(prefix)).arg(i)));
-            CHECK(16628, fits_horizontally(card, card, "card", i), "command card clips horizontally in narrow mode");
-            CHECK(16629, fits_horizontally(area, card, "runCommandTextArea", i), "command text area clips horizontally in narrow mode");
-            CHECK(16630, area && area->property("contentWidth").toReal()
+            CHECK(fits_horizontally(card, card, "card", i), "command card clips horizontally in narrow mode");
+            CHECK(fits_horizontally(area, card, "runCommandTextArea", i), "command text area clips horizontally in narrow mode");
+            CHECK(area && area->property("contentWidth").toReal()
                       <= area->width() - area->property("leftPadding").toReal() - area->property("rightPadding").toReal() + 0.5,
                   "command text area content overflows horizontally");
-            CHECK(16631, fits_horizontally(meta, card, "runCommandMeta", i), "command meta label clips horizontally in narrow mode");
-            CHECK(16632, meta && meta->property("paintedWidth").toDouble() <= meta->width() + 0.5,
+            CHECK(fits_horizontally(meta, card, "runCommandMeta", i), "command meta label clips horizontally in narrow mode");
+            CHECK(meta && meta->property("paintedWidth").toDouble() <= meta->width() + 0.5,
                   "command meta label paintedWidth overflows horizontally");
-            CHECK(16633, fits_horizontally(copy_btn, card, "copyButton", i), "Copy button clips horizontally in narrow mode");
-            CHECK(16634, copy_btn && copy_btn->width() >= copy_btn->implicitWidth() - 0.5,
+            CHECK(fits_horizontally(copy_btn, card, "copyButton", i), "Copy button clips horizontally in narrow mode");
+            CHECK(copy_btn && copy_btn->width() >= copy_btn->implicitWidth() - 0.5,
                   "Copy button is shrunk below its implicitWidth");
         }
         return 0;
@@ -796,14 +796,14 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
         .arg(meta_long, unbroken_meta);
     backend->setProperty("selected_run_commands_json", long_json);
     finish_incubation(w);
-    CHECK(16635, wait_until([&] { return objects_named(w, "runCommandCard").size() == 4; }, 3000),
+    CHECK(wait_until([&] { return objects_named(w, "runCommandCard").size() == 4; }, 3000),
           "synthetic command cards did not render");
     w->grabWindow();
     finish_incubation(w);
-    CHECK(16636, flick->property("contentHeight").toDouble() > flick->height() + 0.5,
+    CHECK(flick->property("contentHeight").toDouble() > flick->height() + 0.5,
           "expected vertical scrollbar when 4 command cards are shown");
     CHECK_RC(check_all_cards(4, "synthetic"));
-    return shot(w, out_path, 16637);
+    return shot(w, out_path);
 }
 
 // Opens the snapshot list of the first backup in the wide layout and waits for its rows.
@@ -822,55 +822,55 @@ QAbstractItemModel* open_snapshot_list(QQuickWindow* w) {
 int browse_header_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     Q_UNUSED(lang)
     QAbstractItemModel* snaps = open_snapshot_list(w);
-    CHECK(14750, snaps != nullptr, "the snapshots were not listed");
+    CHECK(snaps != nullptr, "the snapshots were not listed");
     const QString snapshot = role_value(snaps, 0, "snapshotId").toString();
     QMetaObject::invokeMethod(w, "openSnapshotBrowser", Q_ARG(QVariant, role_value(snaps, 0, "destinationId")),
         Q_ARG(QVariant, snapshot));
-    CHECK(14751, wait_until([&] { return lookup(w, "restoreBrowsePage") != nullptr; }, 5000), "the snapshot did not open");
+    CHECK(wait_until([&] { return lookup(w, "restoreBrowsePage") != nullptr; }, 5000), "the snapshot did not open");
     settle(w);
     QQuickItem* header = lookup(w, "browseSnapshotHeader");
-    CHECK(14752, header != nullptr && header->isVisible(), "(a) no header");
+    CHECK(header != nullptr && header->isVisible(), "(a) no header");
     const QString expected = role_value(snaps, 0, "dateTime").toString() + QStringLiteral(" · ")
         + role_value(snaps, 0, "headerSummary").toString();
-    CHECK_EQ(14753, header->property("text").toString(), expected, "(a) date, size, duration and host");
+    CHECK_EQ(header->property("text").toString(), expected, "(a) date, size, duration and host");
     static const QRegularExpression with_duration(QStringLiteral(" · \\d+( min \\d+)? (s|min) · "));
-    CHECK(14758, with_duration.match(header->property("text").toString()).hasMatch(),
+    CHECK(with_duration.match(header->property("text").toString()).hasMatch(),
           qPrintable(QStringLiteral("(b) no duration between size and host: %1").arg(header->property("text").toString())));
     QQuickItem* expert = lookup(w, "browseSnapshotExpertHeader");
     if (qEnvironmentVariableIsSet("KESTIC_SMOKE_EXPERT_OFF")) {
-        CHECK(14759, expert == nullptr || !expert->isVisible(), "(a) ID and tags show without expert mode");
-        CHECK(14770, !header->property("text").toString().contains(snapshot), "(a) the header names the full ID");
-        return shot(w, out_path, 14771);
+        CHECK(expert == nullptr || !expert->isVisible(), "(a) ID and tags show without expert mode");
+        CHECK(!header->property("text").toString().contains(snapshot), "(a) the header names the full ID");
+        return shot(w, out_path);
     }
-    CHECK(14754, expert != nullptr && expert->isVisible(), "(a) expert mode shows no ID and tags");
+    CHECK(expert != nullptr && expert->isVisible(), "(a) expert mode shows no ID and tags");
     const QString expert_text = expert->property("text").toString();
-    CHECK(14755, expert_text.contains(snapshot), qPrintable(QStringLiteral("(a) the full ID: %1").arg(expert_text)));
-    CHECK(14756, expert_text.contains(role_value(snaps, 0, "tags").toString()) && expert_text.contains(QStringLiteral("kestic:")),
+    CHECK(expert_text.contains(snapshot), qPrintable(QStringLiteral("(a) the full ID: %1").arg(expert_text)));
+    CHECK(expert_text.contains(role_value(snaps, 0, "tags").toString()) && expert_text.contains(QStringLiteral("kestic:")),
           qPrintable(QStringLiteral("(a) the tags: %1").arg(expert_text)));
-    return shot(w, out_path, 14757);
+    return shot(w, out_path);
 }
 
 // AC-M6-50-3 (a): «Copy Snapshot ID» in the menu of a snapshot puts its full ID on the clipboard.
 int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QAbstractItemModel* snaps = open_snapshot_list(w);
-    CHECK(14760, snaps != nullptr, "the snapshots were not listed");
+    CHECK(snaps != nullptr, "the snapshots were not listed");
     QQuickItem* row = tab_to(w, "restoreSnapshotListItem", 60);
-    CHECK(14761, row != nullptr, "Tab does not reach the snapshot list");
+    CHECK(row != nullptr, "Tab does not reach the snapshot list");
     QObject* menu = lookup<QObject>(w, "snapshotContextMenu");
-    CHECK(14762, menu != nullptr, "snapshotContextMenu missing");
+    CHECK(menu != nullptr, "snapshotContextMenu missing");
     send_key(w, Qt::Key_Menu);
-    CHECK(14763, wait_until([&] { return is_open(menu); }, 2000), "the Menu key does not open the menu");
+    CHECK(wait_until([&] { return is_open(menu); }, 2000), "the Menu key does not open the menu");
     QQuickItem* item = lookup(w, "copySnapshotIdMenuItem");
-    CHECK(14764, item != nullptr && item->isVisible(), "the menu has no «Copy Snapshot ID»");
-    CHECK(14765, text_has(item, "Copy Snapshot ID", "Snapshot-ID kopieren", lang), "the entry has a wrong text");
-    if (shot(w, out_path, 14766) != 0) {
+    CHECK(item != nullptr && item->isVisible(), "the menu has no «Copy Snapshot ID»");
+    CHECK(text_has(item, "Copy Snapshot ID", "Snapshot-ID kopieren", lang), "the entry has a wrong text");
+    if (shot(w, out_path) != 0) {
         return 1;
     }
     const QString expected = menu->property("snapshotId").toString();
-    CHECK(14767, expected.size() == 64, "the menu does not know the full ID");
+    CHECK(expected.size() == 64, "the menu does not know the full ID");
     QGuiApplication::clipboard()->clear();
-    CHECK(14768, click_ui_item(w, item, "Copy Snapshot ID"), "click on «Copy Snapshot ID» failed");
-    CHECK(14769, wait_until([&] { return QGuiApplication::clipboard()->text() == expected; }, 2000),
+    CHECK(click_ui_item(w, item, "Copy Snapshot ID"), "click on «Copy Snapshot ID» failed");
+    CHECK(wait_until([&] { return QGuiApplication::clipboard()->text() == expected; }, 2000),
           qPrintable(QStringLiteral("(a) the clipboard holds «%1», not the full ID").arg(QGuiApplication::clipboard()->text())));
     return 0;
 }
@@ -887,32 +887,29 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
     const QString backup = backup_id_at(w, 0);
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(14650,
-        wait_until([&] {
+    CHECK(wait_until([&] {
             QQuickItem* b = child_item(w, "otherRepoWarningBanner");
             return b != nullptr && b->isVisible();
         }, 5000),
         "otherRepoWarningBanner not visible on BackupDetailPage");
     QQuickItem* warn_banner = child_item(w, "otherRepoWarningBanner");
-    CHECK(14651, text_has(warn_banner, "OtherLocal", "OtherLocal", lang),
+    CHECK(text_has(warn_banner, "OtherLocal", "OtherLocal", lang),
         "otherRepoWarningBanner does not name the other destination");
     QObject* exclude_action = lookup<QObject>(w, "excludeOtherRepoAction");
-    CHECK(14652, exclude_action != nullptr, "excludeOtherRepoAction missing");
-    CHECK(14653,
-        exclude_action->property("text").toString()
+    CHECK(exclude_action != nullptr, "excludeOtherRepoAction missing");
+    CHECK(exclude_action->property("text").toString()
             == (lang == QLatin1String("de") ? QStringLiteral("Ausschließen") : QStringLiteral("Exclude")),
         "excludeOtherRepoAction has wrong label");
     auto* warn_content = warn_banner->property("contentItem").value<QQuickItem*>();
-    CHECK(14654, wait_until([&] {
+    CHECK(wait_until([&] {
         return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0
             && warn_content != nullptr && warn_content->opacity() >= 1.0;
     }, 3000), "otherRepoWarningBanner did not finish showing");
-    CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail"), 14655));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail")));
 
     // One-click exclude adds the rule and clears the warning.
     QMetaObject::invokeMethod(exclude_action, "trigger");
-    CHECK(14656,
-        wait_until([&] {
+    CHECK(wait_until([&] {
             QQuickItem* b = child_item(w, "otherRepoWarningBanner");
             return b == nullptr || !b->isVisible();
         }, 5000),
@@ -920,117 +917,115 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
 
     // Open excludes editor and verify automatic read-only rule.
     QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
-    CHECK(14657,
-        wait_until([&] {
+    CHECK(wait_until([&] {
             QQuickItem* row = child_item(w, "autoExcludeFolderRow");
             return row != nullptr && row->isVisible();
         }, 5000),
         "autoExcludeFolderRow not visible");
     QQuickItem* auto_row = child_item(w, "autoExcludeFolderRow");
     QQuickItem* auto_label = child_item(w, "autoExcludeFolderLabel");
-    CHECK(14658, auto_label != nullptr && auto_label->isVisible(), "autoExcludeFolderLabel not visible");
-    CHECK(14659,
-        text_has(auto_label, "Repository of this destination (automatic)",
+    CHECK(auto_label != nullptr && auto_label->isVisible(), "autoExcludeFolderLabel not visible");
+    CHECK(text_has(auto_label, "Repository of this destination (automatic)",
             "Repository dieses Ziels (automatisch)", lang),
         "autoExcludeFolderLabel has wrong text");
-    CHECK(14660, auto_row->findChild<QQuickItem*>(QStringLiteral("removeExcludeFolderButton")) == nullptr,
+    CHECK(auto_row->findChild<QQuickItem*>(QStringLiteral("removeExcludeFolderButton")) == nullptr,
         "autoExcludeFolderRow must not have a remove button");
     QQuickItem* excl_page = child_item(w, "backupExcludesEditPage");
-    CHECK(14661, excl_page != nullptr, "backupExcludesEditPage not found");
+    CHECK(excl_page != nullptr, "backupExcludesEditPage not found");
     const QStringList folders = excl_page->property("folders").toStringList();
     const QString auto_folder = excl_page->property("autoExcludeFolder").toString();
-    CHECK(14662, !auto_folder.isEmpty() && !folders.contains(auto_folder),
+    CHECK(!auto_folder.isEmpty() && !folders.contains(auto_folder),
         "autoExcludeFolder must not be in saved user folders");
-    return shot(w, out_path, 14663);
+    return shot(w, out_path);
 }
 
 // AC-M6-47b-3 (a)(b): the wizard summary names mounts below the source as not backed up when
 // present in mountinfo, and shows no such line when there are none.
 int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
-    CHECK(24740, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    CHECK(!source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
     const QString expect_mount = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_MOUNT");
     QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
     QQuickItem* wiz = nullptr;
-    CHECK(24741, wait_until([&] {
+    CHECK(wait_until([&] {
         return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
     }, 5000), "newBackupWizard did not open");
     wiz->setProperty("sourcePath", source);
     QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
-    CHECK(24742, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
-    CHECK(24743, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
-    CHECK(24744, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
-    CHECK(24745, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
-    CHECK(24746, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "draft dry run did not finish");
+    CHECK(click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    CHECK(wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "draft dry run did not finish");
 
     QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
-    CHECK(24747, ofs_check != nullptr && ofs_check->isVisible(), "wizOneFileSystemCheck not visible");
-    CHECK(24748, ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+    CHECK(ofs_check != nullptr && ofs_check->isVisible(), "wizOneFileSystemCheck not visible");
+    CHECK(ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
 
     QQuickItem* mounts_label = child_item(w, "wizSummaryMountsLabel");
     if (!expect_mount.isEmpty()) {
-        CHECK(24749, mounts_label != nullptr && mounts_label->isVisible(), "(a) wizSummaryMountsLabel not visible");
+        CHECK(mounts_label != nullptr && mounts_label->isVisible(), "(a) wizSummaryMountsLabel not visible");
         const QString text = mounts_label->property("text").toString();
-        CHECK(24750, text_has(mounts_label, "Not backed up:", "Nicht gesichert:", lang),
+        CHECK(text_has(mounts_label, "Not backed up:", "Nicht gesichert:", lang),
             qPrintable(QStringLiteral("(a) wrong label text: %1").arg(text)));
-        CHECK(24751, text.contains(expect_mount),
+        CHECK(text.contains(expect_mount),
             qPrintable(QStringLiteral("(a) mount missing in text: %1").arg(text)));
         if (w->width() >= 900) {
             const QString narrow = narrow_forms(wiz);
-            CHECK(24759, narrow.isEmpty(),
+            CHECK(narrow.isEmpty(),
                 qPrintable(QStringLiteral("(a) wide summary FormLayout collapsed: %1").arg(narrow)));
         }
-        const int rc = shot(w, out_path, 24752);
+        const int rc = shot(w, out_path);
         if (rc != 0) return rc;
         // Unchecking «Only this file system» clears the excluded mounts line.
         show_on_page(w, "newBackupWizard", ofs_check);
         wait_settled(w, ofs_check);
-        CHECK(24753, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "uncheck wizOneFileSystemCheck failed");
-        CHECK(24754, !ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must uncheck");
-        CHECK(24755, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "second draft dry run did not finish");
-        CHECK(24756, !mounts_label->isVisible(), "wizSummaryMountsLabel must hide when one_file_system is off");
+        CHECK(click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "uncheck wizOneFileSystemCheck failed");
+        CHECK(!ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must uncheck");
+        CHECK(wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "second draft dry run did not finish");
+        CHECK(!mounts_label->isVisible(), "wizSummaryMountsLabel must hide when one_file_system is off");
         // Re-check with an invalid exclude pattern so dry-run errors: mounts must still show via MountsBelowSource.
         QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
         if (excludes_area != nullptr) {
             excludes_area->setProperty("text", QStringLiteral("["));
         }
-        CHECK(24780, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "re-check wizOneFileSystemCheck failed");
-        CHECK(24781, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("error"); }, 15000), "invalid pattern dry run must error");
-        CHECK(24782, mounts_label->isVisible() && mounts_label->property("text").toString().contains(expect_mount),
+        CHECK(click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "re-check wizOneFileSystemCheck failed");
+        CHECK(wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("error"); }, 15000), "invalid pattern dry run must error");
+        CHECK(mounts_label->isVisible() && mounts_label->property("text").toString().contains(expect_mount),
             "(a) wizSummaryMountsLabel must still show mount when dry-run errors");
         return 0;
     } else {
-        CHECK(24757, mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");
-        return shot(w, out_path, 24758);
+        CHECK(mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");
+        return shot(w, out_path);
     }
 }
 
 // AC-M6-47b-1: «Neues Backup» saves `one_file_system = true` (and handles CRLF exclude lines).
 int wizard_new_backup_save_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
     const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
-    CHECK(24760, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    CHECK(!source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
     QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
     QQuickItem* wiz = nullptr;
-    CHECK(24761, wait_until([&] {
+    CHECK(wait_until([&] {
         return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
     }, 5000), "newBackupWizard did not open");
     wiz->setProperty("sourcePath", source);
     wiz->setProperty("backupName", QStringLiteral("WizardOFS"));
     QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
-    CHECK(24762, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
-    CHECK(24763, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
-    CHECK(24764, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
-    CHECK(24765, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    CHECK(click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
     QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
-    CHECK(24766, ofs_check != nullptr && ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+    CHECK(ofs_check != nullptr && ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
     QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
-    CHECK(24778, excludes_area != nullptr, "wizBackupExcludesArea not found");
+    CHECK(excludes_area != nullptr, "wizBackupExcludesArea not found");
     excludes_area->setProperty("text", QStringLiteral("*.tmp\r\n.cache"));
     QQuickItem* save_btn = child_item(w, "wizBackupSaveLaterButton");
-    CHECK(24767, save_btn != nullptr && save_btn->isEnabled(), "wizBackupSaveLaterButton not enabled");
-    CHECK(24768, click_ui_item(w, save_btn, "wizBackupSaveLaterButton"), "click wizBackupSaveLaterButton failed");
-    CHECK(24769, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 10000), "wizard did not close after save");
-    return shot(w, out_path, 24770);
+    CHECK(save_btn != nullptr && save_btn->isEnabled(), "wizBackupSaveLaterButton not enabled");
+    CHECK(click_ui_item(w, save_btn, "wizBackupSaveLaterButton"), "click wizBackupSaveLaterButton failed");
+    CHECK(wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 10000), "wizard did not close after save");
+    return shot(w, out_path);
 }
 
 // AC-M6-47b-4: switching «Only this file system» off on «Vorlagen» and saving persists `one_file_system = false`.
@@ -1041,14 +1036,14 @@ int vorlagen_save_off_checks(QQuickWindow* w, const QString& /*lang*/, const QSt
     QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
     wait_until([&] { return child_item(w, "oneFileSystemCheckbox") != nullptr; }, 5000);
     QQuickItem* box = child_item(w, "oneFileSystemCheckbox");
-    CHECK(24771, box != nullptr && box->property("checked").toBool(), "oneFileSystemCheckbox must start checked");
-    CHECK(24772, click_ui_item(w, box, "oneFileSystemCheckbox"), "click oneFileSystemCheckbox failed");
-    CHECK(24773, !box->property("checked").toBool(), "oneFileSystemCheckbox must uncheck");
+    CHECK(box != nullptr && box->property("checked").toBool(), "oneFileSystemCheckbox must start checked");
+    CHECK(click_ui_item(w, box, "oneFileSystemCheckbox"), "click oneFileSystemCheckbox failed");
+    CHECK(!box->property("checked").toBool(), "oneFileSystemCheckbox must uncheck");
     QQuickItem* page = child_item(w, "backupExcludesEditPage");
-    CHECK(24774, page != nullptr && page->property("dirty").toBool(), "page must be dirty after toggle");
-    CHECK(24775, QMetaObject::invokeMethod(page, "saveForGuard", Q_ARG(QVariant, QVariant())), "saveForGuard failed");
-    CHECK(24776, wait_until([&] { return !page->property("dirty").toBool() && !page->property("saving").toBool(); }, 10000), "excludes page did not finish saving");
-    return shot(w, out_path, 24777);
+    CHECK(page != nullptr && page->property("dirty").toBool(), "page must be dirty after toggle");
+    CHECK(QMetaObject::invokeMethod(page, "saveForGuard", Q_ARG(QVariant, QVariant())), "saveForGuard failed");
+    CHECK(wait_until([&] { return !page->property("dirty").toBool() && !page->property("saving").toBool(); }, 10000), "excludes page did not finish saving");
+    return shot(w, out_path);
 }
 
 } // namespace
@@ -1066,7 +1061,7 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
     QQuickItem* trash_chk = child_item(w, "excludeTrashCheckbox");
     QQuickItem* icase_chk = child_item(w, "ignoreCaseCheckbox");
     QObject* apply_fix = child_object(w, "applyLintSuggestionAction");
-    CHECK(28401, excl_page && excl_area && trash_chk && icase_chk && apply_fix,
+    CHECK(excl_page && excl_area && trash_chk && icase_chk && apply_fix,
         "Issue #784: exclude page controls missing");
 
     auto lint_msg = [&]() -> QQuickItem* {
@@ -1099,15 +1094,15 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
 
     // (2a) Active blocking parent line quick-fix: line 3 rewritten, line 1 untouched.
     excl_area->setProperty("text", QStringLiteral("dir\n!dir\ndir\n!dir/inner"));
-    CHECK(28402, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible() && apply_fix->property("visible").toBool();
     }, 10000), "Issue #784 (2a): warning or quick-fix action missing for dir/!dir/dir/!dir/inner");
     trigger(apply_fix);
-    CHECK(28403, wait_until([&] {
+    CHECK(wait_until([&] {
         return excl_area->property("text").toString() == QStringLiteral("dir\n!dir\ndir/*\n!dir/inner");
     }, 5000), "Issue #784 (2a): quick-fix must rewrite line 3 to dir/*, not line 1");
-    CHECK(28404, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2a): lint warning must clear after rewriting line 3");
@@ -1117,27 +1112,26 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
     const bool trash_initially_on = trash_chk->property("checked").toBool();
     if (trash_initially_on) {
         scroll_to(trash_chk);
-        CHECK(28405, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off)"), "uncheck trash failed");
+        CHECK(click_ui_item(w, trash_chk, "excludeTrashCheckbox (off)"), "uncheck trash failed");
     }
     excl_area->setProperty(
         "text",
         QStringLiteral("!$HOME/.local/share/Trash/files/Dr. Smith.pdf\n!$HOME/.local/share/Trash\n$HOME/.local/share/Trash"));
-    CHECK(28406, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (1c): no trash warning while excludeTrash is off");
     scroll_to(trash_chk);
-    CHECK(28407, click_ui_item(w, trash_chk, "excludeTrashCheckbox (on)"), "check trash failed");
-    CHECK(28408, wait_until([&] {
+    CHECK(click_ui_item(w, trash_chk, "excludeTrashCheckbox (on)"), "check trash failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible()
             && m->property("text").toString().contains(QStringLiteral("Dr. Smith.pdf"));
     }, 10000), "Issue #784 (1c/2b): toggling excludeTrash on must show Trash warning with Dr. Smith.pdf intact");
     const QString trash_text = lint_msg()->property("text").toString();
-    CHECK(28409, !apply_fix->property("visible").toBool(),
+    CHECK(!apply_fix->property("visible").toBool(),
         "Issue #784 (1c): Trash-shadowed negation must hide quick-fix button even when parent appears later");
-    CHECK(28410,
-        !trash_text.contains(QStringLiteral("\u2018\u2019"))
+    CHECK(!trash_text.contains(QStringLiteral("\u2018\u2019"))
             && !trash_text.contains(QStringLiteral("\u201e\u201c"))
             && !trash_text.contains(QStringLiteral("\u00ab\u00bb"))
             && !trash_text.contains(lang == QLatin1String("de")
@@ -1145,88 +1139,86 @@ int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang) 
                 : QStringLiteral("Use \u2018")),
         "Issue #784 (1c): Trash warning text must not contain empty-quote fix suffix");
     scroll_to(trash_chk);
-    CHECK(28411, click_ui_item(w, trash_chk, "excludeTrashCheckbox (off again)"), "uncheck trash again failed");
-    CHECK(28412, wait_until([&] {
+    CHECK(click_ui_item(w, trash_chk, "excludeTrashCheckbox (off again)"), "uncheck trash again failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): toggling excludeTrash off must clear Trash warning");
     if (trash_initially_on) {
         scroll_to(trash_chk);
-        CHECK(28413, click_ui_item(w, trash_chk, "excludeTrashCheckbox (restore)"), "restore trash failed");
+        CHECK(click_ui_item(w, trash_chk, "excludeTrashCheckbox (restore)"), "restore trash failed");
     }
 
     // (2b) ignoreCaseCheckbox toggle refreshes lint for case-insensitive negation and duplicates.
     const bool icase_initially_on = icase_chk->property("checked").toBool();
     if (icase_initially_on) {
         scroll_to(icase_chk);
-        CHECK(28414, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
+        CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
     }
     excl_area->setProperty("text", QStringLiteral("dir\n!DIR/inner"));
-    CHECK(28415, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): dir/!DIR/inner must not warn when ignoreCase is off");
     scroll_to(icase_chk);
-    CHECK(28416, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on)"), "check ignoreCase failed");
-    CHECK(28417, wait_until([&] {
+    CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on)"), "check ignoreCase failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("!DIR/inner"));
     }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface !DIR/inner warning");
     scroll_to(icase_chk);
-    CHECK(28418, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
-    CHECK(28419, wait_until([&] {
+    CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off)"), "uncheck ignoreCase failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): toggling ignoreCase off must clear !DIR/inner warning");
 
     excl_area->setProperty("text", QStringLiteral("*.tmp\n*.TMP"));
-    CHECK(28420, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): *.tmp/*.TMP must not warn when ignoreCase is off");
     scroll_to(icase_chk);
-    CHECK(28421, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on for dup)"), "check ignoreCase dup failed");
-    CHECK(28422, wait_until([&] {
+    CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (on for dup)"), "check ignoreCase dup failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible() && m->property("text").toString().contains(QStringLiteral("*.TMP"));
     }, 10000), "Issue #784 (2b): toggling ignoreCase on must surface *.TMP duplicate warning");
     scroll_to(icase_chk);
-    CHECK(28423, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off for dup)"), "uncheck ignoreCase dup failed");
-    CHECK(28424, wait_until([&] {
+    CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (off for dup)"), "uncheck ignoreCase dup failed");
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): toggling ignoreCase off must clear *.TMP duplicate warning");
     if (icase_initially_on) {
         scroll_to(icase_chk);
-        CHECK(28425, click_ui_item(w, icase_chk, "ignoreCaseCheckbox (restore)"), "restore ignoreCase failed");
+        CHECK(click_ui_item(w, icase_chk, "ignoreCaseCheckbox (restore)"), "restore ignoreCase failed");
     }
 
     // (2b) addExcludeFolders and removeExcludeFolder refresh lint, and folder-rule blocker hides quick-fix.
     excl_area->setProperty(
         "text",
         QStringLiteral("!/tmp/kestic_lint_folder/keep\n!/tmp/kestic_lint_folder\n/tmp/kestic_lint_folder"));
-    CHECK(28426, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): no folder-blocker warning before addExcludeFolders");
     const QVariantList add_paths = { QStringLiteral("/tmp/kestic_lint_folder") };
-    CHECK(28427,
-        QMetaObject::invokeMethod(excl_page, "addExcludeFolders", Q_ARG(QVariant, QVariant(add_paths))),
+    CHECK(QMetaObject::invokeMethod(excl_page, "addExcludeFolders", Q_ARG(QVariant, QVariant(add_paths))),
         "Issue #784 (2b): invokeMethod addExcludeFolders failed");
-    CHECK(28428, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return m && m->isVisible()
             && m->property("text").toString().contains(QStringLiteral("/tmp/kestic_lint_folder"));
     }, 10000), "Issue #784 (2b): addExcludeFolders must refresh lint and show folder-blocker warning");
-    CHECK(28429, !apply_fix->property("visible").toBool(),
+    CHECK(!apply_fix->property("visible").toBool(),
         "Issue #784 (1c): folder-rule blocker must hide quick-fix button even when parent appears later");
     const QVariantList folders_after_add = excl_page->property("folders").toList();
     const int added_idx = folders_after_add.indexOf(QStringLiteral("/tmp/kestic_lint_folder"));
-    CHECK(28430, added_idx >= 0, "Issue #784 (2b): added folder missing from page.folders");
-    CHECK(28431,
-        QMetaObject::invokeMethod(excl_page, "removeExcludeFolder", Q_ARG(QVariant, QVariant(added_idx))),
+    CHECK(added_idx >= 0, "Issue #784 (2b): added folder missing from page.folders");
+    CHECK(QMetaObject::invokeMethod(excl_page, "removeExcludeFolder", Q_ARG(QVariant, QVariant(added_idx))),
         "Issue #784 (2b): invokeMethod removeExcludeFolder failed");
-    CHECK(28432, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* m = lint_msg();
         return !m || !m->isVisible();
     }, 10000), "Issue #784 (2b): removeExcludeFolder must refresh lint and clear folder-blocker warning");
@@ -1266,7 +1258,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
             rc = fn(window, lang, out_path);
         }
     }
-    exit_scenario("M6", scene, rc, 14699, *warnings);
+    exit_scenario("M6", scene, rc, *warnings);
 }
 
 } // namespace kestic::smoke

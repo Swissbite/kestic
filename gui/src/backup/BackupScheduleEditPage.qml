@@ -64,7 +64,7 @@ EditorPage {
     ]
 
     function todayIsoDate() {
-        return appBackend.todayIsoDate();
+        return GuiHelpers.todayIsoDate();
     }
 
     // The fields as core reads them.
@@ -85,11 +85,11 @@ EditorPage {
 
     // What core makes of the fields: the schedule, the overdue threshold, whether they differ
     // from the saved ones, and the day the date picker opens on.
-    readonly property var formState: rootWindow.parseJsonOr(appBackend.scheduleFormState(
+    readonly property var formState: rootWindow.parseJsonOr(GuiHelpers.scheduleFormState(
         JSON.stringify(currentForm()), savedScheduleJson, savedOverdueThreshold), ({}))
 
     readonly property var validationResult: rootWindow.parseJsonOr(
-        appBackend.validateScheduleJson(currentScheduleJson()), { field: "", message: "" })
+        GuiHelpers.validateScheduleJson(currentScheduleJson()), { field: "", message: "" })
     readonly property string validationField: validationResult.field || ""
     readonly property string validationError: validationResult.message || ""
     readonly property bool intervalInvalid: validationField === "interval"
@@ -106,7 +106,7 @@ EditorPage {
         ? savedUnpluggedReminderDays
         : (useUnpluggedReminder ? unpluggedReminderDays : 0)
     readonly property bool hourlyRetentionHintVisible: initialData !== null
-        && appBackend.hourlyRuleMeetsSlowerSchedule(initialData.retentionJson, currentScheduleJson())
+        && GuiHelpers.hourlyRuleMeetsSlowerSchedule(initialData.retentionJson, currentScheduleJson())
     dirty: initialData !== null && (formState.dirty === true || currentUnpluggedReminderDays !== savedUnpluggedReminderDays)
 
     function refreshPreview() {
@@ -115,7 +115,7 @@ EditorPage {
             return;
         }
         previewSlots = rootWindow.parseJsonOr(
-            appBackend.previewScheduleSlotsJson(currentScheduleJson()), []);
+            GuiHelpers.previewScheduleSlotsJson(currentScheduleJson()), []);
     }
 
     function loadFromSaved(schedJson, thresholdVal, reminderDaysVal) {
@@ -143,7 +143,7 @@ EditorPage {
 
     function toggleWeekday(key) {
         selectedWeekdays = rootWindow.parseJsonOr(
-            appBackend.toggleScheduleWeekday(JSON.stringify(selectedWeekdays), key),
+            GuiHelpers.toggleScheduleWeekday(JSON.stringify(selectedWeekdays), key),
             selectedWeekdays
         );
         refreshPreview();
@@ -288,7 +288,7 @@ EditorPage {
                 valueRole: "key"
                 focusPolicy: Qt.StrongFocus
                 Accessible.name: i18n("Backup frequency")
-                currentIndex: appBackend.scheduleFrequencyIndex(page.scheduleKind)
+                currentIndex: GuiHelpers.scheduleFrequencyIndex(page.scheduleKind)
                 onActivated: function(idx) {
                     page.scheduleKind = page.frequencyOptions[idx].key;
                     if (page.scheduleKind === "every_n_days" && page.startDateInvalid) {

@@ -178,10 +178,11 @@ QQuickItem* tab_until_text(QQuickWindow* window, const QString& text_needle, int
 // through QTest, `delta_ms` after the previous one; `button` is the button that changes.
 void send_mouse(QWindow* window, QPointF scene, Qt::MouseButton button, QEvent::Type type, int delta_ms);
 
-// Ends the smoke run with a failure: prints `<tag> smoke failed (<code>): <msg>` and quits the event
-// loop with `code`.
+// Ends the smoke run with a failure: prints `<tag> smoke failed (<file>:<line>): <msg>` and
+// quits the event loop with 1.
 extern bool g_smoke_failed;
-void smoke_fail(const char* tag, int code, const QString& msg);
+void smoke_fail_at(const char* tag, const char* file, int line, const QString& msg);
+#define smoke_fail(tag, ...) ::kestic::smoke::smoke_fail_at((tag), __FILE__, __LINE__, __VA_ARGS__)
 
 // Ends the smoke run successfully. Prints and fails with exit code 3 when `warnings` (optional)
 // holds QML warnings, then saves the screenshot of `shot` to `out_path` (optional, exit code 10 on
@@ -213,14 +214,16 @@ inline QQuickItem* visible_button(QQuickItem* root, const char* texts) {
 bool backup_run_finished(QQuickWindow* window, bool* has_error);
 
 // Polls every 200 ms (up to 15 s) until `backup_run_finished`, then calls `on_finished`. Fails the
-// smoke with `error_code` when the run ended with an error and with `timeout_code` on timeout.
-void poll_backup_run(
+// smoke at `(file, line)` when the run ended with an error or on timeout.
+void poll_backup_run_at(
     QQuickWindow* window,
     const char* tag,
-    int error_code,
-    int timeout_code,
+    const char* file,
+    int line,
     const std::function<void()>& on_finished
 );
+#define poll_backup_run(window, tag, ...) \
+    ::kestic::smoke::poll_backup_run_at((window), (tag), __FILE__, __LINE__, __VA_ARGS__)
 
 // One step of a timed smoke scenario: `run` fires `delay_ms` after the previous step.
 struct SmokeStep {
@@ -287,13 +290,13 @@ T* lookup(QQuickWindow* window, const char* name) {
     return nullptr;
 }
 
-// Saves the screenshot of `window` to `path`: 0, or `code` after saying why it failed.
-inline int shot(QQuickWindow* window, const QString& path, int code) {
+// Saves the screenshot of `window` to `path`: 0, or 10 after saying why it failed.
+inline int shot(QQuickWindow* window, const QString& path) {
     if (save_screenshot(window, path)) {
         return 0;
     }
-    std::fprintf(stderr, "screenshot failed (%d): %s\n", code, qPrintable(path));
-    return code;
+    std::fprintf(stderr, "screenshot failed: %s\n", qPrintable(path));
+    return 10;
 }
 
 inline void trigger(QObject* action) {
@@ -301,81 +304,81 @@ inline void trigger(QObject* action) {
 }
 
 // Reports a failed check and leaves the calling `void` smoke step.
-#define SMOKE_FAIL(tag, code, msg)                                                     \
-    do {                                                                               \
-        ::kestic::smoke::smoke_fail((tag), (code), QString(msg));                      \
-        return;                                                                        \
+#define SMOKE_FAIL(tag, msg)                                                          \
+    do {                                                                              \
+        ::kestic::smoke::smoke_fail_at((tag), __FILE__, __LINE__, QString(msg));      \
+        return;                                                                       \
     } while (0)
 
 // Reports a failed check unless `cond` holds (the message names the failed condition) and leaves
 // the calling `void` smoke step.
-#define SMOKE_CHECK(tag, code, cond, msg)                                                \
+#define SMOKE_CHECK(tag, cond, msg)                                                      \
     do {                                                                                 \
         if (!(cond)) {                                                                   \
-            SMOKE_FAIL((tag), (code), QString(msg) + QString::fromUtf8(" [" #cond "]")); \
+            SMOKE_FAIL((tag), QString(msg) + QString::fromUtf8(" [" #cond "]"));         \
         }                                                                                \
     } while (0)
 
 // N independent checks that share one message; each condition is checked (and named) on its own.
-#define SMOKE_CHECK2(tag, code, c1, c2, msg) \
-    SMOKE_CHECK(tag, code, c1, msg);         \
-    SMOKE_CHECK(tag, code, c2, msg)
-#define SMOKE_CHECK3(tag, code, c1, c2, c3, msg) \
-    SMOKE_CHECK2(tag, code, c1, c2, msg);        \
-    SMOKE_CHECK(tag, code, c3, msg)
-#define SMOKE_CHECK4(tag, code, c1, c2, c3, c4, msg) \
-    SMOKE_CHECK3(tag, code, c1, c2, c3, msg);        \
-    SMOKE_CHECK(tag, code, c4, msg)
-#define SMOKE_CHECK5(tag, code, c1, c2, c3, c4, c5, msg) \
-    SMOKE_CHECK4(tag, code, c1, c2, c3, c4, msg);        \
-    SMOKE_CHECK(tag, code, c5, msg)
+#define SMOKE_CHECK2(tag, c1, c2, msg) \
+    SMOKE_CHECK(tag, c1, msg);         \
+    SMOKE_CHECK(tag, c2, msg)
+#define SMOKE_CHECK3(tag, c1, c2, c3, msg) \
+    SMOKE_CHECK2(tag, c1, c2, msg);        \
+    SMOKE_CHECK(tag, c3, msg)
+#define SMOKE_CHECK4(tag, c1, c2, c3, c4, msg) \
+    SMOKE_CHECK3(tag, c1, c2, c3, msg);        \
+    SMOKE_CHECK(tag, c4, msg)
+#define SMOKE_CHECK5(tag, c1, c2, c3, c4, c5, msg) \
+    SMOKE_CHECK4(tag, c1, c2, c3, c4, msg);        \
+    SMOKE_CHECK(tag, c5, msg)
 
 // `ptr` exists, then its `visible` / `enabled` property is true (or false for DISABLED): two
 // separate checks with one message.
-#define SMOKE_CHECK_VISIBLE(tag, code, ptr, msg) SMOKE_CHECK2(tag, code, ptr, (ptr)->property("visible").toBool(), msg)
-#define SMOKE_CHECK_ENABLED(tag, code, ptr, msg) SMOKE_CHECK2(tag, code, ptr, (ptr)->property("enabled").toBool(), msg)
-#define SMOKE_CHECK_DISABLED(tag, code, ptr, msg) SMOKE_CHECK2(tag, code, ptr, !(ptr)->property("enabled").toBool(), msg)
+#define SMOKE_CHECK_VISIBLE(tag, ptr, msg) SMOKE_CHECK2(tag, ptr, (ptr)->property("visible").toBool(), msg)
+#define SMOKE_CHECK_ENABLED(tag, ptr, msg) SMOKE_CHECK2(tag, ptr, (ptr)->property("enabled").toBool(), msg)
+#define SMOKE_CHECK_DISABLED(tag, ptr, msg) SMOKE_CHECK2(tag, ptr, !(ptr)->property("enabled").toBool(), msg)
 
 // `dlg` exists and finished opening / exists and is gone (`is_closed`).
-#define SMOKE_CHECK_OPENED(tag, code, dlg, msg) SMOKE_CHECK2(tag, code, dlg, wait_until([&] { return is_open(dlg); }, 1000), msg)
-#define SMOKE_CHECK_CLOSED(tag, code, dlg, msg) SMOKE_CHECK(tag, code, is_closed(dlg), msg)
+#define SMOKE_CHECK_OPENED(tag, dlg, msg) SMOKE_CHECK2(tag, dlg, wait_until([&] { return is_open(dlg); }, 1000), msg)
+#define SMOKE_CHECK_CLOSED(tag, dlg, msg) SMOKE_CHECK(tag, is_closed(dlg), msg)
 
 // Clicks `item` (`label` names it in diagnostics) or fails the smoke step.
-#define SMOKE_CLICK(tag, code, window, item, label) \
-    SMOKE_CHECK(tag, code, click_ui_item((window), (item), label), QStringLiteral("click on '" label "' failed"))
+#define SMOKE_CLICK(tag, window, item, label) \
+    SMOKE_CHECK(tag, click_ui_item((window), (item), label), QStringLiteral("click on '" label "' failed"))
 
 // Types `text` into `field` or fails the smoke step.
-#define SMOKE_ENTER_TEXT(tag, code, window, field, text, label) \
-    SMOKE_CHECK(tag, code, enter_text_field((window), (field), (text), label), QStringLiteral("entering text into '" label "' failed"))
+#define SMOKE_ENTER_TEXT(tag, window, field, text, label) \
+    SMOKE_CHECK(tag, enter_text_field((window), (field), (text), label), QStringLiteral("entering text into '" label "' failed"))
 
-// Checks of a scenario that returns an int: 0 on success, `code` (unique across all smoke
-// sources) on the first failed check. Each prints `<file> check failed (<code>): ...` first.
-#define CHECK(code, cond, msg)                                                         \
+// Checks of a scenario that returns an int: 0 on success, 1 on the first failed check. Each
+// prints `<file>:<line> check failed: ...` first.
+#define CHECK(cond, msg)                                                               \
     do {                                                                               \
         if (!(cond)) {                                                                 \
-            std::fprintf(stderr, "%s check failed (%d): %s [%s]\n", __FILE__, (code), (msg), #cond); \
-            return (code);                                                             \
+            std::fprintf(stderr, "%s:%d check failed: %s [%s]\n", __FILE__, __LINE__, (msg), #cond); \
+            return 1;                                                                  \
         }                                                                              \
     } while (0)
 
 // N independent checks that share one message; each condition is checked (and named) on its own.
-#define CHECK2(code, c1, c2, msg) \
-    do {                          \
-        CHECK(code, c1, msg);     \
-        CHECK(code, c2, msg);     \
+#define CHECK2(c1, c2, msg) \
+    do {                    \
+        CHECK(c1, msg);     \
+        CHECK(c2, msg);     \
     } while (0)
-#define CHECK3(code, c1, c2, c3, msg) \
-    do {                              \
-        CHECK2(code, c1, c2, msg);    \
-        CHECK(code, c3, msg);         \
+#define CHECK3(c1, c2, c3, msg) \
+    do {                        \
+        CHECK2(c1, c2, msg);    \
+        CHECK(c3, msg);         \
     } while (0)
-#define CHECK4(code, c1, c2, c3, c4, msg) \
-    do {                                  \
-        CHECK3(code, c1, c2, c3, msg);    \
-        CHECK(code, c4, msg);             \
+#define CHECK4(c1, c2, c3, c4, msg) \
+    do {                            \
+        CHECK3(c1, c2, c3, msg);    \
+        CHECK(c4, msg);             \
     } while (0)
 
-// Returns the failure code of a sub-check (a function or lambda that returns 0 or a code).
+// Returns the failure code of a sub-check (a function or lambda that returns 0 or non-zero).
 #define CHECK_RC(expr)                \
     do {                              \
         if (const int rc_ = (expr)) { \
@@ -384,25 +387,25 @@ inline void trigger(QObject* action) {
     } while (0)
 
 // `actual` equals / starts with `expected` (both QString-convertible); prints both on failure.
-#define CHECK_EQ(code, actual, expected, what)                                         \
+#define CHECK_EQ(actual, expected, what)                                               \
     do {                                                                               \
         const QString a_ = (actual);                                                   \
         const QString e_ = (expected);                                                 \
         if (a_ != e_) {                                                                \
-            std::fprintf(stderr, "%s check failed (%d): %s: expected '%s' got '%s'\n", \
-                __FILE__, (code), (what), qPrintable(e_), qPrintable(a_));             \
-            return (code);                                                             \
+            std::fprintf(stderr, "%s:%d check failed: %s: expected '%s' got '%s'\n",   \
+                __FILE__, __LINE__, (what), qPrintable(e_), qPrintable(a_));           \
+            return 1;                                                                  \
         }                                                                              \
     } while (0)
 
-#define CHECK_STARTS(code, actual, prefix, what)                                       \
+#define CHECK_STARTS(actual, prefix, what)                                             \
     do {                                                                               \
         const QString a_ = (actual);                                                   \
         const QString e_ = (prefix);                                                   \
         if (!a_.startsWith(e_)) {                                                      \
-            std::fprintf(stderr, "%s check failed (%d): %s: expected prefix '%s' got '%s'\n", \
-                __FILE__, (code), (what), qPrintable(e_), qPrintable(a_));             \
-            return (code);                                                             \
+            std::fprintf(stderr, "%s:%d check failed: %s: expected prefix '%s' got '%s'\n", \
+                __FILE__, __LINE__, (what), qPrintable(e_), qPrintable(a_));           \
+            return 1;                                                                  \
         }                                                                              \
     } while (0)
 
@@ -436,8 +439,8 @@ Fn find_scenario_by_prefix(const NamedScenario<Fn> (&table)[N], const QString& s
 }
 
 // Ends a scenario that returned `rc`: exit `rc` when it failed, 3 when QML warned, else 0.
-// `rc` -1 means no table knew `scen` (exit code `unknown_code`).
-void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings);
+// `rc` -1 means no table knew `scen` (exit code 1).
+void exit_scenario(const char* tag, const QString& scen, int rc, const QStringList& warnings);
 
 // Scene-coordinate geometry of `item`.
 inline QRectF scene_rect(const QQuickItem* item) {

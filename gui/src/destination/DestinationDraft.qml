@@ -75,9 +75,9 @@ DestinationDraftState {
     // The rclone card asks for the remote only; the URL is `rclone:` and the remote.
     readonly property bool asksRcloneRemote: kindIsGeneric && typeCard === "rclone"
     readonly property var genericErrors: kindIsGeneric
-        ? JSON.parse(appBackend.genericFieldsErrors(location, draft.env_checks_json))
+        ? JSON.parse(GuiHelpers.genericFieldsErrors(location, draft.env_checks_json))
         : ({ url: "", env: "" })
-    readonly property string restUrlError: kindIsRest ? appBackend.restUrlError(location) : ""
+    readonly property string restUrlError: kindIsRest ? GuiHelpers.restUrlError(location) : ""
     readonly property bool nameValid: name.trim().length > 0
     readonly property bool locationValid: kindIsS3
         ? endpointValid && bucketValid && s3PathValid && regionValid
@@ -87,7 +87,7 @@ DestinationDraftState {
             : kindIsRest
                 ? /^https?:\/\//i.test(location.trim()) && restUrlError === ""
                 : location.trim().length > 0
-    readonly property var fieldChecks: JSON.parse(appBackend.destinationFieldChecks(JSON.stringify({
+    readonly property var fieldChecks: JSON.parse(GuiHelpers.destinationFieldChecks(JSON.stringify({
         endpoint: endpoint, bucket: bucket, s3Path: s3Path, region: region,
         host: host, port: port, username: username, sftpPath: sftpPath
     })))
@@ -107,7 +107,7 @@ DestinationDraftState {
     readonly property bool detailsValid: nameValid && locationValid && keysValid
     readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && draft.test_input !== "" && draft.test_input === testedInput
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
-    readonly property string repoPasswordProblem: setupMode === "init" ? appBackend.passwordProblem(repoPassword) : ""
+    readonly property string repoPasswordProblem: setupMode === "init" ? GuiHelpers.passwordProblem(repoPassword) : ""
     readonly property bool repoPasswordAccepted: repoPasswordProblem === ""
     readonly property bool passwordsMatch: repoPassword.length > 0 && repoPasswordAccepted && (setupMode === "connect" || repoPassword === repoPasswordConfirm)
     readonly property bool hasAnyInput: draft.has_any_input
@@ -161,7 +161,7 @@ DestinationDraftState {
         if (field === "secret") {
             envModel.setProperty(index, "secretTouched", true);
         } else if (field === "name" && !envModel.get(index).secretTouched) {
-            var suggested = appBackend.envVarSecretByDefault(fieldValue);
+            var suggested = GuiHelpers.envVarSecretByDefault(fieldValue);
             if (suggested || envModel.get(index).value === "") {
                 envModel.setProperty(index, "secret", suggested);
             }

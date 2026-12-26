@@ -31,6 +31,7 @@ use cxx_qt_lib::QString;
 use kestic_core::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use kestic_core::model::ResticProvider;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_daemon::dbus_api::DaemonStateDto;
 use kestic_i18n::codes::BlockedReason;
 use kestic_i18n::messages::overall_subtitle as overall_subtitle_message;
 use std::pin::Pin;
@@ -480,6 +481,126 @@ impl qobject::KesticApp {
         }
     }
 
+    fn apply_restic_state(mut self: Pin<&mut Self>, state: &DaemonStateDto) {
+        self.as_mut().set_restic_valid(state.restic_status.valid);
+        self.as_mut().set_restic_version(QString::from(
+            state.restic_status.version.as_deref().unwrap_or(""),
+        ));
+        self.as_mut().set_restic_binary_path(QString::from(
+            state.restic_status.binary_path.as_deref().unwrap_or(""),
+        ));
+        let provider_kind = match &state.config.restic_provider {
+            ResticProvider::Automatic => "automatic",
+            ResticProvider::System => "system",
+            ResticProvider::AppManaged => "app_managed",
+            ResticProvider::Custom { .. } => "custom",
+        };
+        self.as_mut()
+            .set_restic_provider_kind(QString::from(provider_kind));
+        self.as_mut()
+            .show_restic_section(&restic_section_view(&state.restic_status));
+        let onboarding_restic_msg = if state.restic_status.valid {
+            String::new()
+        } else {
+            onboarding_restic_version_message(
+                state
+                    .restic_status
+                    .found_version
+                    .as_deref()
+                    .or(state.restic_status.version.as_deref())
+                    .unwrap_or(""),
+                &kestic_core::provider::MIN_RESTIC_VERSION.to_string(),
+            )
+        };
+        self.as_mut()
+            .set_onboarding_restic_message(QString::from(&onboarding_restic_msg));
+        self.as_mut().update_restic_offer();
+    }
+
+    fn apply_blocking_and_overall(
+        mut self: Pin<&mut Self>,
+        state: &DaemonStateDto,
+        reachable: bool,
+        starting: bool,
+        first_fetch: bool,
+        last_state_at: Option<time::OffsetDateTime>,
+    ) {
+        // Blocking order: Daemon -> SecretStore -> restic
+        if !reachable {
+            self.as_mut()
+                .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
+        } else if let Some(b) = &state.blocking {
+            self.as_mut()
+                .set_blocking_kind(QString::from(b.kind.as_str()));
+            let msg = format_blocking_message(
+                &localized_blocking_message(state),
+                false,
+                last_state_at,
+                current_now(),
+            );
+            self.as_mut().set_blocking_message(QString::from(&msg));
+        } else {
+            self.as_mut().set_blocking_kind(QString::from(""));
+            self.as_mut().set_blocking_message(QString::from(""));
+        }
+        self.as_mut().sync_blocking_flags();
+
+        let (o_headline, o_subtitle, o_icon, o_color) = overall_display_state(state, reachable);
+        self.as_mut()
+            .set_overall_headline(QString::from(&o_headline));
+        self.as_mut()
+            .set_overall_subtitle(QString::from(&o_subtitle));
+        self.as_mut().set_overall_icon(QString::from(o_icon));
+        self.as_mut().set_overall_color_kind(QString::from(o_color));
+        self.as_mut()
+            .set_backups_have_attention(state.overall.backups_have_attention);
+        self.as_mut()
+            .set_destinations_have_attention(state.overall.destinations_have_attention);
+        self.as_mut().set_has_unreachable_destination(
+            state.destinations.iter().any(|d| !d.availability.reachable),
+        );
+        self.as_mut()
+            .set_backups_count(i32::try_from(state.backups.len()).unwrap_or(0));
+    }
+
+    fn apply_preferences_state(
+        mut self: Pin<&mut Self>,
+        state: &DaemonStateDto,
+        now: time::OffsetDateTime,
+    ) {
+        // Same formatter as the per-backup card so banner and card show identical times.
+        let global_paused_line = if state.overall.paused {
+            format_pause_line(
+                state.overall.paused_since_unix,
+                state.overall.paused_until_unix,
+                now,
+            )
+        } else {
+            String::new()
+        };
+        self.as_mut().set_global_paused(state.overall.paused);
+        self.as_mut()
+            .set_global_paused_line(QString::from(&global_paused_line));
+        self.as_mut().set_default_overdue_threshold(
+            i32::try_from(state.config.default_overdue_threshold).unwrap_or(2),
+        );
+        self.as_mut()
+            .set_manual_only_hint_days(hint_days_for_qml(state.config.manual_only_hint_days));
+        self.as_mut().set_recovery_kit_reminder_months(
+            i32::try_from(state.config.recovery_kit_reminder_months).unwrap_or(0),
+        );
+        self.as_mut()
+            .set_notif_on_error(state.config.notifications.on_error);
+        self.as_mut()
+            .set_notif_on_warning(state.config.notifications.on_warning);
+        self.as_mut()
+            .set_notif_on_overdue(state.config.notifications.on_overdue);
+        self.as_mut()
+            .set_notif_on_maintenance_failed(state.config.notifications.on_maintenance_failed);
+        self.as_mut().rust_mut().notif_on_restic_update =
+            state.config.notifications.on_restic_update;
+    }
+
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {
         let (reachable, state_opt, last_state_at, loading, starting, first_fetch) = {
             let guard = shared_state().lock_unpoisoned();
@@ -517,77 +638,15 @@ impl qobject::KesticApp {
             .set_daemon_version(QString::from(&state.daemon_version));
         self.as_mut()
             .set_daemon_build_commit(QString::from(&state.daemon_build_commit));
-
-        self.as_mut().set_restic_valid(state.restic_status.valid);
-        self.as_mut().set_restic_version(QString::from(
-            state.restic_status.version.as_deref().unwrap_or(""),
-        ));
-        self.as_mut().set_restic_binary_path(QString::from(
-            state.restic_status.binary_path.as_deref().unwrap_or(""),
-        ));
-        let provider_kind = match &state.config.restic_provider {
-            ResticProvider::Automatic => "automatic",
-            ResticProvider::System => "system",
-            ResticProvider::AppManaged => "app_managed",
-            ResticProvider::Custom { .. } => "custom",
-        };
-        self.as_mut()
-            .set_restic_provider_kind(QString::from(provider_kind));
-        self.as_mut()
-            .show_restic_section(&restic_section_view(&state.restic_status));
-        let onboarding_restic_msg = if state.restic_status.valid {
-            String::new()
-        } else {
-            onboarding_restic_version_message(
-                state
-                    .restic_status
-                    .found_version
-                    .as_deref()
-                    .or(state.restic_status.version.as_deref())
-                    .unwrap_or(""),
-                &kestic_core::provider::MIN_RESTIC_VERSION.to_string(),
-            )
-        };
-        self.as_mut()
-            .set_onboarding_restic_message(QString::from(&onboarding_restic_msg));
-        self.as_mut().update_restic_offer();
-
-        // Blocking order: Daemon -> SecretStore -> restic
-        if !reachable {
-            self.as_mut()
-                .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
-        } else if let Some(b) = &state.blocking {
-            self.as_mut()
-                .set_blocking_kind(QString::from(b.kind.as_str()));
-            let msg = format_blocking_message(
-                &localized_blocking_message(&state),
-                false,
-                last_state_at,
-                current_now(),
-            );
-            self.as_mut().set_blocking_message(QString::from(&msg));
-        } else {
-            self.as_mut().set_blocking_kind(QString::from(""));
-            self.as_mut().set_blocking_message(QString::from(""));
-        }
-        self.as_mut().sync_blocking_flags();
-
-        let (o_headline, o_subtitle, o_icon, o_color) = overall_display_state(&state, reachable);
-        self.as_mut()
-            .set_overall_headline(QString::from(&o_headline));
-        self.as_mut()
-            .set_overall_subtitle(QString::from(&o_subtitle));
-        self.as_mut().set_overall_icon(QString::from(o_icon));
-        self.as_mut().set_overall_color_kind(QString::from(o_color));
-        self.as_mut()
-            .set_backups_have_attention(state.overall.backups_have_attention);
-        self.as_mut()
-            .set_destinations_have_attention(state.overall.destinations_have_attention);
-        self.as_mut().set_has_unreachable_destination(
-            state.destinations.iter().any(|d| !d.availability.reachable),
+        self.as_mut().apply_restic_state(&state);
+        self.as_mut().apply_blocking_and_overall(
+            &state,
+            reachable,
+            starting,
+            first_fetch,
+            last_state_at,
         );
-        self.as_mut()
-            .set_backups_count(i32::try_from(state.backups.len()).unwrap_or(0));
+
         let said = self
             .as_mut()
             .rust_mut()
@@ -603,39 +662,7 @@ impl qobject::KesticApp {
         }
         let hint = back_up_all_hint(&state);
         self.as_mut().set_back_up_all_hint(QString::from(&hint));
-
-        // Same formatter as the per-backup card so banner and card show identical times.
-        let global_paused_line = if state.overall.paused {
-            format_pause_line(
-                state.overall.paused_since_unix,
-                state.overall.paused_until_unix,
-                now,
-            )
-        } else {
-            String::new()
-        };
-        self.as_mut().set_global_paused(state.overall.paused);
-        self.as_mut()
-            .set_global_paused_line(QString::from(&global_paused_line));
-        self.as_mut().set_default_overdue_threshold(
-            i32::try_from(state.config.default_overdue_threshold).unwrap_or(2),
-        );
-        self.as_mut()
-            .set_manual_only_hint_days(hint_days_for_qml(state.config.manual_only_hint_days));
-        self.as_mut().set_recovery_kit_reminder_months(
-            i32::try_from(state.config.recovery_kit_reminder_months).unwrap_or(0),
-        );
-        self.as_mut()
-            .set_notif_on_error(state.config.notifications.on_error);
-        self.as_mut()
-            .set_notif_on_warning(state.config.notifications.on_warning);
-        self.as_mut()
-            .set_notif_on_overdue(state.config.notifications.on_overdue);
-        self.as_mut()
-            .set_notif_on_maintenance_failed(state.config.notifications.on_maintenance_failed);
-        self.as_mut().rust_mut().notif_on_restic_update =
-            state.config.notifications.on_restic_update;
-
+        self.as_mut().apply_preferences_state(&state, now);
         self.as_mut().models_updated();
     }
 
@@ -751,20 +778,6 @@ impl qobject::KesticApp {
         let usable = is_daemon_usable(*self.daemon_reachable(), &blocking);
         self.as_mut().set_daemon_usable(usable);
     }
-
-    pub(super) fn tab_name_for_index(&self, idx: i32) -> QString {
-        QString::from(match idx {
-            1 => "backups",
-            2 => "destinations",
-            3 => "history",
-            4 => "restore",
-            _ => "overview",
-        })
-    }
-
-    pub(super) fn is_list_detail_tab(&self, tab: i32) -> bool {
-        matches!(tab, 1..=4)
-    }
 }
 
 /// Whether a backup runs according to `state`, and its name, for the quit dialog.
@@ -860,6 +873,22 @@ fn overall_display_state(
 /// Whether cached state should remain readable when applying daemon state.
 fn should_retain_cached_state(reachable: bool, has_cached_state: bool) -> bool {
     reachable || has_cached_state
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    pub(crate) fn tab_name_for_index(&self, idx: i32) -> QString {
+        QString::from(match idx {
+            1 => "backups",
+            2 => "destinations",
+            3 => "history",
+            4 => "restore",
+            _ => "overview",
+        })
+    }
+
+    pub(crate) fn is_list_detail_tab(&self, tab: i32) -> bool {
+        matches!(tab, 1..=4)
+    }
 }
 
 #[cfg(test)]

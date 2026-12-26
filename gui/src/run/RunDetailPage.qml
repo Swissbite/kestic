@@ -124,7 +124,7 @@ ActionScrollablePage {
         if (page.runId === "" || appBackend.selected_run_id !== page.runId) return false;
         var icon = appBackend.selected_run_status_icon;
         if (icon !== "state-sync" && icon !== "chronometer") return false;
-        var latestIcon = appBackend.runStatusIcon(page.runId);
+        var latestIcon = GuiHelpers.runStatusIcon(page.runId);
         return latestIcon !== "" && latestIcon !== icon;
     }
 
@@ -564,7 +564,7 @@ ActionScrollablePage {
                             // in the list of unreadable files.
                             text: appBackend.selected_run_error_action === "add_to_excludes"
                                 ? Texts.label("open_exclude_rules")
-                                : appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
+                                : GuiHelpers.recoveryActionLabel(appBackend.selected_run_error_action)
                             onTriggered: page.runRecoveryAction()
                         },
                         Kirigami.Action {
@@ -648,7 +648,7 @@ ActionScrollablePage {
 
                             Controls.Button {
                                 objectName: "addUnreadableExcludeButton"
-                                text: appBackend.recoveryActionLabel("add_to_excludes")
+                                text: GuiHelpers.recoveryActionLabel("add_to_excludes")
                                 visible: appBackend.selected_run_backup_id !== ""
                                 enabled: appBackend.daemon_usable
                                 focusPolicy: Qt.NoFocus
@@ -719,7 +719,7 @@ ActionScrollablePage {
                         text: i18n("Copy Log")
                         Accessible.name: i18n("Copy Log")
                         onClicked: {
-                            appBackend.copyToClipboard(runLogsModel.copyText());
+                            GuiHelpers.copyToClipboard(runLogsModel.copyText());
                             rootWindow.showToast(i18n("Log copied to clipboard"));
                         }
                     }
@@ -992,7 +992,7 @@ ActionScrollablePage {
                                     text: Texts.label("copy")
                                     Accessible.name: i18n("Copy command")
                                     onClicked: {
-                                        appBackend.copyToClipboard(modelData.command || "");
+                                        GuiHelpers.copyToClipboard(modelData.command || "");
                                         rootWindow.showToast(Texts.label("command_copied"));
                                     }
                                 }

@@ -437,14 +437,6 @@ impl qobject::KesticApp {
         }
     }
 
-    /// Nobody waits for `request` any more (its page closed); a preview its answer started is
-    /// cancelled.
-    pub(super) fn forget_daemon_call(&self, request: i32) {
-        if request > 0 {
-            forget_request(request);
-        }
-    }
-
     /// Like [`Self::finish_daemon_action`] for a call that first checks the user's input off the
     /// Qt thread: `Ok(Err(text))` is input the call refused before it reached the daemon.
     pub(super) fn finish_checked<T, E>(
@@ -489,5 +481,15 @@ impl qobject::KesticApp {
             self.as_mut().passive_notification(QString::from(&failure));
         }
         None
+    }
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Nobody waits for `request` any more (its page closed); a preview its answer started is
+    /// cancelled.
+    pub(crate) fn forget_daemon_call(&self, request: i32) {
+        if request > 0 {
+            forget_request(request);
+        }
     }
 }

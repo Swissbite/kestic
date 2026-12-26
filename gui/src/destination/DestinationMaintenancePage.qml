@@ -76,7 +76,7 @@ EditorPage {
     // What core makes of the fields: the schedule and whether clean up or verify differ from
     // the saved ones.
     readonly property var formState: rootWindow.parseJsonOr(
-        appBackend.maintenanceFormState(JSON.stringify(currentForm()), savedMaintenanceJson), ({}))
+        GuiHelpers.maintenanceFormState(JSON.stringify(currentForm()), savedMaintenanceJson), ({}))
 
     function currentMaintJson() {
         return JSON.stringify(formState.maintenance || {});
@@ -146,7 +146,7 @@ EditorPage {
 
     function loadFromSaved(maintJson) {
         hydrating = true;
-        var form = rootWindow.parseJsonOr(appBackend.maintenanceFormJson(maintJson), {});
+        var form = rootWindow.parseJsonOr(GuiHelpers.maintenanceFormJson(maintJson), {});
         pruneKind = form.prune.kind;
         pruneNth = form.prune.nth;
         pruneWeekday = form.prune.weekday;
@@ -226,7 +226,7 @@ EditorPage {
                 return;
             }
             page.previewSettled = true;
-            page.previewSummaryText = appBackend.maintenancePreviewText(errorMessage !== "" ? "" : summaryJson);
+            page.previewSummaryText = GuiHelpers.maintenancePreviewText(errorMessage !== "" ? "" : summaryJson);
         }
     }
 

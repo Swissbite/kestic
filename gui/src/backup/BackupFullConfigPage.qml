@@ -43,7 +43,7 @@ ActionScrollablePage {
             icon.name: "edit-copy-symbolic"
             text: i18n("Copy as Text")
             onTriggered: {
-                appBackend.copyToClipboard(appBackend.buildBackupConfigTomlSnippet(backupId));
+                GuiHelpers.copyToClipboard(GuiHelpers.buildBackupConfigTomlSnippet(backupId));
                 rootWindow.showToast(i18n("Configuration copied to clipboard"));
             }
         },

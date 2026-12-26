@@ -87,6 +87,51 @@ if [[ ${#sources[@]} -eq 0 ]]; then
     exit 1
 fi
 
+manifest="$src/smoke/manifest.txt"
+if [[ -f "$manifest" ]]; then
+    mapfile -t manifest_entries < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$manifest" | grep -vE '^(#|$)')
+    dup_entry="$(printf '%s\n' "${manifest_entries[@]}" | sort | uniq -d | head -n 1)"
+    if [[ -n "$dup_entry" ]]; then
+        echo "clazy: duplicate entry in gui/src/smoke/manifest.txt: $dup_entry" >&2
+        exit 1
+    fi
+    for entry in "${manifest_entries[@]}"; do
+        if [[ "$entry" != *.cpp && "$entry" != *.h ]]; then
+            echo "clazy: unknown extension in gui/src/smoke/manifest.txt: $entry" >&2
+            exit 1
+        fi
+    done
+    mapfile -t manifest_cpps < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.cpp$' | sed 's|^src/||' || true)
+    mapfile -t manifest_hs < <(printf '%s\n' "${manifest_entries[@]}" | grep -E '\.h$' | sed 's|^src/||' || true)
+    for m in "${manifest_cpps[@]}"; do
+        if ! printf '%s\n' "${sources[@]}" | grep -qxF "$m"; then
+            echo "clazy: gui/src/$m in manifest.txt is missing from the compilation database" >&2
+            exit 1
+        fi
+    done
+    for h in "${manifest_hs[@]}"; do
+        if [[ ! -f "$src/$h" ]]; then
+            echo "clazy: gui/src/$h in manifest.txt does not exist on disk" >&2
+            exit 1
+        fi
+    done
+    for s in "${sources[@]}"; do
+        if [[ "$s" == smoke/*.cpp ]] && ! printf '%s\n' "${manifest_cpps[@]}" | grep -qxF "$s"; then
+            echo "clazy: gui/src/$s is missing from gui/src/smoke/manifest.txt" >&2
+            exit 1
+        fi
+    done
+    for h_disk in "${headers[@]}"; do
+        if [[ "$h_disk" == smoke/*.h ]] && ! printf '%s\n' "${manifest_hs[@]}" | grep -qxF "$h_disk"; then
+            echo "clazy: gui/src/$h_disk is missing from gui/src/smoke/manifest.txt" >&2
+            exit 1
+        fi
+    done
+elif compgen -G "$src/smoke/*.cpp" > /dev/null; then
+    echo "clazy: gui/src/smoke/*.cpp exist but gui/src/smoke/manifest.txt is missing" >&2
+    exit 1
+fi
+
 # Diagnostics in headers count for the headers below gui/src/, also through the copies cxx-qt
 # compiles them from (…/include/kestic-gui/src/), but not for the code cxx-qt generates there.
 header_filter='^$'

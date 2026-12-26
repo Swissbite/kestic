@@ -58,7 +58,7 @@ ActionScrollablePage {
     property int removeRequest: -1
 
     function refreshStatus() {
-        kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
+        kitStatus = JSON.parse(GuiHelpers.recoveryKitStatus(destinationId));
     }
 
     function startFlow() {
@@ -73,7 +73,7 @@ ActionScrollablePage {
         }
         if (passphrase === "") return;
         kitSheet.stored = false;
-        kitSheet.kitText = appBackend.destinationKitText(destinationId, passphrase);
+        kitSheet.kitText = GuiHelpers.destinationKitText(destinationId, passphrase);
         // Without a kit text there is nothing the user could store.
         if (kitSheet.kitText === "") return;
         stage = "sheet";
@@ -114,7 +114,7 @@ ActionScrollablePage {
     }
 
     function finishFlow() {
-        appBackend.clearBlockedKitAction();
+        GuiHelpers.clearBlockedKitAction();
         outcome = "";
         outcomeDetail = "";
         refreshStatus();
@@ -189,7 +189,7 @@ ActionScrollablePage {
         rootWindow.forgetPendingCall(removeRequest);
         rootWindow.forgetPendingCall(testKitRequest);
         testKitPassphraseField.text = "";
-        appBackend.clearBlockedKitAction();
+        GuiHelpers.clearBlockedKitAction();
     }
 
     actions: [
@@ -225,7 +225,7 @@ ActionScrollablePage {
             icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
             onTriggered: {
-                appBackend.clearBlockedKitAction();
+                GuiHelpers.clearBlockedKitAction();
                 page.passphrase = "";
                 kitSheet.kitText = "";
                 page.stage = "status";
