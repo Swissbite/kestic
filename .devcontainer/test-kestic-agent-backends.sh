@@ -426,7 +426,7 @@ git -C "$inner_tmp/repo" checkout -q -b topic
 printf '# diverge from origin/main\n' >> "$inner_tmp/repo/scripts/bootstrap.sh"
 git -C "$inner_tmp/repo" commit -q -am "diverge"
 
-wanted_expr="$(grep 'wanted_tag=' "$here/kestic-agent-inner.sh")"
+wanted_expr="$(grep '^[[:space:]]*wanted_tag=' "$here/kestic-agent-inner.sh")"
 if [[ -z "$wanted_expr" ]]; then
     fail "kestic-agent-inner.sh: missing wanted_tag assignment"
 else

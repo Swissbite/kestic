@@ -87,45 +87,45 @@ def strip_comments_and_collect_allows(text: str):
     in_block = False
 
     def is_regex_start() -> bool:
-        k = len(out_chars) - 1
-        while k >= 0 and out_chars[k] in (" ", "\t", "\n"):
+        k = len(masked_chars) - 1
+        while k >= 0 and masked_chars[k] in (" ", "\t", "\n"):
             k -= 1
-        if k < 0 or out_chars[k] in "=([,:;!&|?{}~*%^<>":
+        if k < 0 or masked_chars[k] in "=([,:;!&|?{}~*%^<>":
             return True
-        if out_chars[k] in "+-":
-            return k == 0 or out_chars[k - 1] != out_chars[k]
-        if out_chars[k] == ")":
+        if masked_chars[k] in "+-":
+            return k == 0 or masked_chars[k - 1] != masked_chars[k]
+        if masked_chars[k] == ")":
             pd = 1
             j = k - 1
             while j >= 0 and pd > 0:
-                if out_chars[j] == ")":
+                if masked_chars[j] == ")":
                     pd += 1
-                elif out_chars[j] == "(":
+                elif masked_chars[j] == "(":
                     pd -= 1
                 j -= 1
-            while j >= 0 and out_chars[j] in (" ", "\t", "\n"):
+            while j >= 0 and masked_chars[j] in (" ", "\t", "\n"):
                 j -= 1
-            if j >= 0 and (out_chars[j].isalnum() or out_chars[j] == "_"):
+            if j >= 0 and (masked_chars[j].isalnum() or masked_chars[j] == "_"):
                 w_end = j + 1
-                while j >= 0 and (out_chars[j].isalnum() or out_chars[j] == "_"):
+                while j >= 0 and (masked_chars[j].isalnum() or masked_chars[j] == "_"):
                     j -= 1
                 p = j
-                while p >= 0 and out_chars[p] in (" ", "\t", "\n"):
+                while p >= 0 and masked_chars[p] in (" ", "\t", "\n"):
                     p -= 1
-                if p >= 0 and out_chars[p] == ".":
+                if p >= 0 and masked_chars[p] == ".":
                     return False
-                return "".join(out_chars[j + 1 : w_end]) in ("if", "while", "for", "with", "catch")
+                return "".join(masked_chars[j + 1 : w_end]) in ("if", "while", "for", "with", "catch")
             return False
-        if out_chars[k].isalnum() or out_chars[k] == "_":
+        if masked_chars[k].isalnum() or masked_chars[k] == "_":
             w_end = k + 1
-            while k >= 0 and (out_chars[k].isalnum() or out_chars[k] == "_"):
+            while k >= 0 and (masked_chars[k].isalnum() or masked_chars[k] == "_"):
                 k -= 1
             p = k
-            while p >= 0 and out_chars[p] in (" ", "\t", "\n"):
+            while p >= 0 and masked_chars[p] in (" ", "\t", "\n"):
                 p -= 1
-            if p >= 0 and out_chars[p] == ".":
+            if p >= 0 and masked_chars[p] == ".":
                 return False
-            return "".join(out_chars[k + 1 : w_end]) in (
+            return "".join(masked_chars[k + 1 : w_end]) in (
                 "return",
                 "typeof",
                 "void",
@@ -148,8 +148,8 @@ def strip_comments_and_collect_allows(text: str):
 
         if in_block:
             if ch == "*" and nxt == "/":
-                out_chars.append("  ")
-                masked_chars.append("  ")
+                out_chars.extend([" ", " "])
+                masked_chars.extend([" ", " "])
                 i += 2
                 in_block = False
                 continue
@@ -170,15 +170,15 @@ def strip_comments_and_collect_allows(text: str):
             if ch == "\\" and i + 1 < n:
                 out_chars.append(nxt)
                 if nxt == "\n":
-                    masked_chars.append(" \n")
+                    masked_chars.extend([" ", "\n"])
                     line += 1
                 else:
-                    masked_chars.append("  ")
+                    masked_chars.extend([" ", " "])
                 i += 2
                 continue
             if cur_str == "`" and ch == "$" and nxt == "{":
                 out_chars.append("{")
-                masked_chars.append(" {")
+                masked_chars.extend([" ", "{"])
                 tmpl_brace_depth[-1] = 1
                 i += 2
                 continue
@@ -195,8 +195,8 @@ def strip_comments_and_collect_allows(text: str):
             continue
 
         if ch == "/" and nxt == "*":
-            out_chars.append("  ")
-            masked_chars.append("  ")
+            out_chars.extend([" ", " "])
+            masked_chars.extend([" ", " "])
             i += 2
             in_block = True
             continue
