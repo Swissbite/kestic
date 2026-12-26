@@ -628,7 +628,7 @@ fn m5_01_hosts_resolve_through_the_ssh_configuration() {
     );
 }
 
-/// M5-S01: scheduled maintenance with a changed host key is a permanent error (no retry).
+/// M5-S01 (AC-M5-01-7): scheduled maintenance with a changed host key is a permanent error (no retry).
 #[test]
 fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
     const FRIDAY: OffsetDateTime = datetime!(2026-12-04 10:59:30 UTC);
@@ -934,7 +934,7 @@ fn ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout() {
             fs::write(&ssh_config, "Host *\n  HostKeyAlias nas*.lan\n").expect("write config");
             let rig =
                 common::rigs::start_on_request_rig(root, &latest_variant(), "M6S20B", |opts| {
-                    opts.ssh_config = Some(ssh_config.clone())
+                    opts.ssh_config = Some(ssh_config.clone());
                 });
             let client = &rig.daemon.client;
             let dest = Destination::new(

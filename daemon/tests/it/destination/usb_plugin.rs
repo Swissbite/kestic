@@ -928,6 +928,7 @@ fn ac_m9_706_4_trigger_cooldown_shift_and_uuid_mismatch() {
                 0,
                 "no trigger while already mounted"
             );
+            assert_eq!(rig.wrapper.of('S', "backup").len(), 0);
 
             unmount_and_wait(&rig, &udisks, "sdd1", &dest_id, "unmounted");
 
@@ -950,6 +951,7 @@ fn ac_m9_706_4_trigger_cooldown_shift_and_uuid_mismatch() {
                 1,
                 "(a) burst triggers exactly one run"
             );
+            assert_eq!(rig.wrapper.of('S', "backup").len(), 1);
 
             rig.clock.set(T0 + time::Duration::hours(1));
             unmount_and_wait(&rig, &udisks, "sdd1", &dest_id, "unmounted 2");
@@ -966,6 +968,7 @@ fn ac_m9_706_4_trigger_cooldown_shift_and_uuid_mismatch() {
                 1,
                 "(b) cooldown suppresses immediate re-run"
             );
+            assert_eq!(rig.wrapper.of('S', "backup").len(), 1);
 
             rig.clock.set(T0 + time::Duration::hours(25));
             unmount_and_wait(&rig, &udisks, "sdd1", &dest_id, "unmounted 3");

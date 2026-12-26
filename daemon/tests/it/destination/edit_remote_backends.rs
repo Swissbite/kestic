@@ -459,6 +459,8 @@ fn ac_m5_02_5_s3_change_updates_keys_in_secret_service_only() {
             copy_dir(&server.bucket_dir("one"), &server2.bucket_dir("one"));
             server2.stop();
             let server2 = server2.restart();
+            assert_ne!(server2.access_key, server.access_key);
+            assert_ne!(server2.secret_key, server.secret_key);
             let keys2 = BackendSecrets::s3(&server2.access_key, &server2.secret_key);
             let mut moved2 = dest.clone();
             moved2.kind = s3_kind(&server2.endpoint, "one");
@@ -488,6 +490,12 @@ fn ac_m5_02_5_s3_change_updates_keys_in_secret_service_only() {
                 .update_destination_now(&moved, "connect", "", &keys, true)
                 .expect("UpdateDestination with keys");
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
+            let config_text = fs::read_to_string(&daemon.config_path).expect("config");
+            assert!(
+                !config_text.contains(&server.secret_key)
+                    && !config_text.contains(&server.access_key),
+                "(c) no key in config.toml"
+            );
             assert_eq!(
                 stored(&SecretKind::S3AccessKey).as_deref(),
                 Some(server.access_key.as_str())

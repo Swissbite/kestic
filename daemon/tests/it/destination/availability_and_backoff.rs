@@ -1032,7 +1032,7 @@ fn install_barrier_cat_restic_wrapper(
     write_executable(
         &wrapper,
         &format!(
-            "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"cat\" ]; then\n    touch '{bdir}/entered.'\"$$\"\n    i=0\n    while [ \"$(ls -1 '{bdir}' | wc -l)\" -lt {expected} ] && [ \"$i\" -lt 250 ]; do\n      sleep 0.02\n      i=$((i + 1))\n    done\n    if [ \"$(ls -1 '{bdir}' | wc -l)\" -ge {expected} ]; then\n      touch '{met}'\n    fi\n    break\n  fi\ndone\nexec '{real}' \"$@\"\n",
+            "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"cat\" ]; then\n    touch '{bdir}/entered.'\"$$\"\n    i=0\n    while [ \"$(ls -1 '{bdir}' | wc -l)\" -lt {expected} ] && [ \"$i\" -lt 250 ]; do\n      sleep 0.02\n      i=$((i + 1))\n    done\n    if [ \"$(ls -1 '{bdir}' | wc -l)\" -ge {expected} ]; then\n      touch '{met}'\n    else\n      rm -f '{bdir}/entered.'\"$$\"\n    fi\n    break\n  fi\ndone\nexec '{real}' \"$@\"\n",
             bdir = barrier_dir.display(),
             met = met_file.display(),
             real = real_restic.display()
@@ -1112,10 +1112,11 @@ fn r2_concurrent_availability_skips_keyscan_and_maps_ids() {
             let check_ts = t0 + time::Duration::seconds(5);
             clock.set(check_ts);
 
-            let _ = daemon
+            let avail = daemon
                 .client
                 .check_availability(true)
                 .expect("CheckAvailability");
+            assert_eq!(avail.destinations.len(), 4);
 
             let state = wait_for_state(
                 &daemon.client,
@@ -1190,10 +1191,11 @@ fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
             trust_and_add_sftp(&daemon.client, &dest, &pw);
 
             server.stop();
-            let _ = daemon
+            let avail_down = daemon
                 .client
                 .check_availability(true)
                 .expect("CheckAvailability (down)");
+            assert_eq!(avail_down.destinations.len(), 1);
             wait_for_state(
                 &daemon.client,
                 Duration::from_secs(10),
@@ -1209,10 +1211,11 @@ fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
             .expect("write ProxyJump ssh_config");
 
             clear_log(&keyscan_log);
-            let _ = daemon
+            let avail_jump = daemon
                 .client
                 .check_availability(true)
                 .expect("CheckAvailability (ProxyJump)");
+            assert_eq!(avail_jump.destinations.len(), 1);
             let state = wait_for_state(
                 &daemon.client,
                 Duration::from_secs(10),

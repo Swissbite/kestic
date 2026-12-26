@@ -498,7 +498,8 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
                 .expect_err("busy destination refused");
             assert_eq!(busy_run_err.code(), ServiceErrorCode::AlreadyRunning);
             rig.wrapper.release("backup");
-            let _ = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            let run = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            assert_eq!(run.status(), RunStatus::Ok);
             wait_for_state(&rig.daemon.client, Duration::from_secs(10), "idle", |s| {
                 !dest_summary(s, &dest1).busy
             });
@@ -1253,7 +1254,11 @@ fn ac_m9_706_4_non_mount_claim_release_drains_removable_reprobe_pending() {
             );
 
             rig.wrapper.release("list");
-            let _ = unlock_thread.join().expect("unlock thread");
+            let unlocked = unlock_thread
+                .join()
+                .expect("unlock thread")
+                .expect("UnlockDestination");
+            assert_eq!(unlocked, 0);
 
             wait_for_state(
                 &rig.daemon.client,
