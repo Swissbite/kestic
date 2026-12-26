@@ -218,6 +218,7 @@ fn ac_m9_707_1_open_handle_and_progress_while_running() {
                 !has_open_fd_for(&repo_dir),
                 "(b) open directory handle dropped after Maintenance finishes"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -336,6 +337,7 @@ fn ac_m9_707_2_completion_notice_f3_exception_and_batching() {
             assert_no_safe_notice_on_non_ok_runs(
                 &rig, &fakes, &logind, &usb_dest, &b1, &src1, &repo_dir,
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -518,6 +520,7 @@ fn ac_m9_707_3_udisks2_eject_dbus_and_notification_action() {
                 !dest_summary(&state, &dest_id).availability.reachable,
                 "(d) availability refreshed after EjectDestination"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -656,6 +659,7 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
 
             // LUKS backing + SD card reader.
             assert_luks_and_sd_eject(&rig, &udisks, root);
+            rig.daemon.stop();
         },
     );
 }
@@ -763,6 +767,7 @@ fn ac_m9_707_2_two_due_backups_notify_once_after_both_finish() {
                 1,
                 "two due backups on one removable drive must emit RemovableBackupFinished exactly once: {notices:?}"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -874,6 +879,7 @@ fn ac_m9_707_2_meta_write_error_suppresses_safe_notice() {
                 safe_notices.is_empty(),
                 "provoked MetaWork::Write error must suppress RemovableBackupFinished: {safe_notices:?}"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -969,6 +975,7 @@ fn ac_m9_707_2_ok_backup_during_kit_test_notifies_after_kit_test() {
                 !dest_summary(&state, &dest_id).busy,
                 "destination must not be busy after TestRecoveryKit ends"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -1043,6 +1050,7 @@ fn ac_m9_707_3_eject_refuses_when_sibling_on_same_partition_is_busy_or_queued() 
                 !dest_summary(&state, &dest_b).availability.reachable,
                 "sibling B on same partition must also be atomically disconnected after eject"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -1115,6 +1123,7 @@ fn ac_m9_707_2_second_due_backup_precheck_failure_suppresses_safe_notice() {
                 notices.is_empty(),
                 "RemovableBackupFinished must be suppressed when queued second backup fails precheck: {notices:?}"
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -1193,6 +1202,7 @@ fn ac_m9_707_1_claimless_query_does_not_hold_open_usb_fd_during_safe_notice() {
 
             rig.wrapper.release("ls");
             let _ = rig.daemon.client.cancel_snapshot_query(&query_id);
+            rig.daemon.stop();
         },
     );
 }
@@ -1310,6 +1320,7 @@ fn ac_m9_707_2_unlock_error_drains_pending_restore_and_publishes_not_busy() {
                 !signals.snapshot().is_empty(),
                 "StatusChanged signal must be emitted"
             );
+            rig.daemon.stop();
         },
     );
 }

@@ -13,19 +13,21 @@ use common::m3::{
     FakeSetup, M3Rig, ResticVariant, StdFakes, add_local_destination, latest_variant,
 };
 use common::m4::{
-    RawSnapshot, backup_dir, backup_stdin, big_tree, small_tree, snapshot_username, write_file,
+    RawSnapshot, backup_dir, backup_stdin, small_tree, snapshot_username, write_file,
     write_snapshot,
 };
 use common::{
     click_dbusmenu_item, fetch_dbusmenu_items, find_kestic_binary, run_isolated_test,
     wait_for_sni_service,
 };
+use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::snapshot::query_list::QueryLimits;
-use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
 use kestic_test_support::gui::{
     DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, remove_smoke_png, set_dark_theme,
 };
+use kestic_test_support::repo_template::{copy_big_tree_template_repo, set_snapshot_tags};
 use kestic_test_support::wait::try_poll_every;
 use std::path::Path;
 use std::sync::mpsc;
@@ -188,26 +190,38 @@ fn browse_env_in(root: &Path, trees: &Path, limits: QueryLimits) -> (M3Rig, StdF
         },
     );
     let repo = root.join("repo-NAS");
-    let (dest, password) =
-        add_local_destination(&rig.daemon.client, &variant.bin, &repo, "NAS", |_| {});
+    let big = copy_big_tree_template_repo(&variant.bin, &repo);
+    let dest =
+        Destination::new("NAS", DestinationKind::Local { path: repo.clone() }).expect("dest");
+    rig.daemon
+        .client
+        .add_destination(
+            &dest,
+            "connect",
+            &big.repo.password,
+            &BackendSecrets::default(),
+        )
+        .expect("add NAS destination");
     let backup = rig.add_backup_to(&dest, "Home", |_| {});
     let tag = format!("kestic:{}", backup.id);
-    for (src, time) in [
-        (big_tree(trees), "2026-11-14 12:00:00"),
-        (small_tree(trees), "2026-11-15 12:00:00"),
-    ] {
-        backup_dir(
-            &variant.bin,
-            &repo,
-            &password,
-            &src,
-            &RawSnapshot {
-                tag: &tag,
-                time,
-                host: "laptop",
-            },
-        );
-    }
+    set_snapshot_tags(
+        &variant.bin,
+        &repo,
+        &big.repo.password,
+        &big.snapshot_id,
+        &[&tag],
+    );
+    backup_dir(
+        &variant.bin,
+        &repo,
+        &big.repo.password,
+        &small_tree(trees),
+        &RawSnapshot {
+            tag: &tag,
+            time: "2026-11-15 12:00:00",
+            host: "laptop",
+        },
+    );
     (rig, fakes)
 }
 

@@ -269,6 +269,7 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
                     .expect("dest summary")
                     .busy
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -392,6 +393,7 @@ fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
                     .expect("dest summary")
                     .busy
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -485,6 +487,7 @@ fn ac_m8_627_2_reuse_returns_snapshot_open_path_while_banner_stays_snapshots() {
                 fallback_state_after.active_mounts[0].open_path,
                 fallback_mount.mount_point
             );
+            rig.daemon.stop();
         },
     );
 }

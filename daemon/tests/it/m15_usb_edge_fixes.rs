@@ -259,6 +259,7 @@ fn ac_m9_706_4_non_arming_probe_does_not_swallow_on_connect_edge() {
                 },
             );
             assert_eq!(finished_ok_count(&rig, &backup_id), 2);
+            rig.daemon.stop();
         },
     );
 }
@@ -347,6 +348,7 @@ fn ac_m9_706_4_mount_unmount_drains_removable_reprobe_pending_and_ticks_schedule
                 },
             );
             assert_eq!(finished_ok_count(&rig, &backup_id), 1);
+            rig.daemon.stop();
         },
     );
 }
@@ -443,6 +445,7 @@ fn ac_m9_706_4_and_m3_04_4_on_connect_lock_backoff_retries_and_succeeds() {
                 Duration::from_secs(10),
             );
             assert_eq!(rig.wrapper.of('S', "backup").len(), 2);
+            rig.daemon.stop();
         },
     );
 }
@@ -872,6 +875,7 @@ fn ac_m9_707_3_notification_eject_multipartition_notifies_without_poweroff() {
                 "multi-partition notice must not re-offer eject action: {:?}",
                 multi_notice.actions
             );
+            rig.daemon.stop();
         },
     );
 }
@@ -941,6 +945,7 @@ fn ac_m9_706_4_non_mount_claim_release_drains_removable_reprobe_pending() {
                 },
             );
             assert_eq!(finished_ok_count(&rig, &backup_id), 1);
+            rig.daemon.stop();
         },
     );
 }
@@ -1061,6 +1066,7 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 None,
                 "(b) CancelRun must disarm OnConnect without entering backoff"
             );
+            rig.daemon.stop();
         },
     );
 }

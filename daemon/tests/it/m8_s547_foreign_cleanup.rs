@@ -259,6 +259,7 @@ fn ac_m8_547_5_dbus_foreign_cleanup_preview_and_execute() {
 
             // Read-only destination rejects StartForeignCleanupPreview and ExecuteForeignCleanup.
             assert_read_only_rejected(client, restic_bin, root, &fx.password, &selected_foreign);
+            rig.daemon.stop();
         },
     );
 }

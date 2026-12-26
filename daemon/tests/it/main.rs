@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+mod daemon_harness;
 mod m15_747_gui_smoke;
 mod m15_787_gui_smoke;
 mod m15_usb_edge_fixes;

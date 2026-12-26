@@ -745,7 +745,7 @@ const SOURCE_PROBE_STALE_SECS: i64 = 120;
 pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
     let (backups, mount_inspector, generation) = {
         let mut guard = shared.lock_unpoisoned();
-        if guard.stopping() {
+        if guard.stopping() || guard.config.backups.is_empty() {
             return;
         }
         let now = guard.clock.now_utc();
