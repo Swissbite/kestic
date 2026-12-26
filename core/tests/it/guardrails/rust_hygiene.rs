@@ -168,11 +168,13 @@ fn ac_m1_18_1_fake_clock_drives_run_timestamps() {
 fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
     let forbidden = [
         ("SystemTime", "now"),
+        ("SystemTime", "elapsed"),
         ("OffsetDateTime", "now_utc"),
         ("OffsetDateTime", "now_local"),
         ("UtcDateTime", "now"),
         ("Timestamp", "now"),
         ("Zoned", "now"),
+        ("ZonedDateTime", "now"),
     ];
     let masked = mask_rust_comments_and_strings(content);
     let bytes = masked.as_bytes();
@@ -225,7 +227,7 @@ fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
             continue;
         }
         let mut j = at + "UNIX_EPOCH".len();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        while j < bytes.len() && (bytes[j].is_ascii_whitespace() || bytes[j] == b')') {
             j += 1;
         }
         if bytes.get(j) != Some(&b'.') {
@@ -267,7 +269,46 @@ fn ac_m1_18_2_clock_scanner_detects_direct_reads() {
             "::UNIX_EPOCH.elapsed();"
         ),
         concat!(
+            "let _ = std::time::",
+            "SystemTime",
+            "::elapsed(&std::time::",
+            "SystemTime",
+            "::UNIX_EPOCH);"
+        ),
+        concat!(
+            "let _ = <std::time::",
+            "SystemTime",
+            ">::elapsed(&std::time::",
+            "SystemTime",
+            "::UNIX_EPOCH);"
+        ),
+        concat!(
+            "let _ = (std::time::",
+            "SystemTime",
+            "::UNIX_EPOCH).elapsed();"
+        ),
+        concat!(
             "m!('a '\"');\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!('r\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!('br\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!('r#\"\\\"#\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(r#r\"\\\"\");\nlet _ = std::time::",
             "SystemTime",
             "::now();\nlet _ = \"end\";"
         ),
@@ -282,6 +323,8 @@ fn ac_m1_18_2_clock_scanner_detects_direct_reads() {
         concat!("let _ = ", "UtcDateTime", "::now();"),
         concat!("let _ = jiff::", "Timestamp", "::now();"),
         concat!("let _ = jiff::", "Zoned", "::now();"),
+        concat!("let _ = jiff::", "ZonedDateTime", "::now();"),
+        concat!("let _ = <jiff::", "ZonedDateTime", ">::now();"),
     ] {
         assert!(
             !find_clock_violations(sample_path, code).is_empty(),

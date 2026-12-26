@@ -231,6 +231,14 @@ pub fn rust_char_literal_end(src: &str, i: usize) -> Option<usize> {
     }
 }
 
+fn is_ident_continue_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+}
+
+fn is_ident_start_byte(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_' || b >= 0x80
+}
+
 fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
     if bytes[i] != b'r' {
         return None;
@@ -238,11 +246,11 @@ fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
     let prev = i.checked_sub(1).map(|p| bytes[p]);
     let ok_prefix = match prev {
         None => true,
-        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
+        Some(b) if !is_ident_continue_byte(b) && b != b'\'' && b != b'#' => true,
         Some(b'b' | b'c') => i
             .checked_sub(2)
             .map(|p| bytes[p])
-            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
+            .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\'' && b != b'#'),
         _ => false,
     };
     if !ok_prefix {
@@ -327,9 +335,39 @@ pub fn mask_rust_and_collect_line_comments(src: &str) -> (String, Vec<String>) {
             }
             blank_non_newlines(&mut out, i, j);
             i = j;
-        } else if let Some(end) = rust_char_literal_end(src, i) {
-            blank_non_newlines(&mut out, i, end);
-            i = end;
+        } else if bytes[i] == b'r'
+            && bytes.get(i + 1) == Some(&b'#')
+            && i.checked_sub(1)
+                .map(|p| bytes[p])
+                .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\'' && b != b'#')
+            && bytes.get(i + 2).is_some_and(|&b| is_ident_start_byte(b))
+        {
+            // Skip raw identifier (`r#r`, `r#br`, `r#cr`, ...) without blanking so its tail
+            // cannot trigger raw_string_start on an adjacent string literal.
+            let mut j = i + 2;
+            while bytes.get(j).is_some_and(|&b| is_ident_continue_byte(b)) {
+                j += 1;
+            }
+            i = j;
+        } else if bytes[i] == b'\'' {
+            if let Some(end) = rust_char_literal_end(src, i) {
+                blank_non_newlines(&mut out, i, end);
+                i = end;
+            } else {
+                // Skip full lifetime/label token (`'r`, `'br`, `'cr`, `'r#r`, ...) without
+                // blanking so its tail cannot trigger raw_string_start on an adjacent string.
+                let mut j = i + 1;
+                if bytes.get(j) == Some(&b'r')
+                    && bytes.get(j + 1) == Some(&b'#')
+                    && bytes.get(j + 2).is_some_and(|&b| is_ident_start_byte(b))
+                {
+                    j += 2;
+                }
+                while bytes.get(j).is_some_and(|&b| is_ident_continue_byte(b)) {
+                    j += 1;
+                }
+                i = j.max(i + 1);
+            }
         } else {
             i += 1;
         }

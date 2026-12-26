@@ -523,6 +523,10 @@ fn long_sleeps_flags_identifier_and_constant_arguments_without_quiet_window() {
         "let c = '\\''; let _s: &'static str = \"x\"; thread::sleep(BLOCKED);",
         "let _ = \"// quiet window\";\nthread::sleep(BLOCKED);",
         "m!('a '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('r\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('br\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('r#\"\\\"#\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(r#r\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
         "let _ = ('\\u{0_0_0_0_4_1}', '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
         "thread::sleep(Duration::from_secs_f32(0.199999999));",
     ] {
