@@ -224,6 +224,42 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
+Controls.Label {
+    property string s: `${`}`}`
+    text: userControlledHtml
+}
+QML
+    expect_fail "#807: Controls.Label with nested template literal containing } before data-driven text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, b, s) {
+        while (a) {
+            if (b) break
+            /`/.test(s)
+        }
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after break-newline regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function g(a, s) {
+        if (a) { a() } /`/.test(s)
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Controls.Button after if-block regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"
     icon.name: "document-save"
@@ -495,6 +531,34 @@ Item {
 }
 QML
     expect_fail "#807: Button after object literal division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, s) { if (a) {} /`/.test(s) }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after if(a){} and regex with backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f() { return { a: `${1}` } / 2; } Controls.Button { property real x: 1 / 2; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after object literal with template interpolation division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f($) { let x = $ / 2; } Controls.Button { property real y: 1 / 2; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after $ identifier division" "V-04"
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls

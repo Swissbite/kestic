@@ -90,11 +90,29 @@ def strip_comments_and_collect_allows(text: str):
     brace_is_expr: list[bool] = []
     last_ident = ""
     last_was_dot = False
+    last_was_stmt_hdr = False
 
     REGEX_KEYWORDS = frozenset(
-        ("return", "typeof", "void", "delete", "in", "of", "case", "throw", "new", "else", "do", "yield", "await")
+        (
+            "return",
+            "typeof",
+            "void",
+            "delete",
+            "in",
+            "of",
+            "case",
+            "throw",
+            "new",
+            "else",
+            "do",
+            "yield",
+            "await",
+            "break",
+            "continue",
+        )
     )
     COND_KEYWORDS = frozenset(("if", "while", "for", "with", "catch"))
+    STMT_HDR_KEYWORDS = frozenset(("else", "try", "finally", "do"))
 
     while i < n:
         ch = text[i]
@@ -119,8 +137,8 @@ def strip_comments_and_collect_allows(text: str):
 
         cur_str = in_str[-1] if in_str and (in_str[-1] != "`" or tmpl_brace_depth[-1] == 0) else None
         if cur_str is not None:
-            # Replace backticks inside nested strings (`${"`"}`) so flat downstream scanners stay in sync.
-            out_chars.append(" " if ch == "`" and len(in_str) > 1 and cur_str != "`" else ch)
+            # Mask nested template backticks/braces (`${"`"}` / `${`}`}`) so flat downstream scanners stay in sync.
+            out_chars.append(" " if (ch in "{}`" and len(in_str) > 1) else ch)
             if ch == "\\" and i + 1 < n:
                 out_chars.append(nxt)
                 if nxt == "\n":
@@ -206,7 +224,8 @@ def strip_comments_and_collect_allows(text: str):
             last_was_dot = False
             continue
 
-        if tmpl_brace_depth and tmpl_brace_depth[-1] > 0:
+        in_tmpl_expr = bool(tmpl_brace_depth and tmpl_brace_depth[-1] > 0)
+        if in_tmpl_expr:
             if ch == "{":
                 tmpl_brace_depth[-1] += 1
             elif ch == "}":
@@ -217,7 +236,7 @@ def strip_comments_and_collect_allows(text: str):
             if ch == "`":
                 tmpl_brace_depth.append(0)
             masked_chars.append(" ")
-            out_chars.append(ch)
+            out_chars.append(" " if in_tmpl_expr and ch == "`" else ch)
             i += 1
             continue
 
@@ -232,6 +251,7 @@ def strip_comments_and_collect_allows(text: str):
                 regex_allowed = True
             else:
                 regex_allowed = False
+            last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
             last_ident = "" if last_was_dot else ident
             last_was_dot = False
             i = j
@@ -270,25 +290,34 @@ def strip_comments_and_collect_allows(text: str):
         if ch == "(":
             paren_is_cond.append(last_ident in COND_KEYWORDS)
             regex_allowed = True
+            last_was_stmt_hdr = False
         elif ch == ")":
             is_cond = paren_is_cond.pop() if paren_is_cond else False
             regex_allowed = is_cond
+            last_was_stmt_hdr = is_cond
         elif ch == "{":
-            brace_is_expr.append(regex_allowed)
+            brace_is_expr.append(regex_allowed and not last_was_stmt_hdr)
             regex_allowed = True
+            last_was_stmt_hdr = False
         elif ch == "}":
             is_expr = brace_is_expr.pop() if brace_is_expr else False
             regex_allowed = not is_expr
+            last_was_stmt_hdr = False
         elif ch in "=[:,;!&|?~+-*%^<>":
             regex_allowed = True
+            last_was_stmt_hdr = False
         elif ch == "]":
             regex_allowed = False
+            last_was_stmt_hdr = False
         elif ch == "/":
             regex_allowed = True
+            last_was_stmt_hdr = False
+        else:
+            last_was_stmt_hdr = False
 
         last_was_dot = ch == "."
         last_ident = ""
-        out_chars.append(ch)
+        out_chars.append(" " if in_tmpl_expr and ch in "{}" else ch)
         masked_chars.append(ch)
         i += 1
 
