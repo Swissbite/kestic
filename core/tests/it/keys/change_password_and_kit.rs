@@ -971,3 +971,271 @@ fn ac_m6_38_1_password_check_limit_control_and_bom() {
         assert_eq!(check_password(candidate), *expected, "{label}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// AC-M6-02-10: Unforgeable key-flow tokens and key mutation command scanner
+// ---------------------------------------------------------------------------
+
+/// Skips a single Rust `#[cfg(test)]` item starting right after the attribute, preserving the
+/// rest of the file. Handles semicolon-terminated items (`use ...;`, `mod tests;`) and braced
+/// items (`fn ... { ... }`, `mod ... { ... }`, `impl ... { ... }`).
+fn skip_rust_item(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    let mut brace_depth = 0usize;
+    let mut saw_brace = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        if b == b'/' && next == Some(b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'/' && next == Some(b'*') {
+            let mut depth = 1usize;
+            i += 2;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if b == b'\'' {
+            if let Some(end) = rust_char_literal_end(bytes, i) {
+                i = end;
+            } else {
+                i += 1;
+            }
+        } else if b == b'"' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += if bytes[i] == b'\\' { 2 } else { 1 };
+            }
+            i = (i + 1).min(bytes.len());
+        } else if b == b'{' {
+            saw_brace = true;
+            brace_depth += 1;
+            i += 1;
+        } else if b == b'}' {
+            brace_depth = brace_depth.saturating_sub(1);
+            i += 1;
+            if saw_brace && brace_depth == 0 {
+                return i;
+            }
+        } else if b == b';' && !saw_brace {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+/// If `bytes[i]` starts a Rust char literal (`'a'`, `'"'`, `'\''`, `'\u{...}'`), returns the
+/// index right after its closing `'`; otherwise returns `None` (lifetime or label).
+fn rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) != Some(&b'\'') {
+        return None;
+    }
+    if bytes.get(i + 1) == Some(&b'\\') {
+        let mut j = i + 3;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
+    } else if bytes.get(i + 2) == Some(&b'\'') {
+        Some(i + 3)
+    } else {
+        // Multi-byte UTF-8 single scalar char literal, e.g. `'ü'`.
+        let mut j = i + 2;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 5 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'') && (j - i) > 1).then_some(j + 1)
+    }
+}
+
+/// Returns true if production Rust source builds a restic `key add`, `key remove`, or
+/// `key passwd` command (ignoring comments, char literals, and `#[cfg(test)]` items).
+fn builds_key_mutation_command(src: &str) -> bool {
+    let bytes = src.as_bytes();
+    let mut literals: Vec<(usize, String)> = Vec::new();
+    let mut fn_positions: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        if b == b'/' && next == Some(b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'/' && next == Some(b'*') {
+            let mut depth = 1usize;
+            i += 2;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if bytes[i..].starts_with(b"#[cfg(test)]") {
+            i = skip_rust_item(bytes, i + b"#[cfg(test)]".len());
+        } else if b == b'\'' {
+            if let Some(end) = rust_char_literal_end(bytes, i) {
+                i = end;
+            } else {
+                i += 1;
+            }
+        } else if b == b'r'
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+            && matches!(next, Some(b'"' | b'#'))
+        {
+            let mut hashes = 0usize;
+            while bytes.get(i + 1 + hashes) == Some(&b'#') {
+                hashes += 1;
+            }
+            if bytes.get(i + 1 + hashes) == Some(&b'"') {
+                let start = i + 2 + hashes;
+                let mut end = start;
+                while end < bytes.len() {
+                    if bytes[end] == b'"'
+                        && (0..hashes).all(|k| bytes.get(end + 1 + k) == Some(&b'#'))
+                    {
+                        break;
+                    }
+                    end += 1;
+                }
+                literals.push((i, src[start..end.min(bytes.len())].to_string()));
+                i = (end + 1 + hashes).min(bytes.len());
+            } else {
+                i += 1;
+            }
+        } else if b == b'"' {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len() && bytes[end] != b'"' {
+                end += if bytes[end] == b'\\' { 2 } else { 1 };
+            }
+            let end = end.min(bytes.len());
+            literals.push((i, src[start..end].to_string()));
+            i = (end + 1).min(bytes.len());
+        } else if bytes[i..].starts_with(b"fn ")
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+        {
+            fn_positions.push(i);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+
+    for (idx, (key_pos, key_lit)) in literals.iter().enumerate() {
+        if key_lit != "key" {
+            continue;
+        }
+        for (other_pos, other_lit) in literals.iter().skip(idx + 1).take(3) {
+            if other_pos.saturating_sub(*key_pos) > 120 {
+                break;
+            }
+            if fn_positions.iter().any(|fp| fp > key_pos && fp < other_pos) {
+                break;
+            }
+            if matches!(other_lit.as_str(), "add" | "remove" | "passwd") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Self-test for `builds_key_mutation_command`.
+#[test]
+fn key_mutation_scanner_catches_all_forms_and_ignores_benign_code() {
+    for bad in [
+        r#"["key", "add"]"#,
+        r#"vec!["key".to_string(), "remove".to_string()]"#,
+        r#"cmd.arg("key").arg("add");"#,
+        "args.push(\"key\");\nargs.push(\"remove\");",
+        r#"["key", "--no-lock", "remove"]"#,
+        r#"["key", "passwd"]"#,
+        "vec![\n    \"key\".to_owned(),\n    \"add\".to_owned()\n]",
+        r##"vec![r"key", r#"add"#]"##,
+        r#"fn f() { let q = '"'; let _ = ["key", "add"]; }"#,
+        "#[cfg(test)]\nfn helper() {}\nfn prod() { let _ = [\"key\", \"remove\"]; }",
+    ] {
+        assert!(builds_key_mutation_command(bad), "missed: {bad}");
+    }
+    for ok in [
+        r#"// vec!["key", "add"]"#,
+        r#"/* ["key", "remove"] */"#,
+        r#"vec!["key".to_string(), "list".to_string()]"#,
+        "fn a() { let _ = \"key\"; }\nfn b() { let _ = \"add\"; }",
+        "#[cfg(test)]\nmod tests { fn t() { let _ = [\"key\", \"add\"]; } }",
+    ] {
+        assert!(!builds_key_mutation_command(ok), "false positive: {ok}");
+    }
+}
+
+/// AC-M6-02-10: the proof tokens cannot be made outside the engine, and only the engine builds
+/// `key add`, `key remove`, or `key passwd` command lines.
+#[test]
+fn ac_m6_02_10_key_added_is_unforgeable() {
+    let root = kestic_test_support::workspace::workspace_root();
+    let engine = fs::read_to_string(root.join("core/src/keys/flow.rs")).expect("engine");
+    for token in ["KeyAdded", "KeyProven", "NewSecretSecured", "RemovalGrant"] {
+        let start = engine
+            .find(&format!("pub struct {token} {{"))
+            .unwrap_or_else(|| panic!("{token} defined"));
+        let body = &engine[start..start + engine[start..].find('}').expect("end")];
+        assert!(
+            !body
+                .lines()
+                .skip(1)
+                .any(|l| l.trim_start().starts_with("pub")),
+            "{token} has non-private fields"
+        );
+    }
+    let flow_types = fs::read_to_string(root.join("core/src/keys/flow_types.rs")).expect("types");
+    for token in ["DailyKeyConnected", "RecoveryKeyRenewed"] {
+        let start = flow_types
+            .find(&format!("pub struct {token} {{"))
+            .unwrap_or_else(|| panic!("{token} defined"));
+        let body = &flow_types[start..start + flow_types[start..].find('}').expect("end")];
+        assert!(
+            !body.lines().skip(1).any(|l| {
+                let t = l.trim_start();
+                t.contains("grant:") && (t.starts_with("pub ") || t.starts_with("pub(crate)"))
+            }),
+            "{token}.grant is exposed outside keys"
+        );
+    }
+    let mut builders = Vec::new();
+    for dir in ["core/src", "daemon/src", "gui/src"] {
+        for file in kestic_test_support::workspace::files_with_ext(&root.join(dir), "rs") {
+            let file_name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if file_name == "tests.rs" || file_name.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&file).expect("source");
+            if builds_key_mutation_command(&text) {
+                builders.push(file.strip_prefix(&root).expect("rel").to_path_buf());
+            }
+        }
+    }
+    assert_eq!(
+        builders,
+        vec![std::path::PathBuf::from("core/src/keys/flow.rs")],
+        "only the engine builds key add/remove/passwd"
+    );
+}

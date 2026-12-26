@@ -79,11 +79,16 @@ fn parse_finds_every_code() {
     check_code_enum!(RestoreNoteCode);
 }
 
-/// Every `code_enum!` declared in `i18n/src/codes.rs` is covered by `parse_finds_every_code`.
-#[test]
-fn parse_test_covers_every_declared_code_enum() {
-    let codes_src = include_str!("../codes.rs");
-    let tests_src = include_str!("tests.rs");
+fn strip_line_comments(src: &str) -> String {
+    src.lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn missing_code_enum_checks(codes_raw: &str, tests_raw: &str) -> Vec<String> {
+    let codes_src = strip_line_comments(codes_raw);
+    let tests_src = strip_line_comments(tests_raw);
     let mut declared = Vec::new();
     let mut pos = 0;
     while let Some(rel) = codes_src[pos..].find("code_enum!") {
@@ -102,18 +107,34 @@ fn parse_test_covers_every_declared_code_enum() {
         declared.push(name);
         pos = start + inner_rel + 1;
     }
-    assert!(
-        declared.len() >= 30,
-        "expected >= 30 code_enum! declarations, found {}",
-        declared.len()
-    );
-    let missing: Vec<&str> = declared
+    declared
         .into_iter()
         .filter(|name| !tests_src.contains(&format!("check_code_enum!({name});")))
-        .collect();
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Every `code_enum!` declared in `i18n/src/codes.rs` is covered by `parse_finds_every_code`.
+#[test]
+fn parse_test_covers_every_declared_code_enum() {
+    let codes_src = include_str!("../codes.rs");
+    let tests_src = include_str!("tests.rs");
+    assert!(
+        strip_line_comments(codes_src).matches("code_enum!").count() >= 30,
+        "expected >= 30 code_enum! declarations"
+    );
+    let missing = missing_code_enum_checks(codes_src, tests_src);
     assert!(
         missing.is_empty(),
         "code_enum! declarations missing from parse_finds_every_code: {missing:?}"
+    );
+    assert_eq!(
+        missing_code_enum_checks(
+            "code_enum! {\n /// Holds { x }\n ErrorKind { A => \"a\" }\n}",
+            "// check_code_enum!(ErrorKind);\n"
+        ),
+        vec!["ErrorKind".to_string()],
+        "commented-out check_code_enum! must be reported missing"
     );
 }
 

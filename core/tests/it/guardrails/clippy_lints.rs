@@ -398,6 +398,7 @@ fn recipe_block<'a>(justfile: &'a str, header: &str) -> Vec<&'a str> {
         .skip(1)
         .take_while(|l| l.starts_with(char::is_whitespace) || l.is_empty())
         .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect()
 }
 
@@ -427,8 +428,10 @@ fn workflow_job_contains(workflow: &str, job_name: &str, needle: &str) -> bool {
         }
         if in_job {
             let trimmed = line.trim();
+            if trimmed.starts_with('#') {
+                continue;
+            }
             if !trimmed.is_empty()
-                && !trimmed.starts_with('#')
                 && (!line.starts_with(' ') || (line.starts_with("  ") && !line.starts_with("   ")))
             {
                 break;
@@ -723,5 +726,16 @@ fn ac_m6_36_11_e_verify_wiring_checks_work() {
     ));
     assert!(!verify_workflow_runs_static_checks(
         "jobs:\n  checks:\n    steps:\n      - run: echo ok\n  build:\n      - run: .github/scripts/ci-just.sh _static-checks\n"
+    ));
+    assert!(!verify_recipe_runs(
+        "verify:\n    # _static-checks\n",
+        "_static-checks"
+    ));
+    assert!(!static_checks_runs(
+        "_static-checks:\n    # scripts/check-guardrails.sh\n",
+        "scripts/check-guardrails.sh"
+    ));
+    assert!(!verify_workflow_runs_static_checks(
+        "jobs:\n  checks:\n    steps:\n      # - run: .github/scripts/ci-just.sh _static-checks\n"
     ));
 }

@@ -47,8 +47,64 @@ fn qml_block(text: &str, marker: &str) -> String {
     block.join("\n")
 }
 
-/// Parses every `code_enum! { Name { Variant => "wire_code", ... } }` declaration in `src`.
-fn parse_code_enums(src: &str) -> Vec<(String, Vec<(String, String)>)> {
+/// Strips `//` line comments and `/* ... */` block comments outside double-quoted strings.
+fn strip_rust_comments(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        if b == b'/' && next == Some(b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'/' && next == Some(b'*') {
+            let mut depth = 1usize;
+            i += 2;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if bytes[i] == b'\n' {
+                        out.push(b'\n');
+                    }
+                    i += 1;
+                }
+            }
+        } else if b == b'"' {
+            out.push(b);
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                out.push(bytes[i]);
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    out.push(bytes[i + 1]);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if i < bytes.len() {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).expect("utf-8 preserved")
+}
+
+/// Parses every `code_enum! { Name { Variant => "wire_code", ... } }` declaration in `src`,
+/// skipping comments and handling rustfmt-wrapped multi-line `Variant =>\n "code",` entries.
+fn parse_code_enums(raw_src: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let src = strip_rust_comments(raw_src);
     let mut out = Vec::new();
     let mut pos = 0;
     while let Some(rel) = src[pos..].find("code_enum!") {
@@ -80,9 +136,8 @@ fn parse_code_enums(src: &str) -> Vec<(String, Vec<(String, String)>)> {
             .expect("code_enum name")
             .to_string();
         let mut variants = Vec::new();
-        for line in body[inner_open + 1..inner_close].lines() {
-            let trimmed = line.split("//").next().unwrap_or("").trim();
-            let Some((left, right)) = trimmed.split_once("=>") else {
+        for entry in body[inner_open + 1..inner_close].split(',') {
+            let Some((left, right)) = entry.split_once("=>") else {
                 continue;
             };
             let variant = left
@@ -90,7 +145,7 @@ fn parse_code_enums(src: &str) -> Vec<(String, Vec<(String, String)>)> {
                 .next_back()
                 .unwrap_or("")
                 .to_string();
-            let code_raw = right.trim().trim_end_matches(',').trim();
+            let code_raw = right.trim();
             if let Some(code) = code_raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
                 && !variant.is_empty()
             {
@@ -121,6 +176,7 @@ fn missing_dbus_code_entries(
                 continue;
             }
             for (variant, _code) in variants {
+                // D-Bus error names are PascalCase `net.daester.Kestic.Error.<Variant>`.
                 if variant == "DaemonUnreachable" {
                     if !dbus_spec.contains("DaemonUnreachable")
                         && !dbus_spec.contains("`daemon_unreachable`")
@@ -179,6 +235,19 @@ fn missing_dbus_code_entries(
         }
     }
     missing
+}
+
+/// Self-test for `parse_code_enums`: doc-comment braces and rustfmt-wrapped multi-line entries.
+#[test]
+fn parse_code_enums_skips_comments_and_handles_multiline_entries() {
+    let sample = "code_enum! {\n /// Holds { a }\n Foo {\n Long =>\n \"long_code\",\n }\n}";
+    assert_eq!(
+        parse_code_enums(sample),
+        vec![(
+            "Foo".to_string(),
+            vec![("Long".to_string(), "long_code".to_string())],
+        )]
+    );
 }
 
 /// Every `code_enum!` in `i18n/src/codes.rs` (scoped to its own table row/section) and the

@@ -33,10 +33,69 @@ fn files(rel: &str, ext: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// If `bytes[i]` starts a Rust char literal (`'a'`, `'"'`, `'\''`, `'\u{...}'`), returns the
+/// index right after its closing `'`; otherwise returns `None` (lifetime or label).
+fn rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) != Some(&b'\'') {
+        return None;
+    }
+    if bytes.get(i + 1) == Some(&b'\\') {
+        let mut j = i + 3;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
+    } else if bytes.get(i + 2) == Some(&b'\'') {
+        Some(i + 3)
+    } else {
+        let mut j = i + 2;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 5 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'') && (j - i) > 1).then_some(j + 1)
+    }
+}
+
+/// Replaces `//` and `/* ... */` comments with spaces (preserving byte offsets and newlines).
+fn mask_comments(src: &str) -> String {
+    let mut out = src.as_bytes().to_vec();
+    let mut i = 0;
+    while i < out.len() {
+        if out[i] == b'/' && out.get(i + 1) == Some(&b'/') {
+            out[i] = b' ';
+            out[i + 1] = b' ';
+            i += 2;
+            while i < out.len() && out[i] != b'\n' {
+                out[i] = b' ';
+                i += 1;
+            }
+        } else if out[i] == b'/' && out.get(i + 1) == Some(&b'*') {
+            out[i] = b' ';
+            out[i + 1] = b' ';
+            i += 2;
+            while i + 1 < out.len() && !(out[i] == b'*' && out[i + 1] == b'/') {
+                if out[i] != b'\n' {
+                    out[i] = b' ';
+                }
+                i += 1;
+            }
+            if i + 1 < out.len() {
+                out[i] = b' ';
+                out[i + 1] = b' ';
+                i += 2;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    String::from_utf8(out).expect("utf-8 preserved")
+}
+
 /// Extracts the `{ ... }` body of a brace-delimited block starting at `open_brace_idx`, ignoring
-/// braces inside `//` comments, `/* ... */` comments, and quoted literals (`"..."`, `'...'`,
-/// and optionally `` `...` `` when `template_literals` is true).
-fn extract_brace_body(src: &str, open_brace_idx: usize, template_literals: bool) -> String {
+/// braces inside `//` comments, `/* ... */` comments, and quoted literals (`"..."`, and `'...'`
+/// / `` `...` `` when `js_mode` is true; Rust char literals only when `js_mode` is false so
+/// lifetimes such as `'static` do not swallow closing braces).
+fn extract_brace_body(src: &str, open_brace_idx: usize, js_mode: bool) -> String {
     let bytes = src.as_bytes();
     assert_eq!(bytes[open_brace_idx], b'{', "expected opening brace");
     let mut i = open_brace_idx + 1;
@@ -55,7 +114,13 @@ fn extract_brace_body(src: &str, open_brace_idx: usize, template_literals: bool)
                 i += 1;
             }
             i = (i + 2).min(bytes.len());
-        } else if b == b'"' || b == b'\'' || (template_literals && b == b'`') {
+        } else if !js_mode && b == b'\'' {
+            if let Some(end) = rust_char_literal_end(bytes, i) {
+                i = end;
+            } else {
+                i += 1;
+            }
+        } else if b == b'"' || (js_mode && (b == b'\'' || b == b'`')) {
             let quote = b;
             i += 1;
             while i < bytes.len() {
@@ -84,13 +149,14 @@ fn extract_brace_body(src: &str, open_brace_idx: usize, template_literals: bool)
     panic!("unclosed brace starting at byte {open_brace_idx}");
 }
 
-/// Extracts the body of JS/QML `function <fn_name>(...) { ... }`.
+/// Extracts the body of JS/QML `function <fn_name>(...) { ... }`, ignoring commented definitions.
 fn extract_js_function_body(src: &str, fn_name: &str) -> String {
+    let masked = mask_comments(src);
     let needle = format!("function {fn_name}(");
-    let start = src
+    let start = masked
         .find(&needle)
         .unwrap_or_else(|| panic!("function `{fn_name}` not found"));
-    let open = src[start + needle.len()..].find('{').map_or_else(
+    let open = masked[start + needle.len()..].find('{').map_or_else(
         || panic!("opening brace for `{fn_name}` not found"),
         |rel| start + needle.len() + rel,
     );
@@ -569,6 +635,13 @@ fn js_function_body_extractor_handles_nesting_comments_and_literals() {
     let body = extract_js_function_body(sample, "reloadFromDaemon");
     assert!(body.contains("savedValue = initialData.value;"));
     assert!(!body.contains("afterClosingBrace"));
+
+    let rust_sample = "if cond { let _s: &'static str = \"x\"; }\nbuilder.qt_module(\"Test\");\nlet _c = '\\'';\n}";
+    let rust_body = extract_brace_body(rust_sample, 8, false);
+    assert!(
+        !rust_body.contains(".qt_module(\"Test\")"),
+        "Rust lifetime must not swallow closing brace: {rust_body}"
+    );
 }
 
 /// AC-M6-34-3 (a): the GUI takes the interval range and default of «every n days» from `core`.
@@ -903,16 +976,17 @@ fn ac_m6_36_5_smoke_input_through_qtest_only() {
 #[test]
 fn ac_m6_36_6_a_qt_test_only_in_the_test_harness_build() {
     let build = read("gui/build.rs");
-    let feature = build
+    let masked = mask_comments(&build);
+    let feature = masked
         .find("CARGO_FEATURE_TEST_HARNESS")
         .expect("precondition: build.rs has the test-harness branch");
-    let open = build[feature..]
+    let open = masked[feature..]
         .find('{')
         .map(|rel| feature + rel)
         .expect("opening brace of test-harness branch");
-    let branch_body = extract_brace_body(&build, open, false);
+    let branch_body = extract_brace_body(&masked, open, false);
     assert_eq!(
-        build.matches(".qt_module(\"Test\")").count(),
+        masked.matches(".qt_module(\"Test\")").count(),
         1,
         "AC-M6-36-6 (a): the Test module is added once"
     );
