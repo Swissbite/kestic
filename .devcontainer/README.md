@@ -239,6 +239,7 @@ hooks (`PreInvocation`, `Stop`) are merged into `~/.gemini/config/hooks.json`.
 ```bash
 .devcontainer/kestic-agent.sh start 42              # container + agent on issue #42
 .devcontainer/kestic-agent.sh start 51 next-release # same, branch and PR on next-release instead of main
+KESTIC_AGENT_NAME=kestic-review-42 .devcontainer/kestic-agent.sh review 42 next-release # read-only 4-stage review pod
 .devcontainer/kestic-agent.sh status        # resources and the agent's last terminal lines
 .devcontainer/kestic-agent.sh attach        # watch or step in (detach: Ctrl-b d)
 .devcontainer/kestic-agent.sh stop          # stop; volumes stay
@@ -264,6 +265,12 @@ gh issue view 42 --repo Swissbite/kestic --comments
 gh pr list --repo Swissbite/kestic --search 'linked:issue 42'
 gh pr checks <pr> --repo Swissbite/kestic
 ```
+
+`kestic-agent.sh review <pr> [<base>]` starts a dedicated read-only review pod
+(`kestic.agent.readonly=true`, `KESTIC_AGENT_READONLY=1`, separate
+`KESTIC_AGENT_NAME=kestic-review-<pr>`) that runs the 4-stage review pipeline inside a disposable
+`/tmp` worktree. `KESTIC_AGENT_READONLY=1` with `git-hooks/pre-push` is a guardrail against
+accidental pushes, not a hard security boundary while the RW GitHub App token is mounted.
 
 `kestic-agent.sh exec just verify` runs any command in the clone, e.g. to check
 the container itself.

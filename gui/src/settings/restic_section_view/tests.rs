@@ -371,3 +371,21 @@ fn ac_m6_20_1_gui_text_of_refused_delete() {
         "(b) not «Internal error in the background service.»"
     );
 }
+
+/// #847 (WP1a): `kestic-gui` unit tests live in `kind(bin)` and must receive isolated
+/// session and system D-Bus addresses under nextest.
+#[test]
+fn gui_bin_unit_tests_run_with_isolated_dbus_addresses_under_nextest() {
+    if std::env::var_os("NEXTEST").is_some() {
+        assert_eq!(
+            std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+            Ok("unix:path=/nonexistent"),
+            "gui bin unit tests under nextest must receive isolated DBUS_SESSION_BUS_ADDRESS"
+        );
+        assert_eq!(
+            std::env::var("DBUS_SYSTEM_BUS_ADDRESS").as_deref(),
+            Ok("unix:path=/nonexistent"),
+            "gui bin unit tests under nextest must receive isolated DBUS_SYSTEM_BUS_ADDRESS"
+        );
+    }
+}
