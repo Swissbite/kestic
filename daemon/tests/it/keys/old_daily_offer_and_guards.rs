@@ -6,7 +6,9 @@
 
 use crate::common;
 
-use super::{local_dest, repo_keys, restic_direct, stored_repo_password, write_meta_snapshot_raw};
+use super::{
+    KeyWrapper, local_dest, repo_keys, restic_direct, stored_repo_password, write_meta_snapshot_raw,
+};
 use common::VersionDependent;
 use common::daemon_rig::{TestDaemonOpts, TickClock, spawn_test_daemon};
 use common::fakes::LockableSecretStore;
@@ -33,7 +35,6 @@ use kestic_i18n::codes::KeyRole;
 use kestic_test_support::config::load_config as load_test_config;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::repo_template::copy_template_repo_with_passwords;
-use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,65 +48,6 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 
 static DAILY_PW: LazyLock<String> = LazyLock::new(strong_password);
 static KIT_PW: LazyLock<String> = LazyLock::new(strong_password);
-
-struct KeyWrapper {
-    path: PathBuf,
-    work: PathBuf,
-}
-
-impl KeyWrapper {
-    fn create(work: &Path, bin: &Path) -> Self {
-        fs::create_dir_all(work).expect("mkdir wrapper work");
-        let path = work.join("key-wrapper");
-        let q = |name: &str| quote_shell(&work.join(name).to_string_lossy());
-        let script = format!(
-            "#!/bin/sh\n\
-             printf '%s\\n' \"$*\" >> {calls}\n\
-             case \" $* \" in\n\
-             \x20 *\" key add \"*)\n\
-             \x20   [ -f {hook_add} ] && . {hook_add}\n\
-             \x20   [ -f {fail_add} ] && {{ echo \"injected add error\" >&2; exit 1; }} ;;\n\
-             \x20 *\" snapshots \"*)\n\
-             \x20   [ -f {hook_snaps} ] && . {hook_snaps} ;;\n\
-             \x20 *\" key list \"*)\n\
-             \x20   [ -f {hook_list} ] && . {hook_list} ;;\n\
-             \x20 *\" key remove \"*)\n\
-             \x20   [ -f {hook_remove} ] && . {hook_remove}\n\
-             \x20   [ -f {fail_remove} ] && {{ echo \"injected remove error\" >&2; exit 1; }} ;;\n\
-             esac\n\
-             exec {bin} \"$@\"\n",
-            calls = q("calls.log"),
-            hook_add = q("hook-add"),
-            fail_add = q("fail-add"),
-            hook_snaps = q("hook-snaps"),
-            hook_list = q("hook-list"),
-            hook_remove = q("hook-remove"),
-            fail_remove = q("fail-remove"),
-            bin = quote_shell(&bin.to_string_lossy()),
-        );
-        write_executable(&path, &script);
-        Self {
-            path,
-            work: work.to_path_buf(),
-        }
-    }
-
-    fn calls(&self) -> Vec<String> {
-        fs::read_to_string(self.work.join("calls.log"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
-    }
-
-    fn set_marker(&self, name: &str, content: &str) {
-        fs::write(self.work.join(name), content).expect("write marker");
-    }
-
-    fn clear_marker(&self, name: &str) {
-        let _ = fs::remove_file(self.work.join(name));
-    }
-}
 
 fn seed_offer_repo(
     bin: &Path,
@@ -659,6 +601,12 @@ fn ac_m6_06_7_a_key_add_before_remove_and_add_failure() {
                     .len(),
                 2
             );
+            assert_eq!(
+                restic_direct(&variant.bin, &repo, &DAILY_PW, &["snapshots"], &work)
+                    .status
+                    .code(),
+                Some(0)
+            );
             assert_eq!(stored_repo_password(dest.id.as_str()), None);
 
             let res = daemon
@@ -734,6 +682,12 @@ fn ac_m6_06_7_b_prove_new_daily_key_before_remove() {
                     .len(),
                 2
             );
+            assert_eq!(
+                restic_direct(&variant.bin, &repo, &DAILY_PW, &["snapshots"], &work)
+                    .status
+                    .code(),
+                Some(0)
+            );
             assert_eq!(stored_repo_password(dest.id.as_str()), None);
 
             let add_ran = work.join("unv-add-ran");
@@ -758,6 +712,7 @@ fn ac_m6_06_7_b_prove_new_daily_key_before_remove() {
             wrapper.clear_marker("hook-list");
             let _ = fs::remove_file(&add_ran);
             assert_eq!(zbus_key_flow_code(&unv_err), "unverifiable");
+            assert_eq!(stored_repo_password(dest_unv.id.as_str()), None);
             assert!(rt_dir.read_records().iter().any(|r| {
                 r.destination == dest_unv.id
                     && r.record
@@ -799,6 +754,13 @@ fn ac_m6_06_7_c_secret_store_failure_leaves_keys_untouched() {
                 .expect_err("upfront locked secret store fails");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.SecretStoreLocked");
             assert!(!wrapper.calls().iter().any(|c| c.contains("key add")));
+            assert!(!wrapper.calls().iter().any(|c| c.contains("key remove")));
+            assert_eq!(
+                repo_keys(&variant.bin, &repo, &DAILY_PW, &work)
+                    .entries()
+                    .len(),
+                2
+            );
             assert!(
                 load_test_config(&daemon.config_path)
                     .expect("cfg")
@@ -939,6 +901,13 @@ fn ac_m6_06_4_expired_offer_pruned_actively_without_scheduler() {
                 .remove_old_daily_key(&res.destination_id, old_id.as_str(), &token)
                 .expect_err("offer must already have been pruned actively");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotFound");
+            assert!(
+                repo_keys(&variant.bin, &repo, &DAILY_PW, &work)
+                    .entries()
+                    .iter()
+                    .any(|e| e.id == old_id),
+                "old daily key stayed untouched"
+            );
             daemon.stop();
         },
     );

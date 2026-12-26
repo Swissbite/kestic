@@ -6,7 +6,7 @@
 
 use crate::common;
 
-use super::{repo_keys, write_meta_snapshot_raw};
+use super::{LockOnSetStore, repo_keys, wait_daemon_idle, write_meta_snapshot_raw};
 use common::VersionDependent;
 use common::daemon_rig::{TestDaemon, TestDaemonOpts, spawn_test_daemon};
 use common::fakes::LockableSecretStore;
@@ -27,7 +27,7 @@ use kestic_core::model::{
 };
 use kestic_core::restic::quote_shell;
 use kestic_core::restore::RestoreTarget;
-use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, RestoreRequest};
 use kestic_i18n::codes::{RestoreOverwrite, ServiceErrorCode};
 use kestic_test_support::config::load_config;
@@ -42,7 +42,6 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 struct Rig {
@@ -135,54 +134,6 @@ impl Rig {
     }
 }
 
-struct LockOnSetStore {
-    inner: common::TestSecretStore,
-    locked_after_set: AtomicBool,
-    lock_gets_once_triggered: bool,
-}
-
-impl LockOnSetStore {
-    fn new(lock_gets_once_triggered: bool) -> Self {
-        Self {
-            inner: isolated_secret_store(),
-            locked_after_set: AtomicBool::new(false),
-            lock_gets_once_triggered,
-        }
-    }
-}
-
-impl SecretStore for LockOnSetStore {
-    fn set_secret(
-        &self,
-        dest_id: &DestinationId,
-        kind: &SecretKind,
-        value: &SecretValue,
-    ) -> Result<(), SecretError> {
-        let _ = (dest_id, kind, value);
-        self.locked_after_set.store(true, Ordering::SeqCst);
-        Err(SecretError::LockedOrPromptRequired(
-            "locked during set_secret".into(),
-        ))
-    }
-
-    fn get_secret(
-        &self,
-        dest_id: &DestinationId,
-        kind: &SecretKind,
-    ) -> Result<Option<SecretValue>, SecretError> {
-        if self.lock_gets_once_triggered && self.locked_after_set.load(Ordering::SeqCst) {
-            return Err(SecretError::LockedOrPromptRequired(
-                "locked after set_secret".into(),
-            ));
-        }
-        self.inner.get_secret(dest_id, kind)
-    }
-
-    fn delete_secret(&self, dest_id: &DestinationId, kind: &SecretKind) -> Result<(), SecretError> {
-        self.inner.delete_secret(dest_id, kind)
-    }
-}
-
 fn wait_meta_daily_key(
     bin: &Path,
     work: &Path,
@@ -243,18 +194,6 @@ fn wait_no_active_runs(daemon: &TestDaemon) {
     wait_until_within(Duration::from_secs(20), "no active runs on daemon", || {
         daemon.client.get_state().is_ok_and(|s| {
             s.destinations.iter().all(|d| !d.busy)
-                && s.recent_runs
-                    .iter()
-                    .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
-        })
-    });
-}
-
-fn wait_daemon_idle(daemon: &TestDaemon, what: &str) {
-    wait_until_within(Duration::from_secs(20), what, || {
-        daemon.client.get_state().is_ok_and(|s| {
-            s.backups.iter().all(|b| !b.meta_pending)
-                && s.destinations.iter().all(|d| !d.busy)
                 && s.recent_runs
                     .iter()
                     .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
@@ -331,14 +270,14 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                 let backup =
                     Backup::new("Docs", Source::folder(&src), rig.dest.id.clone()).expect("backup");
                 let backup_id = rig.daemon.client.add_backup(&backup).expect("add backup");
-                wait_daemon_idle(&rig.daemon, "initial metadata snapshot settled");
+                wait_daemon_idle(&rig.daemon.client, "initial metadata snapshot settled");
                 let run_id = rig
                     .daemon
                     .client
                     .start_backup(&backup_id)
                     .expect("start backup");
                 wait_backup_ok(&rig.daemon, &run_id);
-                wait_daemon_idle(&rig.daemon, "post-backup metadata recheck settled");
+                wait_daemon_idle(&rig.daemon.client, "post-backup metadata recheck settled");
 
                 rig.daemon
                     .client
@@ -368,7 +307,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                 assert_eq!(rig.saved().daily_key_pending_removal, None);
 
                 wait_daemon_idle(
-                    &rig.daemon,
+                    &rig.daemon.client,
                     "post-password-change metadata snapshot settled",
                 );
                 wait_meta_daily_key(
@@ -386,7 +325,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     .start_backup(&backup_id)
                     .expect("second backup with new stored password");
                 wait_backup_ok(&rig.daemon, &run2);
-                wait_daemon_idle(&rig.daemon, "post-second-backup settled");
+                wait_daemon_idle(&rig.daemon.client, "post-second-backup settled");
 
                 let calls = rig.calls().join("\n");
                 let cfg_text = fs::read_to_string(&rig.daemon.config_path).expect("config");
@@ -573,7 +512,7 @@ fn ac_m7_386_1_offer_invalidation_and_retry_gate_meta() {
                 &backup_id,
                 rotated_id.as_str(),
             );
-            wait_daemon_idle(&daemon, "post-rotation metadata snapshot settled");
+            wait_daemon_idle(&daemon.client, "post-rotation metadata snapshot settled");
             daemon.stop();
         },
     );
@@ -829,6 +768,15 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
             let store = isolated_secret_store();
             let edge_keys_before =
                 sorted_key_ids_env(&variant.bin, &edge_repo, &rig.work.join("cache"), &edge_pw);
+            let edge_secret_before = store
+                .get_secret(
+                    &DestinationId::parse(&edge_id).expect("id"),
+                    &SecretKind::Repo,
+                )
+                .expect("get")
+                .expect("stored")
+                .as_bytes()
+                .to_vec();
             let calls_before = rig.calls().len();
             let err = rig
                 .daemon
@@ -845,6 +793,18 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 sorted_key_ids_env(&variant.bin, &edge_repo, &rig.work.join("cache"), &edge_pw),
                 edge_keys_before,
                 "(c) edge keys unchanged"
+            );
+            assert_eq!(
+                store
+                    .get_secret(
+                        &DestinationId::parse(&edge_id).expect("id"),
+                        &SecretKind::Repo,
+                    )
+                    .expect("get")
+                    .expect("stored")
+                    .as_bytes(),
+                edge_secret_before.as_slice(),
+                "(c) edge SecretStore unchanged"
             );
 
             rig.daemon
@@ -867,39 +827,66 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 "new password opens edge repo"
             );
 
-            let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
-            cfg.destinations
-                .iter_mut()
-                .find(|d| d.id == rig.dest.id)
-                .unwrap()
-                .read_only = true;
-            save_config(&rig.daemon.config_path, &cfg).expect("save ro");
-            let ro_daemon = spawn_test_daemon(
-                root,
-                TestDaemonOpts::on_request(
-                    &sub,
-                    &variant.bus_name("M7S386Ro1"),
-                    &rig.work.join("logging-restic"),
-                ),
+            let ro_keys_before = sorted_key_ids_env(
+                &variant.bin,
+                &rig.repo,
+                &rig.work.join("cache"),
+                &rig.password,
             );
-            let calls_before_ro = rig.calls().len();
-            let err = ro_daemon
-                .client
-                .change_repository_password(rig.id(), &strong_password())
-                .expect_err("read_only must refuse");
-            assert_dbus_error_name(&err, "net.daester.Kestic.Error.ReadOnlyDestination");
-            assert_eq!(
-                rig.calls().len(),
-                calls_before_ro,
-                "(a) refused before restic"
-            );
-            assert!(
-                store
-                    .get_secret(&rig.dest.id, &SecretKind::Repo)
-                    .expect("get")
-                    .is_some()
-            );
-            ro_daemon.stop();
+            let ro_secret_before = store
+                .get_secret(&rig.dest.id, &SecretKind::Repo)
+                .expect("get")
+                .expect("stored")
+                .as_bytes()
+                .to_vec();
+            for (also_env, bus_suffix) in [(false, "M7S386Ro1"), (true, "M7S386RoEnv2")] {
+                let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
+                let target = cfg
+                    .destinations
+                    .iter_mut()
+                    .find(|d| d.id == rig.dest.id)
+                    .unwrap();
+                target.read_only = true;
+                target.password_via_env = also_env;
+                save_config(&rig.daemon.config_path, &cfg).expect("save ro");
+                let ro_daemon = spawn_test_daemon(
+                    root,
+                    TestDaemonOpts::on_request(
+                        &sub,
+                        &variant.bus_name(bus_suffix),
+                        &rig.work.join("logging-restic"),
+                    ),
+                );
+                let calls_before_ro = rig.calls().len();
+                let err = ro_daemon
+                    .client
+                    .change_repository_password(rig.id(), &strong_password())
+                    .expect_err("read_only must refuse");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.ReadOnlyDestination");
+                assert_eq!(
+                    rig.calls().len(),
+                    calls_before_ro,
+                    "(a) refused before restic"
+                );
+                assert_eq!(
+                    sorted_key_ids_env(
+                        &variant.bin,
+                        &rig.repo,
+                        &rig.work.join("cache"),
+                        &rig.password
+                    ),
+                    ro_keys_before
+                );
+                assert_eq!(
+                    store
+                        .get_secret(&rig.dest.id, &SecretKind::Repo)
+                        .expect("get")
+                        .expect("stored")
+                        .as_bytes(),
+                    ro_secret_before.as_slice()
+                );
+                ro_daemon.stop();
+            }
             rig.daemon.stop();
         },
     );
@@ -937,6 +924,10 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                 .expect_err("prove fails");
             assert_eq!(key_flow_code(&err), "unverifiable", "(b) proof failure");
             assert_eq!(rig.opens(&rig.password), Some(0), "(b) old valid");
+            assert!(
+                rig.keys(&rig.password).get(&old_id).is_some(),
+                "(b) old key present"
+            );
             assert_eq!(rig.keys(&rig.password).entries().len(), 1);
 
             rig.fail("fail-remove");
@@ -951,12 +942,14 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                 .daily_key_pending_removal
                 .expect("(b2) unwithdrawn key recorded");
             assert_ne!(unwithdrawn.key_id.as_str(), old_id);
+            assert_eq!(rig.opens(&rig.password), Some(0), "(b2) old valid");
             rig.heal("fail-proof");
             rig.heal("fail-remove");
             rig.daemon
                 .client
                 .remove_key(rig.id(), unwithdrawn.key_id.as_str())
                 .expect("(b2) clean up unwithdrawn key");
+            assert_eq!(rig.keys(&rig.password).entries().len(), 1);
 
             let store: Arc<dyn SecretStore + Send + Sync> =
                 Arc::new(LockableSecretStore::new(true));
@@ -980,6 +973,7 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                 ServiceErrorCode::SecretStoreLocked,
                 "(c1) SecretStoreLocked"
             );
+            assert_eq!(rig.opens(&rig.password), Some(0), "(c1) old valid");
             locked_daemon.stop();
 
             verify_mid_flow_lock_and_post_store_refusal(root, &variant, &rig, &sub, &old_id);
@@ -1044,6 +1038,8 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         .saved()
         .daily_key_pending_removal
         .expect("(c3) unwithdrawn new key recorded");
+    assert_ne!(recorded.key_id.as_str(), old_id);
+    assert_eq!(rig.opens(&rig.password), Some(0), "(c3) old valid");
     d_record.stop();
 
     let d_clean = spawn_test_daemon(
@@ -1058,6 +1054,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         .client
         .remove_key(rig.id(), recorded.key_id.as_str())
         .expect("(c3) remove recorded unwithdrawn key");
+    assert_eq!(rig.keys(&rig.password).entries().len(), 1);
 
     let kit_pw = strong_password();
     d_clean
@@ -1239,7 +1236,7 @@ fn ac_m7_386_5_local_cleanup_deadlock_freedom_and_parallel_kit() {
                 &backup_id,
                 &old_id,
             );
-            wait_daemon_idle(&rig.daemon, "initial metadata snapshot settled");
+            wait_daemon_idle(&rig.daemon.client, "initial metadata snapshot settled");
 
             // Also create a pending kit removal to verify parallel preservation.
             let kit_pw2 = strong_password();
@@ -1274,7 +1271,7 @@ fn ac_m7_386_5_local_cleanup_deadlock_freedom_and_parallel_kit() {
                 &backup_id,
                 &new_id,
             );
-            wait_daemon_idle(&rig.daemon, "post-change metadata snapshot settled");
+            wait_daemon_idle(&rig.daemon.client, "post-change metadata snapshot settled");
             rig.heal("fail-remove");
 
             let err = rig
@@ -1302,6 +1299,10 @@ fn ac_m7_386_5_local_cleanup_deadlock_freedom_and_parallel_kit() {
                 rig.saved().pending_kit_removal().map(|p| p.key_id.as_str()),
                 Some(kit_id.as_str()),
                 "(d) parallel recovery_kit_pending_removal preserved"
+            );
+            assert!(
+                rig.keys(&pw2).get(&kit_id).is_some(),
+                "(d) parallel pending kit key still in repo"
             );
             assert_eq!(rig.opens(&rig.password), Some(12), "(d) old gone");
             assert_eq!(rig.opens(&pw2), Some(0), "(d) new works");

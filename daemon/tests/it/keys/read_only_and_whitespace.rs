@@ -823,6 +823,18 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                     .expect_err("UpdateBackup"),
                 READ_ONLY_ERR,
             );
+            assert_eq!(
+                backup_summary(
+                    &client
+                        .get_state()
+                        .expect("state after UpdateBackup refusal"),
+                    &writable_fx.backup.id
+                )
+                .backup
+                .destination_id,
+                writable_fx.backup.destination_id,
+                "AC-M6-06-10 (c): refused UpdateBackup left backup destination unchanged"
+            );
             assert_eq!(rig.wrapper.started_repo_count(), starts_before);
 
             let all = client.start_all_backups().expect("StartAllBackups");

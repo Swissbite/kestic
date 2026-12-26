@@ -964,7 +964,7 @@ fn ac_m6_06_3_redaction_and_persist_config_rollback() {
                 cfg_dir = quote_shell(&cfg_dir.to_string_lossy()),
             );
             wrapper.set_marker("hook-snaps", &lock_cfg_hook);
-            let _rb_err = daemon
+            let rb_err = daemon
                 .client
                 .connect_destination(&rest_dest, &KIT_PW, &backend, true)
                 .expect_err("persist_config failure triggers rollback");
@@ -976,6 +976,7 @@ fn ac_m6_06_3_redaction_and_persist_config_rollback() {
                     .expect("valid config")
                     .destinations
                     .is_empty(),
+                "no destination saved after rollback: {rb_err}"
             );
             assert_eq!(stored_repo_password(rest_dest.id.as_str()), None);
             assert_eq!(

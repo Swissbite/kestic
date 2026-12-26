@@ -574,6 +574,8 @@ fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
                     .map(|x| x.count),
                 Some(1)
             );
+            let retagged = affected[0]["id"].as_str().expect("id");
+            assert!(!listing.unassigned.iter().any(|s| s.id == retagged));
             assert!(repo.forget_groups(&removed).is_empty());
             let untouched: Vec<Vec<String>> = repo
                 .all_snapshots()
