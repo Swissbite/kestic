@@ -999,6 +999,4 @@ fn reconcile_removable_probe_after_save(
 }
 
 #[cfg(test)]
-mod removable_tests;
-#[cfg(test)]
 mod tests;

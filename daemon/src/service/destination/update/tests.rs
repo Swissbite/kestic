@@ -500,29 +500,22 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
         guard
             .store_destination_maintenance_state(&dest.id, &ds)
             .expect("store maintenance state");
-        let new_rev = save_update(
+        let new_rev = save_verify_only(
             &mut guard,
             &dest,
             renamed,
-            Accepted {
-                credentials: BackendCredentials::none(),
-                credentials_entered: false,
-                repository_id: None,
-                new_repository: false,
-            },
             &rev,
-            Some(DetectedRemovableMetadata {
+            DetectedRemovableMetadata {
                 is_removable: true,
                 fs_uuid: Some("uuid-verify-eject".to_string()),
                 drive_label: Some("USB".to_string()),
                 mount_relative_path: None,
-            }),
+            },
             &PreCheckRemovableState {
                 was_connected: Some(true),
                 ..Default::default()
             },
-        )
-        .expect("save rename");
+        );
         assert_eq!(
             guard.probes.removable_connected.get(&dest.id),
             Some(&false),
@@ -547,21 +540,14 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
         let current = guard.config.destination(&dest.id).cloned().expect("dest");
         let mut renamed_again = current.clone();
         renamed_again.name = "Vault renamed again".to_string();
-        save_update(
+        save_verify_only(
             &mut guard,
             &current,
             renamed_again,
-            Accepted {
-                credentials: BackendCredentials::none(),
-                credentials_entered: false,
-                repository_id: None,
-                new_repository: false,
-            },
             &rev_after_rename,
-            Some(DetectedRemovableMetadata::default()),
+            DetectedRemovableMetadata::default(),
             &PreCheckRemovableState::default(),
-        )
-        .expect("save rename with stale non-removable pre-check");
+        );
         let saved = guard.config.destination(&dest.id).expect("saved dest");
         assert!(saved.is_removable);
         assert_eq!(saved.fs_uuid.as_deref(), Some("uuid-verify-eject"));
@@ -746,6 +732,15 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
     core.persist_config(next).expect("persist config");
     let rev = revision_of(&dest);
     let shared = Arc::new(Mutex::new(core));
+    let get_rest = || {
+        store
+            .get_secret(&dest.id, &SecretKind::Rest)
+            .expect("get secret")
+            .expect("secret present")
+            .as_str()
+            .expect("utf8")
+            .to_string()
+    };
 
     // Call A: verify-only update captures stale `or_stored` credentials (`CRED_OLD`).
     let stale_or_stored = BackendCredentials::none()
@@ -763,70 +758,53 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
         )
         .expect("write CRED_NEW");
 
-    // Call A saves: must NOT overwrite `CRED_NEW` with stale `CRED_OLD`.
-    let rev2 = {
-        let mut guard = shared.lock_unpoisoned();
+    let run_cred_save = |saved: &Destination,
+                         updated: Destination,
+                         credentials: BackendCredentials,
+                         credentials_entered: bool,
+                         r: &str| {
         save_update(
-            &mut guard,
-            &dest,
-            renamed.clone(),
+            &mut shared.lock_unpoisoned(),
+            saved,
+            updated,
             Accepted {
-                credentials: stale_or_stored.clone(),
-                credentials_entered: false,
+                credentials,
+                credentials_entered,
                 repository_id: None,
                 new_repository: false,
             },
-            &rev,
+            r,
             None,
             &PreCheckRemovableState::default(),
         )
-        .expect("verify-only save")
     };
-    let after_ok = store
-        .get_secret(&dest.id, &SecretKind::Rest)
-        .expect("get secret")
-        .expect("secret present");
+
+    // Call A saves: must NOT overwrite `CRED_NEW` with stale `CRED_OLD`.
+    let rev2 = run_cred_save(&dest, renamed.clone(), stale_or_stored.clone(), false, &rev)
+        .expect("verify-only save");
     assert_eq!(
-        after_ok.as_str().expect("utf8"),
+        get_rest(),
         "CRED_NEW",
         "verify-only save must not overwrite newer stored credentials"
     );
 
     // Call A with failing `persist_config` rollback must also leave `CRED_NEW` intact.
     {
-        let mut guard = shared.lock_unpoisoned();
         let parent_file = dir.path().join("not-a-dir");
         std::fs::write(&parent_file, b"blocker").expect("write blocker");
-        guard.config_path = parent_file.join("config.toml");
+        shared.lock_unpoisoned().config_path = parent_file.join("config.toml");
         let mut renamed2 = renamed.clone();
         renamed2.name = "RestVault Fail".to_string();
-        let err = save_update(
-            &mut guard,
-            &renamed,
-            renamed2,
-            Accepted {
-                credentials: stale_or_stored,
-                credentials_entered: false,
-                repository_id: None,
-                new_repository: false,
-            },
-            &rev2,
-            None,
-            &PreCheckRemovableState::default(),
-        )
-        .expect_err("persist_config must fail");
+        let err = run_cred_save(&renamed, renamed2, stale_or_stored, false, &rev2)
+            .expect_err("persist_config must fail");
         assert!(
             matches!(err, KesticServiceErr::Internal(_)),
             "expected persist_config I/O error"
         );
-        guard.config_path = dir.path().join("config.toml");
+        shared.lock_unpoisoned().config_path = dir.path().join("config.toml");
     }
-    let after_rollback = store
-        .get_secret(&dest.id, &SecretKind::Rest)
-        .expect("get secret")
-        .expect("secret present");
     assert_eq!(
-        after_rollback.as_str().expect("utf8"),
+        get_rest(),
         "CRED_NEW",
         "rollback of verify-only save must not restore stale CRED_OLD"
     );
@@ -835,33 +813,685 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
     let entered_creds = BackendSecrets::parse(r#"{"rest_password":"CRED_ENTERED"}"#)
         .expect("parse secrets")
         .credentials();
-    {
-        let mut guard = shared.lock_unpoisoned();
-        let mut renamed3 = renamed.clone();
-        renamed3.name = "RestVault Entered".to_string();
-        save_update(
-            &mut guard,
-            &renamed,
-            renamed3,
-            Accepted {
-                credentials: entered_creds,
-                credentials_entered: true,
-                repository_id: None,
-                new_repository: false,
-            },
-            &rev2,
-            None,
-            &PreCheckRemovableState::default(),
-        )
+    let mut renamed3 = renamed.clone();
+    renamed3.name = "RestVault Entered".to_string();
+    run_cred_save(&renamed, renamed3, entered_creds, true, &rev2)
         .expect("credentials_entered save");
-    }
-    let after_entered = store
-        .get_secret(&dest.id, &SecretKind::Rest)
-        .expect("get secret")
-        .expect("secret present");
     assert_eq!(
-        after_entered.as_str().expect("utf8"),
+        get_rest(),
         "CRED_ENTERED",
         "credentials_entered == true must persist new credentials"
     );
+}
+
+fn avail_dto(
+    id: &DestinationId,
+    reachable: bool,
+    detail: Option<&str>,
+    checked_at_unix: i64,
+) -> crate::dbus_api::DestinationAvailabilityDto {
+    crate::dbus_api::DestinationAvailabilityDto {
+        destination_id: id.as_str().to_string(),
+        reachable,
+        detail: detail.map(str::to_string),
+        checked_at_unix,
+    }
+}
+
+fn local_probe(
+    id: &DestinationId,
+    connected: bool,
+    detail: Option<&str>,
+    uuid_mismatch: Option<(&str, &str)>,
+    checked_at_unix: i64,
+) -> crate::removable_drives::LocalDestinationProbe {
+    crate::removable_drives::LocalDestinationProbe {
+        availability: avail_dto(id, connected, detail, checked_at_unix),
+        is_removable: true,
+        connected,
+        uuid_mismatch: uuid_mismatch.map(|(u, l)| (u.to_string(), l.to_string())),
+        shifted_path: None,
+        refreshed_label: None,
+    }
+}
+
+fn set_initial_connected(guard: &mut DaemonCore, id: &DestinationId, initial: Option<bool>) {
+    guard.probes.dest_uuid_mismatch.remove(id);
+    guard.probes.dest_uuid_mismatch_found.remove(id);
+    match initial {
+        Some(v) => {
+            guard.probes.removable_connected.insert(id.clone(), v);
+        }
+        None => {
+            guard.probes.removable_connected.remove(id);
+        }
+    }
+}
+
+fn run_verify_save_after_probe(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    probes: Vec<(crate::removable_drives::LocalDestinationProbe, bool)>,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) -> String {
+    use crate::service::removable::apply_single_removable_probe;
+
+    let prepared = prepare_verify_only(shared, saved, rev);
+    let pre = prepared.pre_check_removable.clone();
+    let rev_out = {
+        let mut guard = shared.lock_unpoisoned();
+        let now = guard.clock.now_utc();
+        for (probe, allow_arming) in probes {
+            let _ = apply_single_removable_probe(&mut guard, &saved.id, probe, now, allow_arming);
+        }
+        save_verify_only(
+            &mut guard,
+            saved,
+            saved.clone(),
+            rev,
+            new_meta.clone(),
+            &pre,
+        )
+    };
+    drop(prepared);
+    rev_out
+}
+
+fn prepare_verify_only<'a>(
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    rev: &str,
+) -> PreparedUpdate<'a> {
+    prepare_destination_update(
+        shared,
+        dest,
+        &BackendCredentials::none(),
+        DestinationSetupMode::ConnectExisting,
+        true,
+        rev,
+    )
+    .expect("prepare verify-only update")
+}
+
+fn save_verify_only(
+    guard: &mut DaemonCore,
+    saved: &Destination,
+    updated: Destination,
+    rev: &str,
+    meta: crate::removable_drives::DetectedRemovableMetadata,
+    pre_check: &PreCheckRemovableState,
+) -> String {
+    save_update(
+        guard,
+        saved,
+        updated,
+        Accepted {
+            credentials: BackendCredentials::none(),
+            credentials_entered: false,
+            repository_id: None,
+            new_repository: false,
+        },
+        rev,
+        Some(meta),
+        pre_check,
+    )
+    .expect("save verify-only update")
+}
+
+fn seed_mismatch_state(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    uuid: &str,
+    detail: &str,
+    checked_at_unix: i64,
+) {
+    guard
+        .probes
+        .removable_connected
+        .insert(dest_id.clone(), false);
+    guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
+    guard
+        .probes
+        .dest_uuid_mismatch_found
+        .insert(dest_id.clone(), uuid.to_string());
+    guard.probes.record_dest_availability(
+        dest_id.clone(),
+        avail_dto(dest_id, false, Some(detail), checked_at_unix),
+    );
+}
+
+fn assert_clears_preexisting_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) -> String {
+    use time::macros::datetime;
+
+    let reminded_at = datetime!(2026-12-20 08:00 UTC);
+    let seq_before = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut next = guard.config.clone();
+        next.destinations[0] = dest.clone();
+        guard.persist_config(next).expect("persist config");
+        seed_mismatch_state(
+            &mut guard,
+            &dest.id,
+            "uuid-old-wrong",
+            "different drive mounted at /media/USB",
+            10,
+        );
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        ds.last_unplugged_reminded_at = Some(reminded_at);
+        guard
+            .store_destination_maintenance_state(&dest.id, &ds)
+            .expect("store maint state");
+        guard.probes.dest_availability_seq(&dest.id)
+    };
+    let rev = revision_of(dest);
+    let prepared = prepare_verify_only(shared, dest, &rev);
+    let pre_check = prepared.pre_check_removable.clone();
+
+    let rev_after = {
+        let mut guard = shared.lock_unpoisoned();
+        let r = save_verify_only(
+            &mut guard,
+            dest,
+            dest.clone(),
+            &rev,
+            new_meta.clone(),
+            &pre_check,
+        );
+        assert!(
+            !guard.probes.dest_uuid_mismatch.contains(&dest.id),
+            "dest_uuid_mismatch must be cleared after saving new drive on same path"
+        );
+        assert_eq!(
+            guard.probes.removable_connected.get(&dest.id),
+            Some(&true),
+            "removable_connected must be true after saving new drive on same path"
+        );
+        let avail = guard
+            .probes
+            .dest_availability
+            .get(&dest.id)
+            .expect("availability entry");
+        assert!(avail.reachable, "stale unreachable availability must clear");
+        assert!(
+            avail.detail.is_none(),
+            "stale mismatch detail must be cleared: {:?}",
+            avail.detail
+        );
+        assert!(
+            guard.probes.dest_availability_seq(&dest.id) > seq_before,
+            "dest_availability_seq must advance to reject stale in-flight mismatch probes"
+        );
+        assert_eq!(
+            guard
+                .load_destination_maintenance_state(&dest.id)
+                .last_unplugged_reminded_at,
+            None,
+            "last_unplugged_reminded_at must be cleared"
+        );
+        r
+    };
+    drop(prepared);
+    rev_after
+}
+
+/// #840 (b): `UpdateDestination` on the same path after `UuidMismatch` clears
+/// `dest_uuid_mismatch`, sets `removable_connected = true`, clears stale mismatch
+/// `dest_availability`, advances `dest_availability_seq`, and clears
+/// `last_unplugged_reminded_at` — while preserving genuine mid-check disconnects, mid-check
+/// wrong-drive swaps, and mid-check unplugs after a pre-existing mismatch.
+#[test]
+fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconnect() {
+    use crate::removable_drives::DetectedRemovableMetadata;
+
+    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
+    dest.is_removable = true;
+    dest.fs_uuid = Some("uuid-old-drive".to_string());
+    let new_meta = DetectedRemovableMetadata {
+        is_removable: true,
+        fs_uuid: Some("uuid-new-drive".to_string()),
+        drive_label: Some("NewUSB".to_string()),
+        mount_relative_path: None,
+    };
+
+    // (1) Pre-existing UuidMismatch -> save_update clears mismatch, sets connected=true,
+    // clears stale detail, advances seq, and clears last_unplugged_reminded_at.
+    let rev_after_1 = assert_clears_preexisting_uuid_mismatch(&shared, &dest, &new_meta);
+
+    // (2) Genuine mid-check disconnect (was_connected = true -> false during check) is preserved.
+    let saved_1 = shared
+        .lock_unpoisoned()
+        .config
+        .destination(&dest.id)
+        .cloned()
+        .expect("saved");
+    let prepared_2 = prepare_verify_only(&shared, &saved_1, &rev_after_1);
+    let pre_2 = prepared_2.pre_check_removable.clone();
+    let rev_after_2 = {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), false);
+        let r = save_verify_only(
+            &mut guard,
+            &saved_1,
+            saved_1.clone(),
+            &rev_after_1,
+            new_meta.clone(),
+            &pre_2,
+        );
+        assert_eq!(guard.probes.removable_connected.get(&dest.id), Some(&false));
+        r
+    };
+    drop(prepared_2);
+
+    // (3) Mid-check wrong-drive swap (was_connected = true -> dest_uuid_mismatch + false + seq++)
+    // preserves mismatch and disconnected state.
+    {
+        let mut guard = shared.lock_unpoisoned();
+        set_initial_connected(&mut guard, &dest.id, Some(true));
+    }
+    let swap_probe = local_probe(
+        &dest.id,
+        false,
+        Some("different drive mounted at /media/USB"),
+        Some(("uuid-wrong-3", "Wrong3")),
+        20,
+    );
+    let rev_after_3 = run_verify_save_after_probe(
+        &shared,
+        &saved_1,
+        &rev_after_2,
+        vec![(swap_probe, true)],
+        &new_meta,
+    );
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(guard.probes.dest_uuid_mismatch.contains(&dest.id));
+        assert_eq!(guard.probes.removable_connected.get(&dest.id), Some(&false));
+        let avail = guard
+            .probes
+            .dest_availability
+            .get(&dest.id)
+            .expect("mismatch availability");
+        assert!(!avail.reachable);
+        assert!(avail.detail.is_some());
+    }
+
+    // (4) Pre-existing UuidMismatch followed by non-arming mid-check unplug preserves false.
+    assert_midcheck_unplug_after_uuid_mismatch(&shared, &saved_1, &rev_after_3, &new_meta);
+    // (5) Pre-existing UuidMismatch (uuid-b) followed by mid-check swap to third wrong drive
+    // (uuid-c) preserves dest_uuid_mismatch and removable_connected == false.
+    assert_midcheck_wrong_drive_swap_after_uuid_mismatch(
+        &shared,
+        &saved_1,
+        &rev_after_3,
+        &new_meta,
+    );
+    // (6) Non-arming mid-check unplug / UuidMismatch starting from was_connected == None or
+    // Some(false) preserves removable_connected == Some(false) and unreachable availability.
+    assert_midcheck_unplug_from_none_or_false(&shared, &saved_1, &rev_after_3, &new_meta);
+    // (7) Overlapping arming re-probe of the same wrong drive clears mismatch on save;
+    // mid-check uuid-b -> uuid-c -> uuid-b swap keeps uuid-b mismatched;
+    // replugged previously-disconnected drive saved before monitor probe becomes connected;
+    // concurrent mismatch for newly saved UUID from non-mismatch state resolves on save.
+    assert_overlapping_same_wrong_drive_and_replugged_save(
+        &shared,
+        &saved_1,
+        &rev_after_3,
+        &new_meta,
+    );
+}
+
+fn assert_overlapping_same_wrong_drive_and_replugged_save(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    let detail = "different drive mounted at /media/USB (found UUID uuid-new-drive)";
+    seed_mismatch_state(
+        &mut shared.lock_unpoisoned(),
+        &saved.id,
+        "uuid-new-drive",
+        detail,
+        60,
+    );
+    let probe = local_probe(
+        &saved.id,
+        false,
+        Some(detail),
+        Some(("uuid-new-drive", "NewUSB")),
+        61,
+    );
+    let rev_7b = run_verify_save_after_probe(shared, saved, rev, vec![(probe, true)], new_meta);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(!guard.probes.dest_uuid_mismatch.contains(&saved.id));
+        assert!(
+            !guard
+                .probes
+                .dest_uuid_mismatch_found
+                .contains_key(&saved.id)
+        );
+        assert_eq!(guard.probes.removable_connected.get(&saved.id), Some(&true));
+        assert!(guard.probes.dest_availability[&saved.id].reachable);
+    }
+
+    let rev_7c = assert_uuid_b_c_b_swap(shared, saved, &rev_7b, new_meta);
+    let rev_after_replug = assert_replugged_save(shared, saved, &rev_7c, new_meta);
+    assert_concurrent_mismatch_for_new_uuid_from_non_mismatch(
+        shared,
+        saved,
+        &rev_after_replug,
+        new_meta,
+    );
+}
+
+fn assert_uuid_b_c_b_swap(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev_7b: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) -> String {
+    let mut uuid_c_meta = new_meta.clone();
+    uuid_c_meta.fs_uuid = Some("uuid-c".to_string());
+    let detail_b = "different drive mounted at /media/USB (found UUID uuid-b)";
+    seed_mismatch_state(
+        &mut shared.lock_unpoisoned(),
+        &saved.id,
+        "uuid-b",
+        detail_b,
+        62,
+    );
+    let probe_c = local_probe(
+        &saved.id,
+        false,
+        Some("different drive mounted at /media/USB (found UUID uuid-c)"),
+        Some(("uuid-c", "DriveC")),
+        63,
+    );
+    let probe_b = local_probe(
+        &saved.id,
+        false,
+        Some(detail_b),
+        Some(("uuid-b", "DriveB")),
+        64,
+    );
+    let rev_7c = run_verify_save_after_probe(
+        shared,
+        saved,
+        rev_7b,
+        vec![(probe_c, false), (probe_b, false)],
+        &uuid_c_meta,
+    );
+    let guard = shared.lock_unpoisoned();
+    assert!(guard.probes.dest_uuid_mismatch.contains(&saved.id));
+    assert_eq!(
+        guard.probes.removable_connected.get(&saved.id),
+        Some(&false)
+    );
+    assert!(!guard.probes.dest_availability[&saved.id].reachable);
+    rev_7c
+}
+
+fn assert_replugged_save(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev_7b: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) -> String {
+    use time::macros::datetime;
+
+    let reminded_at = datetime!(2026-12-20 09:00 UTC);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        set_initial_connected(&mut guard, &saved.id, Some(false));
+        guard.probes.record_dest_availability(
+            saved.id.clone(),
+            avail_dto(&saved.id, false, Some("removable drive not connected"), 65),
+        );
+        let mut ds = guard.load_destination_maintenance_state(&saved.id);
+        ds.last_unplugged_reminded_at = Some(reminded_at);
+        guard
+            .store_destination_maintenance_state(&saved.id, &ds)
+            .expect("store maint 7b");
+    }
+    let rev_out = run_verify_save_after_probe(shared, saved, rev_7b, vec![], new_meta);
+    let mut guard = shared.lock_unpoisoned();
+    assert_eq!(guard.probes.removable_connected.get(&saved.id), Some(&true));
+    assert!(guard.probes.dest_availability[&saved.id].reachable);
+    assert_eq!(
+        guard
+            .load_destination_maintenance_state(&saved.id)
+            .last_unplugged_reminded_at,
+        None
+    );
+    rev_out
+}
+
+fn assert_concurrent_mismatch_for_new_uuid_from_non_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    initial_rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    let mut rev = initial_rev.to_string();
+    for initial in [None, Some(false), Some(true)] {
+        set_initial_connected(&mut shared.lock_unpoisoned(), &saved.id, initial);
+        let probe = local_probe(
+            &saved.id,
+            false,
+            Some("different drive NewUSB mounted"),
+            Some(("uuid-new-drive", "NewUSB")),
+            70,
+        );
+        rev = run_verify_save_after_probe(shared, saved, &rev, vec![(probe, false)], new_meta);
+        let guard = shared.lock_unpoisoned();
+        assert!(!guard.probes.dest_uuid_mismatch.contains(&saved.id));
+        assert!(
+            !guard
+                .probes
+                .dest_uuid_mismatch_found
+                .contains_key(&saved.id)
+        );
+        assert_eq!(guard.probes.removable_connected.get(&saved.id), Some(&true));
+        assert!(guard.probes.dest_availability[&saved.id].reachable);
+    }
+}
+
+fn assert_midcheck_unplug_after_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(saved.id.clone(), false);
+        guard.probes.dest_uuid_mismatch.insert(saved.id.clone());
+    }
+    let probe = local_probe(&saved.id, false, None, None, 30);
+    run_verify_save_after_probe(shared, saved, rev, vec![(probe, false)], new_meta);
+    let guard = shared.lock_unpoisoned();
+    assert_eq!(
+        guard.probes.removable_connected.get(&saved.id),
+        Some(&false)
+    );
+}
+
+fn assert_midcheck_wrong_drive_swap_after_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    seed_mismatch_state(
+        &mut shared.lock_unpoisoned(),
+        &saved.id,
+        "uuid-b",
+        "different drive uuid-b mounted",
+        35,
+    );
+    let probe = local_probe(
+        &saved.id,
+        false,
+        Some("different drive uuid-c mounted"),
+        Some(("uuid-c", "WrongC")),
+        40,
+    );
+    run_verify_save_after_probe(shared, saved, rev, vec![(probe, false)], new_meta);
+    let guard = shared.lock_unpoisoned();
+    assert!(guard.probes.dest_uuid_mismatch.contains(&saved.id));
+    assert_eq!(
+        guard.probes.removable_connected.get(&saved.id),
+        Some(&false)
+    );
+    assert!(!guard.probes.dest_availability[&saved.id].reachable);
+}
+
+fn assert_midcheck_unplug_from_none_or_false(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    for initial in [None, Some(false)] {
+        for mismatch in [None, Some(("uuid-wrong", "Wrong"))] {
+            set_initial_connected(&mut shared.lock_unpoisoned(), &saved.id, initial);
+            let detail = mismatch.map(|_| "different drive Wrong mounted");
+            let probe = local_probe(&saved.id, false, detail, mismatch, 50);
+            run_verify_save_after_probe(shared, saved, rev, vec![(probe, false)], new_meta);
+            let guard = shared.lock_unpoisoned();
+            assert_eq!(
+                guard.probes.dest_uuid_mismatch.contains(&saved.id),
+                mismatch.is_some()
+            );
+            assert_eq!(
+                guard.probes.removable_connected.get(&saved.id),
+                Some(&false)
+            );
+            assert!(!guard.probes.dest_availability[&saved.id].reachable);
+        }
+    }
+}
+
+/// #840 (b) / #843: `connected_meanwhile` uses the pre-check snapshot (`was != Some(true) &&
+/// now == Some(true)`) so a mid-check mount protects against stale non-removable metadata, while
+/// a drive that was already connected before the check and is now detected as non-removable
+/// clears its removable metadata and `removable_connected`.
+#[test]
+fn save_update_connected_meanwhile_uses_pre_check_snapshot() {
+    use crate::removable_drives::DetectedRemovableMetadata;
+
+    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
+    dest.is_removable = true;
+    dest.fs_uuid = Some("uuid-conn-meanwhile".to_string());
+    let rev = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut next = guard.config.clone();
+        next.destinations[0] = dest.clone();
+        guard.persist_config(next).expect("persist config");
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), false);
+        revision_of(&dest)
+    };
+
+    let run_non_removable_rename =
+        |name: &str, r: &str, mid_check: fn(&mut DaemonCore, &DestinationId)| {
+            let cur = shared
+                .lock_unpoisoned()
+                .config
+                .destination(&dest.id)
+                .cloned()
+                .expect("cur");
+            let prepared = prepare_verify_only(&shared, &cur, r);
+            let pre = prepared.pre_check_removable.clone();
+            let out = {
+                let mut guard = shared.lock_unpoisoned();
+                mid_check(&mut guard, &dest.id);
+                let mut renamed = cur.clone();
+                renamed.name = name.to_string();
+                save_verify_only(
+                    &mut guard,
+                    &cur,
+                    renamed,
+                    r,
+                    DetectedRemovableMetadata::default(),
+                    &pre,
+                )
+            };
+            drop(prepared);
+            out
+        };
+
+    // (1) Pre-check was_connected = Some(false), mid-check mount sets now = Some(true).
+    let rev_2 = run_non_removable_rename("Vault Mounted", &rev, |g, id| {
+        g.probes.removable_connected.insert(id.clone(), true);
+    });
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            guard
+                .config
+                .destination(&dest.id)
+                .expect("saved")
+                .is_removable
+        );
+        assert_eq!(guard.probes.removable_connected.get(&dest.id), Some(&true));
+    }
+
+    // (2) Pre-check was_connected = Some(true), now = Some(true): NOT connected_meanwhile.
+    let _rev_3 = run_non_removable_rename("Vault NonRemovable", &rev_2, |_, _| {});
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            !guard
+                .config
+                .destination(&dest.id)
+                .expect("saved")
+                .is_removable
+        );
+        assert!(!guard.probes.removable_connected.contains_key(&dest.id));
+    }
+
+    // (3) Pre-check was_connected = Some(true), unrelated reachable:false availability bump
+    // does not trigger connected_meanwhile, so non-removable pre-check clears removable state.
+    let rev_3 = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut next = guard.config.clone();
+        next.destinations[0].is_removable = true;
+        next.destinations[0].fs_uuid = Some("uuid-conn-meanwhile".to_string());
+        guard.persist_config(next).expect("persist config 3");
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), true);
+        revision_of(&guard.config.destinations[0])
+    };
+    run_non_removable_rename("Vault UnrelatedBump", &rev_3, |g, id| {
+        g.probes.record_dest_availability(
+            id.clone(),
+            avail_dto(id, false, Some("transient error"), 60),
+        );
+    });
+    let guard = shared.lock_unpoisoned();
+    assert!(
+        !guard
+            .config
+            .destination(&dest.id)
+            .expect("saved")
+            .is_removable
+    );
+    assert!(!guard.probes.removable_connected.contains_key(&dest.id));
 }
