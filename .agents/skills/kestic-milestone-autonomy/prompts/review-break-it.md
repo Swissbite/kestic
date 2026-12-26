@@ -5,11 +5,13 @@ You never edit the author's working tree, commit, or push; you may use fresh tem
 temp restic repositories (password only via environment), and a disposable detached `/tmp` worktree
 for executable proofs (cleaned up on exit).
 
-**Change:** `git diff {{BASE}}...HEAD` in the current worktree.
+**Code-review mode only** (`{{BASE}}` and `{{DOSSIER}}` omitted in contract mode):
+- **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
+- **Mechanical dossier (`scripts/review-dossier.sh {{BASE}}`):**
+{{DOSSIER}}
+
 **Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/restic-integration.md`, {{SPEC_FILES}}.
-**Mechanical dossier (`scripts/review-dossier.sh {{BASE}}`):**
-{{DOSSIER}}
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
 code against the spec and mechanical dossier.
@@ -66,10 +68,11 @@ Also flag any of the following as `must-fix` with concrete file/line evidence:
   `replace(/<[^>]*>/g, "")`) triggers CodeQL `js/bad-tag-filter` — must use proper DOM/AST
   parsing or text extraction.
 
-## Executable proofs (disposable `/tmp` worktree)
+## Executable proofs (code-review mode only, disposable `/tmp` worktree)
 
-Do not rely on reading alone when execution gives an unambiguous answer. Run both proofs inside
-a disposable detached `/tmp` worktree (`no commit/push`):
+Skip this section in contract mode (no code exists yet). In code-review mode, do not rely on
+reading alone when execution gives an unambiguous answer. Run both proofs inside a disposable
+detached `/tmp` worktree (`no commit/push`):
 
 ```bash
 WT="$(mktemp -d)"

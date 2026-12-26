@@ -455,7 +455,10 @@ KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
 grep -qx 'kestic.agent.readonly=true' "$tmp/podman.log" \
     || fail "review: missing kestic.agent.readonly=true label"
 grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
-    || fail "review: KESTIC_AGENT_READONLY=1 not forwarded to exec"
+    || fail "review: KESTIC_AGENT_READONLY=1 not forwarded to podman run/exec"
+run_ro_count="$(grep -cx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" || true)"
+[[ "$run_ro_count" -ge 2 ]] \
+    || fail "review: expected KESTIC_AGENT_READONLY=1 on both podman run and podman exec (got $run_ro_count)"
 grep -qx 'review' "$tmp/podman.log" \
     || fail "review: did not invoke kestic-agent review"
 
@@ -474,14 +477,24 @@ FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
     KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
     "$here/kestic-agent.sh" review 42 next-release >/dev/null \
     || fail "review: rejected matching running readonly container"
+rm -f "$tmp/podman.log"
+FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" exec true >/dev/null \
+    || fail "exec: rejected running readonly container"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
+    || fail "exec: did not forward KESTIC_AGENT_READONLY=1 on readonly container"
 rm -f "$tmp/started"
 
-# pre-push hook blocks all pushes when KESTIC_AGENT_READONLY=1
+# pre-push hook blocks all pushes when KESTIC_AGENT_READONLY=1 or true
 for ref in refs/heads/agent/issue-42 refs/tags/v1.0.0 refs/heads/main; do
     if printf 'local sha %s remote\n' "$ref" | KESTIC_AGENT_READONLY=1 "$here/git-hooks/pre-push" 2>/dev/null; then
         fail "pre-push: allowed push to $ref under KESTIC_AGENT_READONLY=1"
     fi
 done
+if printf 'local sha refs/heads/agent/issue-42 remote\n' | KESTIC_AGENT_READONLY=true "$here/git-hooks/pre-push" 2>/dev/null; then
+    fail "pre-push: allowed push under KESTIC_AGENT_READONLY=true"
+fi
 if printf 'local sha refs/heads/agent/issue-42 remote\n' | env -u KESTIC_AGENT_READONLY "$here/git-hooks/pre-push" 2>/dev/null; then
     :
 else
@@ -539,6 +552,12 @@ fi
 if [[ -e "$review_inner_tmp/gh.log" ]] && grep -q 'PATCH' "$review_inner_tmp/gh.log"; then
     fail "kestic-agent-inner.sh review: must not PATCH issue status"
 fi
+grep -q 'pull/42/head:refs/remotes/origin/pr/42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit PR fetch refspec"
+grep -q 'kestic-agent thread <issue> 42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing kestic-agent thread <issue> <pr> args"
+grep -q '{{PASS}}' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt should reference {{PASS}}"
 
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2

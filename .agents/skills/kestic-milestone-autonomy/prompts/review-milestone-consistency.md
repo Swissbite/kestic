@@ -148,8 +148,8 @@ State the active lens (`{{LENS}}`), scope (`{{SCOPE}}`), and areas inspected, fo
 summary of triaged findings (`must-fix` → clean-up PR before release; `should-fix` / `note` →
 follow-up issue). Account for every relevant flag in `{{DOSSIER}}` (`NET_ASSERTION_DROP`,
 `SUPPRESSIONS_ADDED`, `TEST_COUNT_DROP`, `SPEC_018_CONFLICT`, `LARGE_TEST_REFACTOR`). At the
-milestone end-gate, these lenses feed Pass 2 (`review-challenger.md`, `{{PASS}}` = `2` +
+milestone end-gate, these lenses feed Pass 2 (`review-challenger.md`, `PASS=2` +
 Blind-Spot Map), Pass 3 (`review-re-review.md` + executable proofs), and Pass 4
-(`review-challenger.md`, `{{PASS}}` = `4` + Closing-PR draft fact-check). End with the verdict JSON
+(`review-challenger.md`, `PASS=4` + Closing-PR draft fact-check). End with the verdict JSON
 block from `prompts/README.md` with `"reviewer": "consistency"` and `"head"` set to the resolved
 commit SHA of `origin/{{BRANCH}}`.

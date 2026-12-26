@@ -4,39 +4,28 @@
 #
 # Generates a short factual review dossier over a git diff (<base>...HEAD):
 #   1. Assertion delta per deleted/consolidated/modified test file (and src/ #[cfg(test)]).
-#   2. Suppression delta (Rust allow/expect/ignore/cfg_attr, C/C++ diagnostic pragma & NOLINT).
+#   2. Suppression delta (Rust allow/expect/ignore/cfg_attr, C/C++ diagnostic pragma, _Pragma, NOLINT).
 #   3. #[test] count delta per crate (flags any per-crate or total drop).
 #   4. restic 0.18.0 cross-check against docs/spec/verhalten/ ACs requiring 0.18.0 + latest.
 #
 # Usage: scripts/review-dossier.sh [--repo <path>] [--head <ref>] [--json] [<base-or-range>]
-# Exit codes: 0 on success (with or without flags), 2 on invalid arguments or refs.
+# Exit codes: 0 on success (with or without flags), 2 on invalid arguments or refs/git errors.
 
 set -euo pipefail
 
 python3 - "$@" <<'PY'
 import collections
 import json
-import os
 import pathlib
 import re
 import subprocess
 import sys
 
-WORKSPACE_CRATES = {
-    "build-stamp",
-    "core",
-    "daemon",
-    "gui",
-    "i18n",
-    "pdeathsig",
-    "test-support",
-}
-
 RUST_EXTS = {".rs"}
 CPP_EXTS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
 
 ALL_HELPER_RE = re.compile(
-    r"\b(?:restic_versions::all|restic_binaries_all|restic_variants_all|for_variants|for_variants_with)\b"
+    r"\b(?:restic_versions::all|restic_binaries_all|restic_variants_all)\b"
 )
 LATEST_HELPER_RE = re.compile(
     r"\b(?:restic_versions::latest|restic_binaries_latest|restic_variants_latest|latest_restic|latest_variant|for_each_variant|for_each_tagged_variant|for_each_variant_with)\b"
@@ -55,11 +44,16 @@ CPP_PRAGMA_RE = re.compile(
     r"^[ \t]*#[ \t]*pragma[ \t]+(?:GCC|clang)[ \t]+(?:diagnostic[ \t]+ignored|system_header)\b[^\n]*",
     re.MULTILINE,
 )
+CPP_UNDERSCORE_PRAGMA_CONTENT_RE = re.compile(
+    r"^\s*(?:GCC|clang)\s+(?:diagnostic\s+ignored|system_header)\b",
+)
 RUST_TEST_ATTR_RE = re.compile(
-    r"#\s*\[\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*test|cfg_attr\s*\([^]]*,\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*test\s*\))\s*(?:\([^)]*\))?\s*\]",
+    r"#\s*\[\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*test|cfg_attr\s*\([^]]*,\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*test\s*(?:\([^)]*\))?\s*\))\s*(?:\([^)]*\))?\s*\]",
     re.DOTALL,
 )
-CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+CFG_TEST_RE = re.compile(
+    r"#\s*\[\s*cfg\s*\(\s*(?:test|all\s*\(\s*test\b[^)]*\))\s*\)\s*\]"
+)
 FN_DEF_RE = re.compile(r"\b(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(")
 AC_SPEC_RE = re.compile(r"\*\*(AC-[A-Za-z0-9-]+)\*\*")
 DUAL_SPEC_RE = re.compile(
@@ -94,14 +88,19 @@ def git_bytes(repo: str, args: list[str]) -> bytes:
         capture_output=True,
     )
     if proc.returncode != 0:
-        return b""
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        die(f"git {' '.join(args)} failed (rc={proc.returncode}): {err}")
     return proc.stdout
+
+
+def _mask(slice_text: str) -> str:
+    return "".join("\n" if c == "\n" else " " for c in slice_text)
 
 
 def strip_rust(text: str, keep_strings: bool) -> str:
     """Strip Rust comments (including nested block comments) and optionally string contents.
 
-    Preserves all newline characters so line numbers remain 1:1 with the input.
+    Strictly 1:1 character-length-preserving so offsets and line numbers match `text`.
     """
     out: list[str] = []
     n = len(text)
@@ -111,16 +110,17 @@ def strip_rust(text: str, keep_strings: bool) -> str:
         nxt = text[i + 1] if i + 1 < n else ""
         # Line comment
         if ch == "/" and nxt == "/":
+            start = i
             i += 2
             while i < n and text[i] != "\n":
                 i += 1
-            out.append(" ")
+            out.append(_mask(text[start:i]))
             continue
         # Nested block comment
         if ch == "/" and nxt == "*":
+            start = i
             depth = 1
             i += 2
-            out.append(" ")
             while i < n and depth > 0:
                 if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
                     depth += 1
@@ -129,10 +129,8 @@ def strip_rust(text: str, keep_strings: bool) -> str:
                     depth -= 1
                     i += 2
                 else:
-                    if text[i] == "\n":
-                        out.append("\n")
                     i += 1
-            out.append(" ")
+            out.append(_mask(text[start:i]))
             continue
         # Raw string literal: r#"..."#, br#"..."#, cr#"..."#
         raw_prefix_len = 0
@@ -154,16 +152,11 @@ def strip_rust(text: str, keep_strings: bool) -> str:
                     i = j + 1
                     end = text.find(end_marker, i)
                     if end == -1:
-                        raw_slice = text[start:]
                         i = n
                     else:
-                        end_i = end + len(end_marker)
-                        raw_slice = text[start:end_i]
-                        i = end_i
-                    if keep_strings:
-                        out.append(raw_slice)
-                    else:
-                        out.append('"' + "".join("\n" if c == "\n" else " " for c in raw_slice) + '"')
+                        i = end + len(end_marker)
+                    raw_slice = text[start:i]
+                    out.append(raw_slice if keep_strings else _mask(raw_slice))
                     continue
         # Byte/C string prefix
         if ch in ("b", "c") and nxt == '"':
@@ -179,11 +172,8 @@ def strip_rust(text: str, keep_strings: bool) -> str:
                         i += 1
                         break
                     i += 1
-                s_slice = text[start:i]
-                if keep_strings:
-                    out.append(s_slice)
-                else:
-                    out.append('"' + "".join("\n" if c == "\n" else " " for c in s_slice) + '"')
+                s_slice = text[start : min(i, n)]
+                out.append(s_slice if keep_strings else _mask(s_slice))
                 continue
         # Normal string literal
         if ch == '"':
@@ -197,24 +187,22 @@ def strip_rust(text: str, keep_strings: bool) -> str:
                     i += 1
                     break
                 i += 1
-            s_slice = text[start:i]
-            if keep_strings:
-                out.append(s_slice)
-            else:
-                out.append('"' + "".join("\n" if c == "\n" else " " for c in s_slice) + '"')
+            s_slice = text[start : min(i, n)]
+            out.append(s_slice if keep_strings else _mask(s_slice))
             continue
         # Char literal vs lifetime ('a, 'static)
         if ch == "'":
             if i + 1 < n and text[i + 1] == "\\":
-                # Escaped char literal: '\'', '\\', '\x41', '\u{...}'
-                end = text.find("'", i + 2)
+                # Skip the escaped character (handles '\'' and '\\' properly).
+                end = text.find("'", i + 3)
                 if end != -1 and end - i <= 12 and "\n" not in text[i:end]:
-                    out.append(" " if not keep_strings else text[i : end + 1])
+                    c_slice = text[i : end + 1]
+                    out.append(c_slice if keep_strings else _mask(c_slice))
                     i = end + 1
                     continue
             elif i + 2 < n and text[i + 2] == "'":
-                # Single-char literal: 'a', '"', etc.
-                out.append(" " if not keep_strings else text[i : i + 3])
+                c_slice = text[i : i + 3]
+                out.append(c_slice if keep_strings else _mask(c_slice))
                 i += 3
                 continue
             out.append(ch)
@@ -225,10 +213,11 @@ def strip_rust(text: str, keep_strings: bool) -> str:
     return "".join(out)
 
 
-def scan_cpp(text: str) -> tuple[str, list[tuple[int, str]]]:
-    """Return (code_without_comments_or_strings, nolint_comments)."""
+def scan_cpp(text: str) -> tuple[str, list[tuple[int, str]], list[tuple[int, str]]]:
+    """Return (code_without_comments_or_strings, nolint_comments, underscore_pragmas)."""
     out: list[str] = []
     nolints: list[tuple[int, str]] = []
+    u_pragmas: list[tuple[int, str]] = []
     n = len(text)
     i = 0
     line = 1
@@ -274,9 +263,33 @@ def scan_cpp(text: str) -> tuple[str, list[tuple[int, str]]]:
                     if end != -1:
                         raw_slice = text[i : end + len(end_marker)]
                         line += raw_slice.count("\n")
-                        out.append('"' + "".join("\n" if c == "\n" else " " for c in raw_slice) + '"')
+                        out.append(_mask(raw_slice))
                         i = end + len(end_marker)
                         continue
+        # C99/C++11 _Pragma("GCC diagnostic ignored ...")
+        if text.startswith("_Pragma", i):
+            prev = text[i - 1] if i > 0 else ""
+            after_kw = i + 7
+            if not (prev.isalnum() or prev == "_") and (after_kw == n or not (text[after_kw].isalnum() or text[after_kw] == "_")):
+                m = re.match(r'\s*\(\s*"((?:\\.|[^"\\])*)"\s*\)', text[after_kw:])
+                if m:
+                    raw_arg = m.group(1)
+                    unescaped = raw_arg.replace('\\"', '"').replace("\\\\", "\\")
+                    if CPP_UNDERSCORE_PRAGMA_CONTENT_RE.match(unescaped):
+                        snippet = re.sub(r"\s+", " ", text[i : after_kw + m.end()]).strip()
+                        u_pragmas.append((line, snippet))
+                    consumed = text[i : after_kw + m.end()]
+                    line += consumed.count("\n")
+                    out.append(_mask(consumed))
+                    i = after_kw + m.end()
+                    continue
+        # C++14 digit separator (e.g. 1'000, 0xFF'AA) is not a char literal
+        if ch == "'":
+            prev = text[i - 1] if i > 0 else ""
+            if prev.isalnum() and nxt.isalnum():
+                out.append(ch)
+                i += 1
+                continue
         if ch in ('"', "'"):
             quote = ch
             i += 1
@@ -300,7 +313,7 @@ def scan_cpp(text: str) -> tuple[str, list[tuple[int, str]]]:
             line += 1
         out.append(ch)
         i += 1
-    return "".join(out), nolints
+    return "".join(out), nolints, u_pragmas
 
 
 def is_test_file(path: str) -> bool:
@@ -317,45 +330,67 @@ def is_test_file(path: str) -> bool:
 
 def crate_of(path: str) -> str:
     parts = pathlib.PurePosixPath(path).parts
-    if not parts:
-        return "root"
-    if parts[0] in WORKSPACE_CRATES:
-        return parts[0]
-    return parts[0]
+    return parts[0] if parts else "root"
 
 
-def extract_brace_block(code: str, start_pos: int) -> tuple[str, int] | None:
-    """From start_pos, find the next '{' and return (block_text, end_index)."""
-    brace = code.find("{", start_pos)
-    semi = code.find(";", start_pos)
-    if brace == -1 or (semi != -1 and semi < brace):
+def extract_brace_block(code: str, start_pos: int) -> tuple[int, int] | None:
+    """From start_pos, find the next top-level '{' and return (brace_start, end_index).
+
+    Ignores ';' inside parentheses or brackets so parameter array types like `[u8; 4]`
+    do not abort function scanning.
+    """
+    n = len(code)
+    i = start_pos
+    paren_depth = 0
+    bracket_depth = 0
+    brace = -1
+    while i < n:
+        c = code[i]
+        if c == "(":
+            paren_depth += 1
+        elif c == ")":
+            paren_depth = max(0, paren_depth - 1)
+        elif c == "[":
+            bracket_depth += 1
+        elif c == "]":
+            bracket_depth = max(0, bracket_depth - 1)
+        elif c == ";" and paren_depth == 0 and bracket_depth == 0:
+            return None
+        elif c == "{" and paren_depth == 0 and bracket_depth == 0:
+            brace = i
+            break
+        i += 1
+    if brace == -1:
         return None
     depth = 0
     i = brace
-    n = len(code)
     while i < n:
         if code[i] == "{":
             depth += 1
         elif code[i] == "}":
             depth -= 1
             if depth == 0:
-                return code[brace : i + 1], i + 1
+                return brace, i + 1
         i += 1
-    return code[brace:], n
+    return brace, n
 
 
-def extract_cfg_test_code(code: str) -> str:
-    chunks: list[str] = []
+def extract_cfg_test_spans(no_str_code: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
     pos = 0
-    for m in CFG_TEST_RE.finditer(code):
+    for m in CFG_TEST_RE.finditer(no_str_code):
         if m.start() < pos:
             continue
-        blk = extract_brace_block(code, m.end())
+        blk = extract_brace_block(no_str_code, m.end())
         if blk is not None:
-            text, end_idx = blk
-            chunks.append(text)
+            start, end_idx = blk
+            spans.append((start, end_idx))
             pos = end_idx
-    return "\n".join(chunks)
+    return spans
+
+
+def slice_spans(code: str, spans: list[tuple[int, int]]) -> str:
+    return "\n".join(code[s:e] for s, e in spans)
 
 
 def count_assertions(code_no_strings: str, code_with_strings: str) -> dict[str, int]:
@@ -381,20 +416,17 @@ def extract_suppressions(path: str, text: str) -> list[tuple[int, str]]:
             snippet = re.sub(r"\s+", " ", m.group(0)).strip()
             hits.append((line, snippet))
     elif ext in CPP_EXTS:
-        stripped, nolints = scan_cpp(text)
+        stripped, nolints, u_pragmas = scan_cpp(text)
         for m in CPP_PRAGMA_RE.finditer(stripped):
             line = stripped.count("\n", 0, m.start()) + 1
             snippet = re.sub(r"\s+", " ", m.group(0)).strip()
             hits.append((line, snippet))
         for line, comment in nolints:
             hits.append((line, re.sub(r"\s+", " ", comment).strip()))
+        for line, pragma in u_pragmas:
+            hits.append((line, pragma))
     hits.sort(key=lambda x: (x[0], x[1]))
     return hits
-
-
-def count_tests(text: str) -> int:
-    stripped = strip_rust(text, keep_strings=False)
-    return len(RUST_TEST_ATTR_RE.findall(stripped))
 
 
 def parse_spec_018_acs(repo: str, head_sha: str) -> set[str]:
@@ -422,29 +454,52 @@ def extract_ac_ids(name: str, context: str) -> set[str]:
     return ids
 
 
-def parse_rust_functions(raw_text: str) -> dict[str, dict[str, object]]:
-    stripped = strip_rust(raw_text, keep_strings=False)
+def parse_rust_functions(raw_text: str, no_str_code: str) -> tuple[list[dict[str, object]], set[str]]:
+    """Parse Rust functions (preserving duplicates by occurrence index) and file-local `all` wrappers."""
     raw_lines = raw_text.splitlines()
-    funcs: dict[str, dict[str, object]] = {}
-    for m in FN_DEF_RE.finditer(stripped):
+    raw_funcs: list[dict[str, object]] = []
+    occ: collections.Counter[str] = collections.Counter()
+    local_all_wrappers: set[str] = set()
+
+    for m in FN_DEF_RE.finditer(no_str_code):
         fname = m.group(1)
-        blk = extract_brace_block(stripped, m.end())
+        blk = extract_brace_block(no_str_code, m.end())
         if blk is None:
             continue
-        body, _ = blk
-        line_no = stripped.count("\n", 0, m.start()) + 1
-        # Collect up to 6 preceding doc/comment lines for AC IDs.
+        start, end_idx = blk
+        body = no_str_code[start:end_idx]
+        line_no = no_str_code.count("\n", 0, m.start()) + 1
         doc_start = max(0, line_no - 7)
         doc_text = "\n".join(raw_lines[doc_start : line_no - 1])
         all_hits = ALL_HELPER_RE.findall(body)
-        latest_hits = LATEST_HELPER_RE.findall(body)
-        funcs[fname] = {
-            "line": line_no,
-            "all": all_hits,
-            "latest": latest_hits,
-            "acs": extract_ac_ids(fname, doc_text + "\n" + body),
-        }
-    return funcs
+        if all_hits and not fname.startswith("ac_"):
+            local_all_wrappers.add(fname)
+        raw_funcs.append(
+            {
+                "name": fname,
+                "occurrence": occ[fname],
+                "line": line_no,
+                "body": body,
+                "all": all_hits,
+                "latest": LATEST_HELPER_RE.findall(body),
+                "acs": extract_ac_ids(fname, doc_text + "\n" + body),
+            }
+        )
+        occ[fname] += 1
+
+    # Second pass: count calls to file-local wrappers that invoke `*_all`.
+    if local_all_wrappers:
+        wrap_re = re.compile(r"\b(" + "|".join(re.escape(w) for w in sorted(local_all_wrappers)) + r")\s*\(")
+        for fn in raw_funcs:
+            calls = wrap_re.findall(fn["body"])  # type: ignore[arg-type]
+            if calls:
+                extra = [c for c in calls if c != fn["name"]]
+                if extra:
+                    fn["all"] = list(fn["all"]) + extra  # type: ignore[arg-type]
+
+    for fn in raw_funcs:
+        fn.pop("body", None)
+    return raw_funcs, local_all_wrappers
 
 
 def resolve_refs(repo: str, head_arg: str, range_arg: str | None) -> tuple[str, str, str, str]:
@@ -534,23 +589,28 @@ def read_blobs(repo: str, specs: list[str]) -> dict[str, str]:
         capture_output=True,
     )
     if proc.returncode != 0:
-        return {}
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        die(f"git cat-file --batch failed (rc={proc.returncode}): {err}")
     data = proc.stdout
     out: dict[str, str] = {}
     pos = 0
     for spec in unique:
         nl = data.find(b"\n", pos)
         if nl == -1:
-            break
+            die(f"truncated git cat-file --batch output reading {spec!r}")
         header = data[pos:nl].decode("utf-8", "replace")
         pos = nl + 1
         parts = header.split()
         if len(parts) >= 3 and parts[1] == "blob" and parts[2].isdigit():
             size = int(parts[2])
+            if pos + size > len(data):
+                die(f"truncated blob payload reading {spec!r}")
             out[spec] = data[pos : pos + size].decode("utf-8", "replace")
-            pos += size + 1  # trailing newline after blob payload
-        else:
+            pos += size + 1
+        elif len(parts) >= 2 and parts[1] == "missing":
             out[spec] = ""
+        else:
+            die(f"unexpected git cat-file --batch header for {spec!r}: {header!r}")
     return out
 
 
@@ -590,7 +650,6 @@ def parse_args(argv: list[str]) -> tuple[str, str, bool, str | None]:
             i += 2
             continue
         if arg.startswith("-"):
-            # Could be option-like ref after `--` or unknown flag; always reject with exit 2.
             die(f"unknown option or option-like ref: {arg!r}")
         if range_arg is not None:
             die(f"unexpected extra argument: {arg!r}")
@@ -659,6 +718,135 @@ def render_markdown(dossier: dict[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def detect_018_downgrades(
+    spec_018_acs: set[str],
+    before_funcs: dict[str, list[dict[str, object]]],
+    after_funcs: dict[str, list[dict[str, object]]],
+    file_texts: dict[str, tuple[str, str]],
+    before_file_helpers: dict[str, tuple[int, int]],
+    after_file_helpers: dict[str, tuple[int, int]],
+) -> list[dict[str, object]]:
+    downgrades: list[dict[str, object]] = []
+    files_with_fn_downgrade: set[str] = set()
+
+    # Pass A: same-file match by (path, name, occurrence).
+    unmatched_before: list[tuple[str, dict[str, object]]] = []
+    matched_after_keys: set[tuple[str, str, int]] = set()
+    after_index: dict[tuple[str, str, int], dict[str, object]] = {}
+    for path, fns in after_funcs.items():
+        for fn in fns:
+            after_index[(path, str(fn["name"]), int(fn["occurrence"]))] = fn  # type: ignore[arg-type]
+
+    for path, fns in sorted(before_funcs.items()):
+        for old_fn in fns:
+            old_all = sorted(set(old_fn["all"]))  # type: ignore[arg-type]
+            if not old_all:
+                continue
+            key = (path, str(old_fn["name"]), int(old_fn["occurrence"]))  # type: ignore[arg-type]
+            new_fn = after_index.get(key)
+            if new_fn is not None:
+                matched_after_keys.add(key)
+                if new_fn["all"]:
+                    continue
+                new_latest = sorted(set(new_fn["latest"]))  # type: ignore[arg-type]
+                if new_latest:
+                    candidate_acs = set(old_fn["acs"]) | set(new_fn["acs"])  # type: ignore[arg-type]
+                    downgrades.append(
+                        {
+                            "file": path,
+                            "line": new_fn["line"],
+                            "function": old_fn["name"],
+                            "kind": "in-file",
+                            "from_helpers": old_all,
+                            "to_helpers": new_latest,
+                            "spec_acs": sorted(candidate_acs & spec_018_acs),
+                        }
+                    )
+                    files_with_fn_downgrade.add(path)
+                else:
+                    unmatched_before.append((path, old_fn))
+            else:
+                unmatched_before.append((path, old_fn))
+
+    # Build pool of unmatched `after` functions across all files keyed by name.
+    unmatched_after_by_name: dict[str, list[tuple[str, dict[str, object]]]] = collections.defaultdict(list)
+    for path, fns in sorted(after_funcs.items()):
+        for fn in fns:
+            key = (path, str(fn["name"]), int(fn["occurrence"]))  # type: ignore[arg-type]
+            if key not in matched_after_keys:
+                unmatched_after_by_name[str(fn["name"])].append((path, fn))
+
+    # Pass B: cross-file moves and deleted-or-renamed `all`-version tests.
+    for old_path, old_fn in unmatched_before:
+        fname = str(old_fn["name"])
+        old_all = sorted(set(old_fn["all"]))  # type: ignore[arg-type]
+        candidates = unmatched_after_by_name.get(fname, [])
+        # Prefer a candidate that still has `all` (lossless cross-file move).
+        kept_idx = next((i for i, (_, cf) in enumerate(candidates) if cf["all"]), None)
+        if kept_idx is not None:
+            candidates.pop(kept_idx)
+            continue
+        # Next prefer a candidate that moved to `latest` (cross-file downgrade).
+        lat_idx = next((i for i, (_, cf) in enumerate(candidates) if cf["latest"]), None)
+        if lat_idx is not None:
+            new_path, new_fn = candidates.pop(lat_idx)
+            candidate_acs = set(old_fn["acs"]) | set(new_fn["acs"])  # type: ignore[arg-type]
+            downgrades.append(
+                {
+                    "file": new_path,
+                    "line": new_fn["line"],
+                    "function": fname,
+                    "kind": "cross-file" if new_path != old_path else "in-file",
+                    "from_helpers": old_all,
+                    "to_helpers": sorted(set(new_fn["latest"])),  # type: ignore[arg-type]
+                    "spec_acs": sorted(candidate_acs & spec_018_acs),
+                }
+            )
+            files_with_fn_downgrade.add(old_path)
+            files_with_fn_downgrade.add(new_path)
+            continue
+        # Only report deleted-or-renamed if the file lost `all` calls (not a rename preserving `all`).
+        b_all, _ = before_file_helpers.get(old_path, (0, 0))
+        a_all, a_lat = after_file_helpers.get(old_path, (0, 0))
+        if old_path not in after_file_helpers or a_all < b_all:
+            # If the file itself kept `latest` calls after a rename, Pass C handles it if not skipped.
+            if old_path in after_file_helpers and a_lat > 0 and old_fn["acs"] == set():
+                continue
+            downgrades.append(
+                {
+                    "file": old_path,
+                    "line": old_fn["line"],
+                    "function": fname,
+                    "kind": "deleted-or-renamed",
+                    "from_helpers": old_all,
+                    "to_helpers": ["<removed>"],
+                    "spec_acs": sorted(set(old_fn["acs"]) & spec_018_acs),  # type: ignore[arg-type]
+                }
+            )
+            files_with_fn_downgrade.add(old_path)
+
+    # Pass C: per-file fallback for renamed tests where file dropped `all` and gained `latest`.
+    for path, (b_all, _b_lat) in sorted(before_file_helpers.items()):
+        if path in files_with_fn_downgrade:
+            continue
+        a_all, a_lat = after_file_helpers.get(path, (0, 0))
+        if b_all > a_all and a_lat > 0:
+            old_t, new_t = file_texts.get(path, ("", ""))
+            matched_acs = sorted(extract_ac_ids("", old_t + "\n" + new_t) & spec_018_acs)
+            downgrades.append(
+                {
+                    "file": path,
+                    "line": 1,
+                    "function": "<file-level>",
+                    "kind": "in-file",
+                    "from_helpers": ["all"],
+                    "to_helpers": ["latest"],
+                    "spec_acs": matched_acs,
+                }
+            )
+    return downgrades
+
+
 def main() -> None:
     repo, head_arg, as_json, range_arg = parse_args(sys.argv[1:])
     if not pathlib.Path(repo).is_dir():
@@ -679,8 +867,9 @@ def main() -> None:
 
     crate_tests: dict[str, dict[str, int]] = collections.defaultdict(lambda: {"before": 0, "after": 0, "net": 0})
 
-    before_funcs_by_name: dict[str, list[tuple[str, dict[str, object]]]] = collections.defaultdict(list)
-    after_funcs_by_name: dict[str, list[tuple[str, dict[str, object]]]] = collections.defaultdict(list)
+    before_funcs: dict[str, list[dict[str, object]]] = {}
+    after_funcs: dict[str, list[dict[str, object]]] = {}
+    file_texts: dict[str, tuple[str, str]] = {}
     before_file_helpers: dict[str, tuple[int, int]] = {}
     after_file_helpers: dict[str, tuple[int, int]] = {}
 
@@ -713,12 +902,15 @@ def main() -> None:
             removed_ctr = old_ctr - new_ctr
             sup_added += sum(added_ctr.values())
             sup_removed += sum(removed_ctr.values())
-            # Report exact file:line for newly added occurrences.
             remaining_to_report = added_ctr.copy()
-            for line, snippet in new_sup:
+            new_sites: list[dict[str, object]] = []
+            # Iterate in reverse so duplicate added suppressions report the later line.
+            for line, snippet in reversed(new_sup):
                 if remaining_to_report[snippet] > 0:
-                    sup_added_sites.append({"file": path, "line": line, "snippet": snippet})
+                    new_sites.append({"file": path, "line": line, "snippet": snippet})
                     remaining_to_report[snippet] -= 1
+            new_sites.sort(key=lambda x: (int(x["line"]), str(x["snippet"])))  # type: ignore[arg-type]
+            sup_added_sites.extend(new_sites)
 
         if ext not in RUST_EXTS:
             continue
@@ -733,13 +925,15 @@ def main() -> None:
             new_scope_str = strip_rust(new_text, keep_strings=True) if new_text else ""
             relevant = True
         else:
-            old_scope_no = extract_cfg_test_code(old_no_str) if old_no_str else ""
-            new_scope_no = extract_cfg_test_code(new_no_str) if new_no_str else ""
-            old_with_str = strip_rust(old_text, keep_strings=True) if old_text and old_scope_no else ""
-            new_with_str = strip_rust(new_text, keep_strings=True) if new_text and new_scope_no else ""
-            old_scope_str = extract_cfg_test_code(old_with_str) if old_with_str else ""
-            new_scope_str = extract_cfg_test_code(new_with_str) if new_with_str else ""
-            relevant = bool(old_scope_no or new_scope_no)
+            old_spans = extract_cfg_test_spans(old_no_str) if old_no_str else []
+            new_spans = extract_cfg_test_spans(new_no_str) if new_no_str else []
+            old_scope_no = slice_spans(old_no_str, old_spans) if old_spans else ""
+            new_scope_no = slice_spans(new_no_str, new_spans) if new_spans else ""
+            old_with_str = strip_rust(old_text, keep_strings=True) if old_spans else ""
+            new_with_str = strip_rust(new_text, keep_strings=True) if new_spans else ""
+            old_scope_str = slice_spans(old_with_str, old_spans) if old_spans else ""
+            new_scope_str = slice_spans(new_with_str, new_spans) if new_spans else ""
+            relevant = bool(old_spans or new_spans)
 
         if relevant:
             b_cnt = count_assertions(old_scope_no, old_scope_str)
@@ -768,76 +962,29 @@ def main() -> None:
             crate_tests[cr]["after"] += new_t
             crate_tests[cr]["net"] = crate_tests[cr]["after"] - crate_tests[cr]["before"]
 
-        # Check 4: Collect restic 0.18.0 helper info
-        if test_file:
+        # Check 4: Collect restic 0.18.0 helper info across all changed .rs files (incl. src/ #[cfg(test)])
+        if old_text or new_text:
+            file_texts[path] = (old_text, new_text)
             if old_text:
-                before_file_helpers[path] = (
-                    len(ALL_HELPER_RE.findall(old_no_str)),
-                    len(LATEST_HELPER_RE.findall(old_no_str)),
-                )
-                for fn_name, info in parse_rust_functions(old_text).items():
-                    before_funcs_by_name[fn_name].append((path, info))
+                fns, wrappers = parse_rust_functions(old_text, old_no_str)
+                before_funcs[path] = fns
+                extra_all = sum(len(fn["all"]) for fn in fns) if wrappers else len(ALL_HELPER_RE.findall(old_no_str))
+                before_file_helpers[path] = (extra_all, len(LATEST_HELPER_RE.findall(old_no_str)))
             if new_text:
-                after_file_helpers[path] = (
-                    len(ALL_HELPER_RE.findall(new_no_str)),
-                    len(LATEST_HELPER_RE.findall(new_no_str)),
-                )
-                for fn_name, info in parse_rust_functions(new_text).items():
-                    after_funcs_by_name[fn_name].append((path, info))
+                fns, wrappers = parse_rust_functions(new_text, new_no_str)
+                after_funcs[path] = fns
+                extra_all = sum(len(fn["all"]) for fn in fns) if wrappers else len(ALL_HELPER_RE.findall(new_no_str))
+                after_file_helpers[path] = (extra_all, len(LATEST_HELPER_RE.findall(new_no_str)))
 
-    # Resolve Check 4 downgrades (in-file and cross-file consolidations).
     spec_018_acs = parse_spec_018_acs(repo, head_sha)
-    downgrades: list[dict[str, object]] = []
-    seen_funcs: set[str] = set()
-    for fn_name, old_entries in sorted(before_funcs_by_name.items()):
-        old_all_helpers = sorted({h for _, info in old_entries for h in info["all"]})  # type: ignore[index]
-        if not old_all_helpers:
-            continue
-        new_entries = after_funcs_by_name.get(fn_name, [])
-        if not new_entries:
-            continue
-        new_has_all = any(bool(info["all"]) for _, info in new_entries)  # type: ignore[index]
-        if new_has_all:
-            continue
-        new_latest_helpers = sorted({h for _, info in new_entries for h in info["latest"]})  # type: ignore[index]
-        if not new_latest_helpers:
-            continue
-        old_paths = {p for p, _ in old_entries}
-        new_path, new_info = new_entries[0]
-        kind = "in-file" if new_path in old_paths else "cross-file"
-        candidate_acs: set[str] = set(new_info["acs"])  # type: ignore[arg-type]
-        for _, old_info in old_entries:
-            candidate_acs.update(old_info["acs"])  # type: ignore[arg-type]
-        matched_spec_acs = sorted(candidate_acs & spec_018_acs)
-        downgrades.append(
-            {
-                "file": new_path,
-                "line": new_info["line"],
-                "function": fn_name,
-                "kind": kind,
-                "from_helpers": old_all_helpers,
-                "to_helpers": new_latest_helpers,
-                "spec_acs": matched_spec_acs,
-            }
-        )
-        seen_funcs.add(fn_name)
-
-    # Fallback: file-level downgrade if function names changed completely.
-    if not seen_funcs:
-        for path, (b_all, b_lat) in sorted(before_file_helpers.items()):
-            a_all, a_lat = after_file_helpers.get(path, (0, 0))
-            if b_all > a_all and a_lat > b_lat:
-                downgrades.append(
-                    {
-                        "file": path,
-                        "line": 1,
-                        "function": "<file-level>",
-                        "kind": "in-file",
-                        "from_helpers": ["all"],
-                        "to_helpers": ["latest"],
-                        "spec_acs": [],
-                    }
-                )
+    downgrades = detect_018_downgrades(
+        spec_018_acs,
+        before_funcs,
+        after_funcs,
+        file_texts,
+        before_file_helpers,
+        after_file_helpers,
+    )
 
     total_test_before = sum(c["before"] for c in crate_tests.values())
     total_test_after = sum(c["after"] for c in crate_tests.values())

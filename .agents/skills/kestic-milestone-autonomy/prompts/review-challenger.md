@@ -6,6 +6,8 @@ or push).
 
 **Pass:** `{{PASS}}` (`2` = Challenger 1 + Blind-Spot Map; `4` = Challenger 2 + PR-Text Fact-Check).
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
+**Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
+**Spec to read:** `AGENTS.md`, `docs/spec/restic-integration.md`, {{SPEC_FILES}}.
 **Mechanical dossier:**
 {{DOSSIER}}
 **Prior findings to verify:**

@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-if [[ "${KESTIC_AGENT_READONLY:-0}" == 1 ]]; then
+if [[ "${KESTIC_AGENT_READONLY:-0}" == 1 || "${KESTIC_AGENT_READONLY:-0}" == true ]]; then
     echo "pre-push: read-only review mode forbids pushing" >&2
     exit 1
 fi

@@ -69,8 +69,8 @@ Fill in only the placeholders required by the prompt:
 - `{{SCREENSHOTS}}` — PNG paths for `review-ui.md`.
 - `{{CONTRACT}}` — story contract text for `review-break-it.md` in contract mode (no `{{BASE}}`,
   answers with `"head": null`).
-- `{{PASS}}` (`2` | `4`), `{{PRIOR_FINDINGS}}`, `{{PR_DRAFT}}` (Pass 4 only) —
-  `review-challenger.md`.
+- `{{PASS}}` (`2` | `4`), `{{STORIES}}`, `{{SPEC_FILES}}`, `{{PRIOR_FINDINGS}}`, `{{PR_DRAFT}}`
+  (Pass 4 only) — `review-challenger.md`.
 - `{{BLIND_SPOT_MAP}}`, `{{PRIOR_FINDINGS}}` — `review-re-review.md`.
 - `{{MILESTONE}}`, `{{BRANCH}}`, `{{START}}`, `{{GH_MILESTONE}}` — `auditor.md`.
 - `{{START}}`, `{{BRANCH}}`, `{{SCOPE}}` (`standard` | `full`), `{{LENS}}` (`spec-adr` |

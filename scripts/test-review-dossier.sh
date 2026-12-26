@@ -443,7 +443,308 @@ assert_py "extra: merge-base ignores upstream-only additions, >500 src tests.rs 
 md="$("$dossier" --repo "$r" --head feat main)" || fail "markdown mode failed"
 grep -q 'LARGE_TEST_REFACTOR' <<< "$md" || fail "markdown mode missing LARGE_TEST_REFACTOR"
 
-# --- 8. justfile _static-checks wiring ---------------------------------------
+# --- 8. Regression fixtures for Pass 1/Pass 2 findings -----------------------
+
+# F1: for_variants(restic_variants_latest()) -> for_each_variant() is NOT a downgrade;
+# local wrapper calling restic_variants_all() downgraded to restic_variants_latest() IS flagged.
+r="$tmp/reg-f1"
+init_repo "$r"
+mkdir -p "$r/docs/spec/verhalten" "$r/daemon/tests/it"
+cat > "$r/docs/spec/verhalten/backup.md" <<'MD'
+- **AC-M6-17-1** (#152) – foo · Test: Integration (0.18.0 and latest version)
+MD
+cat > "$r/daemon/tests/it/a.rs" <<'RS'
+fn local_all_variants() -> Vec<ResticVariant> {
+    restic_variants_all(VersionDependent::Other)
+}
+#[test]
+fn ac_m6_17_1_local_wrapper() {
+    for_variants_with(local_all_variants(), root, start, |f, v| {});
+}
+#[test]
+fn latest_only_refactor() {
+    for_variants(restic_variants_latest(), root, "b", tree, |f, v| {});
+}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/daemon/tests/it/a.rs" <<'RS'
+#[test]
+fn ac_m6_17_1_local_wrapper() {
+    for_variants_with(restic_variants_latest(), root, start, |f, v| {});
+}
+#[test]
+fn latest_only_refactor() {
+    for_each_variant(root, "b", tree, |f, v| {});
+}
+RS
+commit_all "$r" "refactor"
+out="$(run_json "$r" main)"
+assert_py "reg F1: local wrapper downgrade flagged, latest-only refactor not flagged" "$out" \
+    "len(d['restic_018_check']['downgrades']) == 1 and d['restic_018_check']['downgrades'][0]['function'] == 'ac_m6_17_1_local_wrapper' and 'SPEC_018_CONFLICT' in d['flags']"
+
+# F2: src/ #[cfg(test)] restic_versions::all downgrade (e.g. test-support/src/repo_template.rs)
+r="$tmp/reg-f2"
+init_repo "$r"
+mkdir -p "$r/docs/spec/verhalten" "$r/test-support/src"
+cat > "$r/docs/spec/verhalten/backup.md" <<'MD'
+- **AC-M6-17-1** (#152) – foo · Test: Integration (0.18.0 and latest version)
+MD
+cat > "$r/test-support/src/repo_template.rs" <<'RS'
+pub fn prod() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ac_m6_17_1_tpl() {
+        for _ in restic_versions::all(VersionDependent::RepositoryFormat) {}
+    }
+}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/test-support/src/repo_template.rs" <<'RS'
+pub fn prod() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ac_m6_17_1_tpl() {
+        for _ in restic_versions::latest() {}
+    }
+}
+RS
+commit_all "$r" "downgrade in src"
+out="$(run_json "$r" main)"
+assert_py "reg F2: src #[cfg(test)] downgrade detected" "$out" \
+    "any(dg['file'] == 'test-support/src/repo_template.rs' and 'AC-M6-17-1' in dg['spec_acs'] for dg in d['restic_018_check']['downgrades']) and 'SPEC_018_CONFLICT' in d['flags']"
+
+# F3: deleted all-version test, per-file renamed fallback alongside another match, duplicate names
+r="$tmp/reg-f3"
+init_repo "$r"
+mkdir -p "$r/docs/spec/verhalten" "$r/core/tests/it" "$r/daemon/tests/it"
+cat > "$r/docs/spec/verhalten/backup.md" <<'MD'
+- **AC-M6-17-1** (#152) – foo · Test: Integration (0.18.0 and latest version)
+- **AC-M7-385-4** (#385) – bar · Test: Integration (restic 0.18.0 + latest)
+MD
+cat > "$r/core/tests/it/a.rs" <<'RS'
+mod m1 {
+    #[test]
+    fn ac_m6_17_1_dup() {
+        for _ in restic_versions::all(VersionDependent::Other) {}
+    }
+}
+mod m2 {
+    #[test]
+    fn ac_m6_17_1_dup() {
+        for _ in restic_versions::all(VersionDependent::Other) {}
+    }
+}
+#[test]
+fn ac_m7_385_4_deleted_all() {
+    for _ in restic_versions::all(VersionDependent::Other) {}
+}
+RS
+cat > "$r/daemon/tests/it/b.rs" <<'RS'
+#[test]
+fn ac_m7_385_4_old_name() {
+    for _ in restic_variants_all(VersionDependent::Other) {}
+}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/core/tests/it/a.rs" <<'RS'
+mod m1 {
+    #[test]
+    fn ac_m6_17_1_dup() {
+        for _ in restic_versions::latest() {}
+    }
+}
+mod m2 {
+    #[test]
+    fn ac_m6_17_1_dup() {
+        for _ in restic_versions::all(VersionDependent::Other) {}
+    }
+}
+#[test]
+fn unrelated_new_test() {}
+RS
+cat > "$r/daemon/tests/it/b.rs" <<'RS'
+#[test]
+fn ac_m7_385_4_new_name() {
+    let _ = latest_variant();
+}
+RS
+commit_all "$r" "dup + deleted + renamed"
+out="$(run_json "$r" main)"
+assert_py "reg F3: dup mod, deleted all test, and renamed fallback all flagged" "$out" \
+    "any(dg['function'] == 'ac_m6_17_1_dup' and 'AC-M6-17-1' in dg['spec_acs'] for dg in d['restic_018_check']['downgrades']) and any(dg['function'] == 'ac_m7_385_4_deleted_all' and dg['kind'] == 'deleted-or-renamed' for dg in d['restic_018_check']['downgrades']) and any(dg['file'] == 'daemon/tests/it/b.rs' for dg in d['restic_018_check']['downgrades']) and 'SPEC_018_CONFLICT' in d['flags']"
+
+# F4 & F10: C++14 digit separator + _Pragma("GCC diagnostic ignored ...")
+r="$tmp/reg-f4-f10"
+init_repo "$r"
+mkdir -p "$r/gui/src"
+echo 'void f() {}' > "$r/gui/src/a.cpp"
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/gui/src/a.cpp" <<'CPP'
+int x = 1'000;
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+_Pragma("GCC diagnostic ignored \"-Wsign-compare\"")
+// NOLINT
+void f() {}
+CPP
+commit_all "$r" "cpp digit separator and _Pragma"
+out="$(run_json "$r" main)"
+assert_py "reg F4/F10: C++14 digit separator does not swallow pragma, _Pragma, NOLINT" "$out" \
+    "d['suppressions']['added'] == 3 and 'SUPPRESSIONS_ADDED' in d['flags']"
+
+# F5: unbalanced braces inside strings in #[cfg(test)] must not truncate scope or leak to prod
+r="$tmp/reg-f5"
+init_repo "$r"
+mkdir -p "$r/core/src"
+cat > "$r/core/src/a.rs" <<'RS'
+pub fn prod() {
+    let _k = ["key", "add"];
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let _s = "}}";
+        let _r = r#"}"#;
+        let _k = ["key", "add"];
+    }
+}
+RS
+cat > "$r/core/src/b.rs" <<'RS'
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let _s = "{";
+    }
+}
+pub fn prod() {
+    let _k = ["key", "add"];
+}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/core/src/a.rs" <<'RS'
+pub fn prod() {
+    let _k = ["key", "add"];
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let _s = "}}";
+        let _r = r#"}"#;
+    }
+}
+RS
+cat > "$r/core/src/b.rs" <<'RS'
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let _s = "{";
+    }
+}
+pub fn prod() {}
+RS
+commit_all "$r" "drop test key_add and prod key_add"
+out="$(run_json "$r" main)"
+assert_py "reg F5: unbalanced braces in strings preserve exact cfg(test) scope" "$out" \
+    "d['assertion_delta']['net_total'] == -1 and 'NET_ASSERTION_DROP' in d['flags'] and not any(f['path'] == 'core/src/b.rs' for f in d['assertion_delta']['files'])"
+
+# F6: array param [u8; 4] in function signature must not abort parse_rust_functions
+r="$tmp/reg-f6"
+init_repo "$r"
+mkdir -p "$r/docs/spec/verhalten" "$r/core/tests/it"
+cat > "$r/docs/spec/verhalten/backup.md" <<'MD'
+- **AC-M6-17-1** (#152) – foo · Test: Integration (0.18.0 and latest version)
+MD
+cat > "$r/core/tests/it/arr.rs" <<'RS'
+#[test]
+fn ac_m6_17_1_arr(buf: [u8; 4]) {
+    let _ = buf;
+    for _ in restic_versions::all(VersionDependent::Other) {}
+}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/core/tests/it/arr.rs" <<'RS'
+#[test]
+fn ac_m6_17_1_arr(buf: [u8; 4]) {
+    let _ = buf;
+    for _ in restic_versions::latest() {}
+}
+RS
+commit_all "$r" "downgrade arr fn"
+out="$(run_json "$r" main)"
+assert_py "reg F6: [u8; 4] param still matches function and flags SPEC_018_CONFLICT" "$out" \
+    "any(dg['function'] == 'ac_m6_17_1_arr' and 'AC-M6-17-1' in dg['spec_acs'] for dg in d['restic_018_check']['downgrades']) and 'SPEC_018_CONFLICT' in d['flags']"
+
+# F8: failing git diff causes non-zero exit
+fake_git_dir="$tmp/fake-git"
+mkdir -p "$fake_git_dir"
+cat > "$fake_git_dir/git" <<'GIT'
+#!/usr/bin/env bash
+for arg in "$@"; do
+    if [[ "$arg" == "diff" ]]; then
+        echo "fatal: simulated git diff failure" >&2
+        exit 128
+    fi
+done
+exec /usr/bin/git "$@"
+GIT
+chmod +x "$fake_git_dir/git"
+set +e
+PATH="$fake_git_dir:$PATH" "$dossier" --repo "$r" --json main >/dev/null 2>&1
+rc=$?
+set -e
+[[ "$rc" -ne 0 ]] || fail "reg F8: failing git diff must exit non-zero"
+
+# F9: #[cfg_attr(all(unix, not(miri)), tokio::test(flavor = "multi_thread"))]
+r="$tmp/reg-f9"
+init_repo "$r"
+mkdir -p "$r/core/tests/it"
+cat > "$r/core/tests/it/t.rs" <<'RS'
+#[cfg_attr(all(unix, not(miri)), tokio::test(flavor = "multi_thread"))]
+async fn t1() {}
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+echo '// removed' > "$r/core/tests/it/t.rs"
+commit_all "$r" "remove cfg_attr tokio test"
+out="$(run_json "$r" main)"
+assert_py "reg F9: cfg_attr tokio::test(args) deletion counted and flagged" "$out" \
+    "d['test_counts']['crates']['core']['net'] == -1 and 'TEST_COUNT_DROP' in d['flags']"
+
+# F15: duplicate suppression reports later line; '\'' followed by 'x' handled cleanly
+r="$tmp/reg-f15"
+init_repo "$r"
+mkdir -p "$r/core/src"
+cat > "$r/core/src/lib.rs" <<'RS'
+#[allow(dead_code)]
+pub fn a() {}
+pub fn b() { let _c = '\''; let _d = 'x'; }
+RS
+commit_all "$r" "base"
+git -C "$r" checkout -q -b feat
+cat > "$r/core/src/lib.rs" <<'RS'
+#[allow(dead_code)]
+pub fn a() {}
+pub fn b() { let _c = '\''; let _d = 'x'; }
+#[allow(dead_code)]
+pub fn c() {}
+RS
+commit_all "$r" "add dup suppression"
+out="$(run_json "$r" main)"
+assert_py "reg F15: duplicate suppression reports newly added line 4" "$out" \
+    "d['suppressions']['added'] == 1 and d['suppressions']['added_sites'][0]['line'] == 4"
+
+# --- 9. justfile _static-checks wiring ---------------------------------------
 static_checks="$(sed -n '/^_static-checks:/,/^$/p' "$root/justfile")"
 if ! grep -qF 'scripts/test-review-dossier.sh' <<< "$static_checks"; then
     fail "justfile _static-checks does not invoke scripts/test-review-dossier.sh"

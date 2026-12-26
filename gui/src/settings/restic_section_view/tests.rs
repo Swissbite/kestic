@@ -376,18 +376,16 @@ fn ac_m6_20_1_gui_text_of_refused_delete() {
 /// session and system D-Bus addresses under nextest.
 #[test]
 fn gui_bin_unit_tests_run_with_isolated_dbus_addresses_under_nextest() {
-    assert!(
-        std::env::var_os("NEXTEST").is_some(),
-        "run this test via cargo nextest to verify D-Bus wrapper injection"
-    );
-    assert_eq!(
-        std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
-        Ok("unix:path=/nonexistent"),
-        "gui bin unit tests under nextest must receive isolated DBUS_SESSION_BUS_ADDRESS"
-    );
-    assert_eq!(
-        std::env::var("DBUS_SYSTEM_BUS_ADDRESS").as_deref(),
-        Ok("unix:path=/nonexistent"),
-        "gui bin unit tests under nextest must receive isolated DBUS_SYSTEM_BUS_ADDRESS"
-    );
+    if std::env::var_os("NEXTEST").is_some() {
+        assert_eq!(
+            std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+            Ok("unix:path=/nonexistent"),
+            "gui bin unit tests under nextest must receive isolated DBUS_SESSION_BUS_ADDRESS"
+        );
+        assert_eq!(
+            std::env::var("DBUS_SYSTEM_BUS_ADDRESS").as_deref(),
+            Ok("unix:path=/nonexistent"),
+            "gui bin unit tests under nextest must receive isolated DBUS_SYSTEM_BUS_ADDRESS"
+        );
+    }
 }

@@ -161,12 +161,12 @@ You are the Kestic read-only review agent (\`KESTIC_AGENT_READONLY=1\`). Your as
 
 1. Verify PR #$pr is not from a fork via \`gh pr view $pr --json number,baseRefName,headRefName,headRefOid,isCrossRepository\`. If \`isCrossRepository\` is true, stop and report it.
 2. Never edit the main checkout, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
-3. Fetch \`origin/$base\` and the PR head commit into a detached disposable worktree under \`/tmp\` (\`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; rm -rf "\$WT_TARGET"' EXIT\`). Run \`scripts/review-dossier.sh origin/$base...\$HEAD_OID\` and \`--json\`.
+3. Fetch \`origin/$base\` and the PR head commit (\`git fetch origin "pull/$pr/head:refs/remotes/origin/pr/$pr"\`) into a detached disposable worktree under \`/tmp\` (\`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; rm -rf "\$WT_TARGET"' EXIT\`). Run \`scripts/review-dossier.sh origin/$base...\$HEAD_OID\` and \`--json\`.
 4. Execute the 4-stage fresh sub-session pipeline from \`.agents/skills/kestic-milestone-autonomy/prompts/README.md\`:
    - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion).
-   - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (\`PASS=2\`).
+   - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (fill \`{{PASS}}\` with \`2\`).
    - Pass 3 (Targeted Re-Review): \`review-re-review.md\` (Blind-Spot Map + concurrency/locking races, deleted assertions, mutation checks / repro tests).
-   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (\`PASS=4\`) checking the PR body from \`kestic-agent thread\` sentence by sentence against the dossier and repository facts.
+   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (fill \`{{PASS}}\` with \`4\`) checking the PR body from \`kestic-agent thread <issue> $pr\` (look up the linked issue number first; note \`github-thread.sh\` truncates items past \`ITEM_MAX=6000\`, so cross-check truncated claims directly against the diff and dossier) sentence by sentence against the dossier and repository facts.
 5. Note that \`KESTIC_AGENT_READONLY=1\` + \`pre-push\` is a guardrail against mistakes while the RW token is mounted. Print your final triaged report and verbatim JSON verdicts.
 EOF
 }
