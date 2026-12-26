@@ -7,11 +7,11 @@
 use crate::common;
 
 use common::daemon_rig::{DaemonRig, daemon_paths, start_on_request_rig};
+use common::fixtures::{serve, trust};
 use common::isolation::{
     SYSTEM_PROGRAMS_DIR, latest_variant, restic_variants_latest, run_isolated_test,
     run_isolated_test_with_system_programs,
 };
-use common::release::{serve, trust};
 use common::state_wait::{assert_dbus_error_name, backup_summary, wait_for_state};
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{

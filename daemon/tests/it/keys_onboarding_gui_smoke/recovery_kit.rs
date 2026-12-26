@@ -9,7 +9,7 @@ use common::daemon_rig::{GuiSmokeRig, TestDaemon, TestDaemonOpts, spawn_test_dae
 use common::fakes::{LockableSecretStore, StdFakes};
 use common::fixtures::{add_local_backup, add_local_destination};
 use common::isolation::latest_variant;
-use common::key_flow::logging_restic;
+use common::restic_spy::logging_restic;
 use common::state_wait::{dest_summary, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;

@@ -15,11 +15,10 @@ use common::isolation::{
     ResticVariant, VersionDependent, latest_variant, restic_variants_all, restic_variants_latest,
 };
 use common::restic_spy::ResticWrapper;
-use common::revision::destination_revision;
 use common::run_isolated_test;
 use common::state_wait::{
     CapturedKesticSignal, KesticSignalCollector, assert_dbus_error_name, backup_summary,
-    dest_summary, wait_for_state,
+    dest_summary, destination_revision, wait_for_state,
 };
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, DestinationKind, Source};
@@ -627,7 +626,7 @@ fn ac_m6_19_3_dbus_config_with_parent_segment_loads() {
             )
             .expect("write config");
             let rig: DaemonRig =
-                common::rigs::start_on_request_rig(root, &latest_variant(), "M6S19B", |_| {});
+                common::daemon_rig::start_on_request_rig(root, &latest_variant(), "M6S19B", |_| {});
             let id = DestinationId::parse("sftpdots").expect("id");
             let state = rig.daemon.client.get_state().expect("GetState");
             let dest = state

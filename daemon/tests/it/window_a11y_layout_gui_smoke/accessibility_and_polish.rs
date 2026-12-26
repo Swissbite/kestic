@@ -5,11 +5,10 @@
 //! previews, column header/footer actions, form/dialog polish, and card/tray time parity tests.
 
 use crate::common;
-use common::daemon_rig::DaemonRig;
+use common::daemon_rig::{DaemonRig, GuiSmokeRig as Rig};
 use common::fakes::StdFakes;
 use common::fixtures::add_local_destination;
 use common::isolation::latest_variant;
-use common::rigs::GuiSmokeRig as Rig;
 use common::state_wait::{backup_summary, no_run_conditions, wait_for_state};
 use common::{fetch_dbusmenu_items, run_isolated_test, wait_for_sni_service};
 use kestic_core::model::{Backup, RunConditions, RunStatus};
@@ -730,11 +729,14 @@ struct Card {
 /// successful run, shows the overview in `lang` and returns the card's texts and the tray's
 /// line starting with `tray_prefix`.
 fn card_and_tray(root: &Path, lang: &str, tray_prefix: &str) -> (Card, String) {
-    common::po_translator::set_daemon_language(lang);
-    let smoke_rig =
-        common::rigs::GuiSmokeRig::start_with(root, datetime!(2026-12-01 13:00:00 UTC), |o| {
+    common::fixtures::set_daemon_language(lang);
+    let smoke_rig = common::daemon_rig::GuiSmokeRig::start_with(
+        root,
+        datetime!(2026-12-01 13:00:00 UTC),
+        |o| {
             o.enable_scheduler = false;
-        });
+        },
+    );
     let fakes = &smoke_rig._fakes;
     let rig = &smoke_rig.rig;
     let dest = rig.add_destination("NAS", |_| {});

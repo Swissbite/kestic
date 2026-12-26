@@ -9,8 +9,7 @@ use crate::common;
 use common::daemon_rig::{TestDaemonOpts, TickClock, spawn_test_daemon};
 use common::fakes::{LockableSecretStore, wait_for_notifications};
 use common::fixtures::connect_local_repo;
-use common::revision::UpdateNow;
-use common::state_wait::assert_dbus_error_name;
+use common::state_wait::{UpdateNow, assert_dbus_error_name};
 use common::{
     CapturedKesticSignal, KesticSignalCollector, connect_default_client, find_kestic_binary,
     isolated_secret_store, restic_binaries_latest, run_isolated_test, sandbox_run_config,

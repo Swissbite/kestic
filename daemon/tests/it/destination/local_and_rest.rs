@@ -15,9 +15,9 @@ use common::isolation::{
     VersionDependent, latest_variant, restic_binaries_latest, restic_variants_all,
     restic_variants_latest,
 };
-use common::revision::destination_revision;
 use common::state_wait::{
     CapturedKesticSignal, KesticSignalCollector, UpdateNow, assert_dbus_error_name,
+    destination_revision,
 };
 use common::{isolated_secret_store, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -58,7 +58,7 @@ fn rest(url: &str) -> Destination {
 
 /// A daemon without scheduler and system monitors behind a restic wrapper, in the sandbox `base`.
 fn start_rest_login_rig(root: &Path, base: &str) -> DaemonRig {
-    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
+    common::daemon_rig::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 /// The text of a refused D-Bus call.

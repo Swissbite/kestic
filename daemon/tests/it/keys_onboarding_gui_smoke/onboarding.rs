@@ -6,8 +6,8 @@
 use crate::common;
 use common::daemon_rig::DaemonRig;
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
+use common::fixtures::serve;
 use common::isolation::latest_variant;
-use common::release::serve;
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule, TimeOfDay};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};

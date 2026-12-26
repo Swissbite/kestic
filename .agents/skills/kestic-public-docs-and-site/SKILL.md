@@ -13,7 +13,7 @@ description: Guidelines and build/verification traps for public documentation, t
 
 ## Online & Offline `F1` Handbook (`site/src/content/docs/`)
 
-- **1:1 EN & DE parity:** Every English page under `site/src/content/docs/` must have a matching German page under `site/src/content/docs/de/` (`core/tests/it/m0_s05_deb_packaging/m7_docs_html.rs`). Update both languages in the same PR whenever user-visible behaviour, UI flows, or error guidance change.
+- **1:1 EN & DE parity:** Every English page under `site/src/content/docs/` must have a matching German page under `site/src/content/docs/de/` (`core/tests/it/deb_packaging/docs_html.rs`). Update both languages in the same PR whenever user-visible behaviour, UI flows, or error guidance change.
 - **SPDX header placement:** `site/src/content/docs/**/*.md` is **not** covered by `.reuse/dep5`. Keep `---` on line 1 for Astro frontmatter and place the SPDX header immediately after the closing `---`:
   ```markdown
   <!-- SPDX-FileCopyrightText: 2026 David Däster <david@daester.net> -->
@@ -22,7 +22,7 @@ description: Guidelines and build/verification traps for public documentation, t
 - **Links, anchors & troubleshooting invariants:**
   - Use relative `.md` links or `#anchor` references within the same locale (`site/src/integrations/docs-links.ts`).
   - Avoid empty `<a id="…"></a>` anchors (`site/src/integrations/docs-offline.ts`).
-  - Keep an H2 `<h2 id="<error_kind>">` heading (not `{#id}`, not H3) for every `ErrorKind::ALL` entry in both `site/src/content/docs/troubleshooting/index.md` and `site/src/content/docs/de/troubleshooting/index.md` (`m7_docs_html.rs`).
+  - Keep an H2 `<h2 id="<error_kind>">` heading (not `{#id}`, not H3) for every `ErrorKind::ALL` entry in both `site/src/content/docs/troubleshooting/index.md` and `site/src/content/docs/de/troubleshooting/index.md` (`core/tests/it/deb_packaging/docs_html.rs`).
   - `site/src/integrations/docs-offline.ts` enforces `assertNoBrokenEmphasis` and rejects `<script type="module">` and root-relative URLs with a build error (`assertNoForbiddenMarkup`), so offline templates and Markdown must use `<script is:inline>` and relative links for `file://`.
 
 ## Showcase Site, Verification & Screenshots
@@ -30,7 +30,7 @@ description: Guidelines and build/verification traps for public documentation, t
 - **Post-build i18n verification (`site/src/integrations/site-i18n-verify.ts`):** Runs on `just site` and checks EN/DE/DE-CH routes, `<link rel="alternate" hreflang="…">` (`en`, `de`, `de-CH`, `x-default`), root-only language redirect (`site/src/i18n/language-detect.ts` reading `navigator.languages` + `kestic-lang`), full no-JS fallbacks (static switcher links, direct PNG lightbox links), Swiss orthography on `de-ch`, and bidirectional showcase ↔ handbook cross-links.
 - **Two distinct screenshot manifests:**
   - **Showcase website (`site/src/screenshots.ts`):** Lists light and dark PNGs per locale (`en`, `de`, `de-ch`) with dimensions and crop boxes. `site/src/integrations/screenshots.ts` copies them from `target/smoke-artifacts/` (or `KESTIC_SCREENSHOTS_DIR`) into gitignored `site/public/screenshots/`; never commit generated screenshots.
-  - **AppStream metainfo (`packaging/screenshots.tsv`):** Tab-separated release asset name, GUI smoke PNG filename, and English caption (first row is the default screenshot). `packaging/` is a protected path; adding or editing captions requires running `just pot` and translating them in `po/de/kestic.po` (`scripts/extract-pot.sh`, `i18n/tests/it/m1_s16_i18n.rs`).
+  - **AppStream metainfo (`packaging/screenshots.tsv`):** Tab-separated release asset name, GUI smoke PNG filename, and English caption (first row is the default screenshot). `packaging/` is a protected path; adding or editing captions requires running `just pot` and translating them in `po/de/kestic.po` (`scripts/extract-pot.sh`, `i18n/tests/it/po_catalog_pipeline.rs`).
 - **Build & test commands:**
   - `just site-offline` — runs `pnpm --dir site test` and builds `site/dist-offline/` (`site/astro.offline.config.ts`); works without smoke screenshots.
   - `KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site` — story inner-loop check when full `target/smoke-artifacts/*.png` are not present locally (same mode as `just _site-tests`).

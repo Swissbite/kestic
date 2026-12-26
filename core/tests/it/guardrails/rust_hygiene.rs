@@ -187,34 +187,199 @@ fn ac_m1_18_1_fake_clock_drives_run_timestamps() {
     assert_eq!(run2.started_at(), datetime!(2026-12-01 14:00:00 UTC));
 }
 
+fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if bytes[i] != b'r' {
+        return None;
+    }
+    let prev = i.checked_sub(1).map(|p| bytes[p]);
+    let ok_prefix = match prev {
+        None => true,
+        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
+        Some(b'b' | b'c') => i
+            .checked_sub(2)
+            .map(|p| bytes[p])
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
+        _ => false,
+    };
+    if !ok_prefix {
+        return None;
+    }
+    let mut j = i + 1;
+    while bytes.get(j) == Some(&b'#') {
+        j += 1;
+    }
+    (bytes.get(j) == Some(&b'"')).then_some((j - (i + 1), j))
+}
+
+fn blank_non_newlines(out: &mut [u8], from: usize, to: usize) {
+    for b in &mut out[from..to] {
+        if *b != b'\n' {
+            *b = b' ';
+        }
+    }
+}
+
+/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
+/// preserving line breaks and byte offsets.
+fn mask_comments_and_strings(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            let start = i;
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            blank_non_newlines(&mut out, start, i);
+        } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let start = i;
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            blank_non_newlines(&mut out, start, i.min(bytes.len()));
+        } else if let Some((hashes, quote_idx)) = raw_string_start(bytes, i) {
+            let mut j = quote_idx + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'"'
+                    && bytes[j + 1..].len() >= hashes
+                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
+                {
+                    j += 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            blank_non_newlines(&mut out, i, j);
+            i = j;
+        } else if bytes[i] == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'\\' {
+                    j = (j + 2).min(bytes.len());
+                } else if bytes[j] == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            blank_non_newlines(&mut out, i, j);
+            i = j;
+        } else if let Some(end) = rust_char_literal_end(bytes, i) {
+            blank_non_newlines(&mut out, i, end);
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    String::from_utf8(out).expect("utf-8 preserved")
+}
+
+fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
+    let forbidden = [
+        ("SystemTime", "now"),
+        ("OffsetDateTime", "now_utc"),
+        ("OffsetDateTime", "now_local"),
+        ("UtcDateTime", "now"),
+        ("Timestamp", "now"),
+        ("Zoned", "now"),
+    ];
+    let masked = mask_comments_and_strings(content);
+    let bytes = masked.as_bytes();
+    let mut violations = Vec::new();
+    for (ty, method) in forbidden {
+        for (at, _) in masked.match_indices(ty) {
+            let prev_ok =
+                at == 0 || (!bytes[at - 1].is_ascii_alphanumeric() && bytes[at - 1] != b'_');
+            if !prev_ok {
+                continue;
+            }
+            let mut j = at + ty.len();
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if !masked[j..].starts_with("::") {
+                continue;
+            }
+            j += 2;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if !masked[j..].starts_with(method) {
+                continue;
+            }
+            let after_method = j + method.len();
+            let next_ok = bytes
+                .get(after_method)
+                .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_');
+            if next_ok {
+                let line_no = masked[..at].bytes().filter(|&b| b == b'\n').count() + 1;
+                violations.push(format!(
+                    "{}:{line_no}: forbidden direct clock read `{ty}::{method}`",
+                    path.display()
+                ));
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn ac_m1_18_2_clock_scanner_detects_direct_reads() {
+    let sample_path = Path::new("sample.rs");
+    for code in [
+        concat!("let _ = ", "SystemTime", "::now();"),
+        concat!("let _ = ", "SystemTime", " :: now();"),
+        concat!("let _ = ", "OffsetDateTime", "::now_utc();"),
+        concat!("let _ = ", "OffsetDateTime", "::\n    now_utc();"),
+        concat!("let _ = ", "OffsetDateTime", "::now_local();"),
+        concat!("let _ = ", "UtcDateTime", "::now();"),
+        concat!("let _ = jiff::", "Timestamp", "::now();"),
+        concat!("let _ = jiff::", "Zoned", "::now();"),
+    ] {
+        assert!(
+            !find_clock_violations(sample_path, code).is_empty(),
+            "expected clock violation for:\n{code}"
+        );
+    }
+    for allowed in [
+        "let _ = clock.now_utc();",
+        concat!("// ", "SystemTime", "::now()"),
+        concat!("/* /* nested */ ", "OffsetDateTime", "::now_utc() */"),
+        concat!("let s = \"", "UtcDateTime", "::now()\";"),
+        concat!("let s = r#\"", "Timestamp", "::now()\"#;"),
+    ] {
+        assert!(
+            find_clock_violations(sample_path, allowed).is_empty(),
+            "expected no clock violation for:\n{allowed}"
+        );
+    }
+}
+
 #[test]
 fn ac_m1_18_2_no_direct_system_clock_reads_outside_clock_module() {
     let root = workspace_root();
     let system_clock_file = root.join("core/src/clock.rs");
-    let forbidden = [
-        "SystemTime::now",
-        "OffsetDateTime::now_utc",
-        "OffsetDateTime::now_local",
-        "UtcDateTime::now",
-    ];
     let mut violations = Vec::new();
-    for crate_src in ["core/src", "daemon/src"] {
-        for path in files_with_ext(&root.join(crate_src), "rs") {
+    for dir in ["core/src", "daemon/src", "core/tests", "daemon/tests"] {
+        for path in files_with_ext(&root.join(dir), "rs") {
             if path == system_clock_file {
                 continue;
             }
             let content = fs::read_to_string(&path).expect("read rust source");
-            for (line_idx, line) in content.lines().enumerate() {
-                for pattern in forbidden {
-                    if line.contains(pattern) {
-                        violations.push(format!(
-                            "{}:{}: forbidden direct clock read `{pattern}`",
-                            path.display(),
-                            line_idx + 1
-                        ));
-                    }
-                }
-            }
+            violations.extend(find_clock_violations(&path, &content));
         }
     }
     assert!(

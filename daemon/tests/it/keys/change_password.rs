@@ -14,8 +14,7 @@ use common::fixtures::add_local_destination;
 use common::isolation::{
     ResticVariant, isolated_secret_store, latest_variant, restic_variants_all, run_isolated_test,
 };
-use common::key_flow::{key_flow_code, logging_restic};
-use common::restic_spy::KillOnDrop;
+use common::restic_spy::{KillOnDrop, key_flow_code, logging_restic};
 use common::state_wait::assert_dbus_error_name;
 use kestic_core::config::save_config;
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};

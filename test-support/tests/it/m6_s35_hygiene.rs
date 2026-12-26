@@ -314,52 +314,257 @@ fn ac_m6_35_3_shared_helpers_are_defined_once_in_test_support() {
     );
 }
 
-/// Fixed sleeps of at least 200 ms in `text` as `(line number, milliseconds, marked)`: `marked`
-/// when a `// quiet window` comment stands on the line or one of the three lines above. The
-/// duration may follow on the next line; `_` in the number is allowed.
-fn long_sleeps(text: &str) -> Vec<(usize, u64, bool)> {
-    let lines: Vec<&str> = text.lines().collect();
+/// Returns the byte index just after a Rust char literal starting at `bytes[i]`, or `None` if
+/// `bytes[i]` starts a lifetime or label instead.
+fn rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) != Some(&b'\'') {
+        return None;
+    }
+    if bytes.get(i + 1) == Some(&b'\\') {
+        let mut j = i + 3;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
+    } else if bytes.get(i + 2) == Some(&b'\'') {
+        Some(i + 3)
+    } else {
+        let mut j = i + 2;
+        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 5 {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'\'') && (j - i) > 1).then_some(j + 1)
+    }
+}
+
+/// Checks whether `bytes[i..]` starts a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`, etc.)
+/// and returns `(hashes, opening_quote_idx)`.
+fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if bytes[i] != b'r' {
+        return None;
+    }
+    let prev = i.checked_sub(1).map(|p| bytes[p]);
+    let ok_prefix = match prev {
+        None => true,
+        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
+        Some(b'b' | b'c') => i
+            .checked_sub(2)
+            .map(|p| bytes[p])
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
+        _ => false,
+    };
+    if !ok_prefix {
+        return None;
+    }
+    let mut j = i + 1;
+    while bytes.get(j) == Some(&b'#') {
+        j += 1;
+    }
+    (bytes.get(j) == Some(&b'"')).then_some((j - (i + 1), j))
+}
+
+fn blank_range(out: &mut [u8], from: usize, to: usize) {
+    for b in &mut out[from..to] {
+        if *b != b'\n' {
+            *b = b' ';
+        }
+    }
+}
+
+/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
+/// preserving line breaks, and returns the text of real `//` line comments per 0-based line index.
+fn mask_rust_and_collect_line_comments(src: &str) -> (String, Vec<String>) {
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let line_count = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
+    let mut line_comments = vec![String::new(); line_count];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            let start = i;
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            let line_idx = bytes[..start].iter().filter(|&&b| b == b'\n').count();
+            if let Some(slot) = line_comments.get_mut(line_idx) {
+                slot.push_str(&src[start..i]);
+            }
+            blank_range(&mut out, start, i);
+        } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let start = i;
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            blank_range(&mut out, start, i.min(bytes.len()));
+        } else if let Some((hashes, quote_idx)) = raw_string_start(bytes, i) {
+            let mut j = quote_idx + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'"'
+                    && bytes[j + 1..].len() >= hashes
+                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
+                {
+                    j += 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            blank_range(&mut out, i, j);
+            i = j;
+        } else if bytes[i] == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'\\' {
+                    j = (j + 2).min(bytes.len());
+                } else if bytes[j] == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            blank_range(&mut out, i, j);
+            i = j;
+        } else if let Some(end) = rust_char_literal_end(bytes, i) {
+            blank_range(&mut out, i, end);
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    (
+        String::from_utf8(out).expect("utf-8 preserved"),
+        line_comments,
+    )
+}
+
+fn compact_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn parse_u64_digits(raw: &str) -> Option<u64> {
+    let clean: String = raw.trim().chars().filter(|c| *c != '_').collect();
+    if clean.is_empty() || !clean.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(clean.parse::<u64>().unwrap_or(u64::MAX))
+}
+
+fn literal_duration_ms(arg: &str) -> Option<u64> {
+    let compact: String = arg.chars().filter(|c| !c.is_whitespace()).collect();
+    let trimmed = compact.strip_suffix(',').unwrap_or(&compact);
+    let rest = trimmed
+        .strip_prefix("std::time::")
+        .or_else(|| trimmed.strip_prefix("core::time::"))
+        .unwrap_or(trimmed);
+    let rest = rest.strip_prefix("Duration::")?;
+    for (prefix, unit_ms) in [
+        ("from_hours(", 3_600_000u64),
+        ("from_mins(", 60_000u64),
+        ("from_secs(", 1_000u64),
+        ("from_millis(", 1u64),
+    ] {
+        if let Some(inner) = rest.strip_prefix(prefix).and_then(|s| s.strip_suffix(')')) {
+            return parse_u64_digits(inner).map(|n| n.saturating_mul(unit_ms));
+        }
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_micros(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return parse_u64_digits(inner).map(|n| n / 1_000);
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_nanos(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return parse_u64_digits(inner).map(|n| n / 1_000_000);
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_secs_f64(")
+        .or_else(|| rest.strip_prefix("from_secs_f32("))
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let clean: String = inner.chars().filter(|c| *c != '_').collect();
+        let secs = clean.parse::<f64>().ok()?;
+        if !secs.is_finite() || secs < 0.0 {
+            return None;
+        }
+        return Some(if secs >= 0.2 { 200 } else { 0 });
+    }
+    if let Some(inner) = rest.strip_prefix("new(").and_then(|s| s.strip_suffix(')')) {
+        let mut parts = inner.split(',');
+        let secs = parse_u64_digits(parts.next()?)?;
+        let nanos = parse_u64_digits(parts.next()?)?;
+        if parts.next().is_some() {
+            return None;
+        }
+        return Some(secs.saturating_mul(1_000).saturating_add(nanos / 1_000_000));
+    }
+    None
+}
+
+/// Fixed sleeps of at least 200 ms and non-literal sleep arguments (constants, variables, fields,
+/// calls) in `text` as `(line number, detail, marked)`: `marked` when a real `// quiet window`
+/// comment stands on the line or one of the three lines above.
+fn long_sleeps(text: &str) -> Vec<(usize, String, bool)> {
+    let (masked, line_comments) = mask_rust_and_collect_line_comments(text);
+    let bytes = masked.as_bytes();
     let mut out = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        for (at, _) in line.match_indices("sleep(") {
-            let mut rest = line[at + "sleep(".len()..].trim_start().to_string();
-            if rest.is_empty() {
-                rest = lines
-                    .get(i + 1)
-                    .copied()
-                    .unwrap_or_default()
-                    .trim_start()
-                    .to_string();
+    for (at, _) in masked.match_indices("sleep") {
+        let prev_ok = at == 0 || (!bytes[at - 1].is_ascii_alphanumeric() && bytes[at - 1] != b'_');
+        if !prev_ok {
+            continue;
+        }
+        let mut j = at + "sleep".len();
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if bytes.get(j) != Some(&b'(') {
+            continue;
+        }
+        let after_open = j + 1;
+        let next_non_ws = masked[after_open..].chars().next();
+        if next_non_ws.is_some_and(|c| c == ')') {
+            continue;
+        }
+        let mut depth = 1usize;
+        let mut k = after_open;
+        while k < bytes.len() && depth > 0 {
+            match bytes[k] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
             }
-            let rest = rest
-                .trim_start_matches("std::time::")
-                .trim_start_matches("Duration::");
-            let units: [(&str, u64); 3] = [
-                ("from_mins(", 60_000),
-                ("from_secs(", 1000),
-                ("from_millis(", 1),
-            ];
-            let Some((unit, digits)) = units
-                .iter()
-                .find_map(|(prefix, unit)| rest.strip_prefix(prefix).map(|r| (*unit, r)))
-            else {
-                continue;
-            };
-            let digits: String = digits
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '_')
-                .filter(char::is_ascii_digit)
-                .collect();
-            let Ok(n) = digits.parse::<u64>() else {
-                continue;
-            };
-            let ms = n * unit;
+            k += 1;
+        }
+        if depth != 0 {
+            continue;
+        }
+        let arg = masked[after_open..k - 1].trim();
+        if arg.is_empty() {
+            continue;
+        }
+        let line_idx = masked[..at].bytes().filter(|&b| b == b'\n').count();
+        let marked = line_comments[line_idx.saturating_sub(3)..=line_idx]
+            .iter()
+            .any(|c| c.contains("// quiet window"));
+        if let Some(ms) = literal_duration_ms(arg) {
             if ms >= 200 {
-                let marked = lines[i.saturating_sub(3)..=i]
-                    .iter()
-                    .any(|l| l.contains("// quiet window"));
-                out.push((i + 1, ms, marked));
+                out.push((line_idx + 1, format!("{ms} ms"), marked));
             }
+        } else {
+            out.push((line_idx + 1, compact_ws(arg), marked));
         }
     }
     out
@@ -393,14 +598,16 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
         );
     }
 
-    // (c) every other fixed sleep of 200 ms or more is a declared quiet window; the rest poll
+    // (c) every other fixed sleep of 200 ms or more (or non-literal sleep argument) is a
+    // declared quiet window; the shared polling helper in wait.rs is excluded.
     let unmarked: Vec<String> = sources
         .iter()
+        .filter(|s| s.rel != "test-support/src/wait.rs")
         .flat_map(|s| {
             long_sleeps(&s.text)
                 .into_iter()
                 .filter(|&(_, _, marked)| !marked)
-                .map(|(line, ms, _)| format!("{}:{line}: {ms} ms", s.rel))
+                .map(|(line, detail, _)| format!("{}:{line}: {detail}", s.rel))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -409,6 +616,68 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
         "fixed sleeps without a `// quiet window` comment (poll instead):\n{}",
         unmarked.join("\n")
     );
+}
+
+#[test]
+fn long_sleeps_flags_identifier_and_constant_arguments_without_quiet_window() {
+    // Plain constant / variable / field / path arguments without a quiet window are flagged.
+    for snippet in [
+        "thread::sleep(IDLE_WINDOW);",
+        "std::thread::sleep(my_delay);",
+        "thread::sleep(common::WAIT_DUR);",
+        "std::thread::sleep(self.delay);",
+        "thread::sleep(self.cfg.delay);",
+        "sleep(BLOCKED);",
+        "thread::sleep(get_delay());",
+        "thread::sleep (BLOCKED);",
+        "thread::sleep(\n    BLOCKED,\n);",
+        "thread::sleep(\n    // explanation\n    BLOCKED,\n);",
+        "thread::sleep(\n    Duration::from_millis(\n        DELAY_MS,\n    ),\n);",
+        "thread::sleep(Duration::from_millis(self.delay_ms));",
+        "thread::sleep(core::time::Duration::from_secs(DELAY));",
+        "thread::sleep(Duration::from_hours(1));",
+        "thread::sleep(Duration::from_micros(500_000));",
+        "thread::sleep(Duration::from_nanos(500_000_000));",
+        "thread::sleep(Duration::from_secs_f64(0.5));",
+        "thread::sleep(Duration::new(1, 0));",
+        "thread::sleep(Duration::from_secs(99999999999999999));",
+        "thread::sleep(Duration::from_millis(200));",
+        r#"let s = "\\\""; thread::sleep(BLOCKED);"#,
+        "let c = '\\''; let _s: &'static str = \"x\"; thread::sleep(BLOCKED);",
+        "let _ = \"// quiet window\";\nthread::sleep(BLOCKED);",
+    ] {
+        let found = long_sleeps(snippet);
+        assert!(
+            found.iter().any(|&(_, _, marked)| !marked),
+            "expected unmarked sleep finding for:\n{snippet}\ngot: {found:?}"
+        );
+    }
+
+    // Marked quiet windows are recognized as marked.
+    let marked = long_sleeps("// quiet window: intentional delay\nthread::sleep(IDLE_WINDOW);");
+    assert_eq!(marked.len(), 1, "marked quiet window: {marked:?}");
+    assert!(marked[0].2, "marked flag should be true: {marked:?}");
+
+    // Short literals, comments, string literals (incl. raw strings), and non-sleep names pass.
+    for clean in [
+        "thread::sleep(Duration::from_millis(50));",
+        "thread::sleep(Duration::from_micros(50_000));",
+        "thread::sleep(Duration::from_nanos(50_000_000));",
+        "thread::sleep(Duration::from_secs_f64(0.05));",
+        "logind.emit_prepare_for_sleep(true);",
+        "process_is_sleep(pid);",
+        "// thread::sleep(BLOCKED);",
+        "/* /* nested */ thread::sleep(BLOCKED); */",
+        "let s = \"thread::sleep(BLOCKED)\";",
+        "let s = r#\"time.sleep(BLOCKED)\"#;",
+        "let s = br##\"sleep(BLOCKED)\"##;",
+    ] {
+        assert!(
+            long_sleeps(clean).is_empty(),
+            "expected no sleep finding for:\n{clean}\ngot: {:?}",
+            long_sleeps(clean)
+        );
+    }
 }
 
 /// Issue #180, item 5: the child of an isolated test that hangs is killed after its limit:

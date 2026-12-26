@@ -932,10 +932,14 @@ fn ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout() {
         |root| {
             let ssh_config = root.join("ssh_config_daemon");
             fs::write(&ssh_config, "Host *\n  HostKeyAlias nas*.lan\n").expect("write config");
-            let rig =
-                common::rigs::start_on_request_rig(root, &latest_variant(), "M6S20B", |opts| {
+            let rig = common::daemon_rig::start_on_request_rig(
+                root,
+                &latest_variant(),
+                "M6S20B",
+                |opts| {
                     opts.ssh_config = Some(ssh_config.clone());
-                });
+                },
+            );
             let client = &rig.daemon.client;
             let dest = Destination::new(
                 "Server",
@@ -1003,7 +1007,8 @@ fn ac_m6_20_2_dbus_unquotable_path() {
                 return;
             }
 
-            let rig = common::rigs::start_on_request_rig(root, &latest_variant(), "M6S20D", |_| {});
+            let rig =
+                common::daemon_rig::start_on_request_rig(root, &latest_variant(), "M6S20D", |_| {});
             let dest = Destination::new(
                 "Server",
                 DestinationKind::Sftp {
@@ -1036,9 +1041,10 @@ fn ac_m6_20_3_sftp_without_subsystem() {
         |root| {
             let server = SftpServerGuard::start_without_sftp(&root.join("sshd"));
             for variant in restic_variants_all(VersionDependent::ErrorText) {
-                let rig = common::rigs::start_on_request_rig(root, &variant, "M6S20C", |opts| {
-                    opts.ssh_config = Some(server.ssh_config.clone());
-                });
+                let rig =
+                    common::daemon_rig::start_on_request_rig(root, &variant, "M6S20C", |opts| {
+                        opts.ssh_config = Some(server.ssh_config.clone());
+                    });
                 let client = &rig.daemon.client;
                 let dest = sftp_destination("Server", &server, &root.join("repo"));
                 trust_sftp_host_key_if_unknown(client, &dest, "init");

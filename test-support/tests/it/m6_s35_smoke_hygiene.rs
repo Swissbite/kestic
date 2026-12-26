@@ -297,13 +297,9 @@ fn ac_m6_35_4_smoke_no_fixed_waits() {
     );
 }
 
-/// AC-M6-35-5 (a)-(c): `.cpp` files under `src/` obey the 1500-line limit, `smoke_m4` is split
-/// into modular files, and every smoke error code is globally unique without runtime arithmetic.
-#[test]
-fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
-    let root = workspace_root();
-
-    // (a) 1500-line limit for all .cpp/.rs/.qml files under */src/.
+/// Returns `.rs`, `.qml`, and `.cpp` files exceeding `limit` lines under workspace crates'
+/// `src/` and `tests/` directories (skipping missing directories such as `gui/tests`).
+fn oversized_files_under(root: &Path, limit: usize) -> Vec<String> {
     let mut oversized = Vec::new();
     for krate in [
         "build-stamp",
@@ -314,17 +310,68 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
         "pdeathsig",
         "test-support",
     ] {
-        let src_dir = root.join(krate).join("src");
-        for ext in ["rs", "qml", "cpp"] {
-            for p in files_with_ext(&src_dir, ext) {
-                let text = fs::read_to_string(&p).expect("read src file");
-                let count = text.lines().count();
-                if count > 1500 {
-                    oversized.push(format!("{}: {} lines", p.display(), count));
+        for sub in ["src", "tests"] {
+            let dir = root.join(krate).join(sub);
+            if !dir.is_dir() {
+                continue;
+            }
+            for ext in ["rs", "qml", "cpp"] {
+                for p in files_with_ext(&dir, ext) {
+                    let text = fs::read_to_string(&p).expect("read source file");
+                    let count = text.lines().count();
+                    if count > limit {
+                        oversized.push(format!("{}: {} lines", p.display(), count));
+                    }
                 }
             }
         }
     }
+    oversized
+}
+
+#[test]
+fn oversized_files_check_covers_src_and_tests_and_skips_missing_dirs() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    for krate in [
+        "build-stamp",
+        "core",
+        "daemon",
+        "gui",
+        "i18n",
+        "pdeathsig",
+        "test-support",
+    ] {
+        fs::create_dir_all(root.join(krate).join("src")).expect("create src");
+    }
+    // gui/tests and pdeathsig/tests intentionally omitted to verify missing dirs are skipped.
+    let ok_test = root.join("core/tests/it/ok.rs");
+    let bad_test = root.join("daemon/tests/it/bad.rs");
+    let outside = root.join("gui/examples/big.cpp");
+    fs::create_dir_all(ok_test.parent().expect("parent")).expect("mkdir");
+    fs::create_dir_all(bad_test.parent().expect("parent")).expect("mkdir");
+    fs::create_dir_all(outside.parent().expect("parent")).expect("mkdir");
+    fs::write(&ok_test, "line\n".repeat(1500)).expect("write ok_test");
+    fs::write(&bad_test, "line\n".repeat(1501)).expect("write bad_test");
+    fs::write(&outside, "line\n".repeat(1501)).expect("write outside");
+
+    let found = oversized_files_under(root, 1500);
+    assert_eq!(found.len(), 1, "expected only bad_test: {found:?}");
+    assert!(
+        found[0].contains("daemon/tests/it/bad.rs"),
+        "expected bad_test to be named: {found:?}"
+    );
+}
+
+/// AC-M6-35-5 (a)-(c): `.rs`, `.qml`, and `.cpp` files under `*/src/` and `*/tests/` obey the
+/// 1500-line limit, `smoke_m4` is split into modular files, and smoke checks identify failure
+/// locations via `(__FILE__, __LINE__)` without duplicate codes or runtime arithmetic.
+#[test]
+fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
+    let root = workspace_root();
+
+    // (a) 1500-line limit for all .cpp/.rs/.qml files under */src/ and */tests/.
+    let oversized = oversized_files_under(&root, 1500);
     assert!(
         oversized.is_empty(),
         "AC-M6-35-5 (a): files exceed 1500 lines:\n{}",

@@ -107,7 +107,7 @@ For largely autonomous work by a coding agent (under `.devcontainer/agents/`: `c
 - SFTP authenticates only with a passphrase-less SSH key or via ssh-agent (`BatchMode=yes`); Kestic does not store an SSH passphrase (post-MVP, [milestones/nach-mvp.md](milestones/nach-mvp.md)).
 - Passing to restic: NFR-02.
 - **[verified: reference system]** KWallet provides `org.freedesktop.secrets`; with PAM unlocking (`libpam-kwallet5`), the wallet is open after login, and autostart services run in the session and reach KWallet. `secret-tool` (`libsecret-tools`) is not a prerequisite.
-- Without PAM unlocking, `SecretServiceStore` detects locked collections (`LockedOrPromptRequired`) and triggers interactive unlocking (`unlock_interactive()`) via `org.freedesktop.Secret.Prompt` **[verified: D-Bus fake (`daemon/tests/it/m1_s05_secrets.rs`) + live unlock on TUXEDO OS; isolated PAM-free session not automated, see [test-strategy.md](test-strategy.md) §Limits of Automation]** → app detects and reports this (AC-M1-13-5).
+- Without PAM unlocking, `SecretServiceStore` detects locked collections (`LockedOrPromptRequired`) and triggers interactive unlocking (`unlock_interactive()`) via `org.freedesktop.Secret.Prompt` **[verified: D-Bus fake (`daemon/tests/it/keys/secret_service_and_passwords.rs`) + live unlock on TUXEDO OS; isolated PAM-free session not automated, see [test-strategy.md](test-strategy.md) §Limits of Automation]** → app detects and reports this (AC-M1-13-5).
 - Threat model: see section "Threat Model" (F18).
 
 **Flatpak (Phase 2):**
@@ -259,7 +259,7 @@ In the GUI, the models, texts, and QML files of a page sit in their area's folde
 **Size limits without exception (NFR-12, enforced by `just verify`):**
 
 - **Function length:** Clippy lint `too_many_lines` with threshold 150 lines in `clippy.toml`.
-- **File size:** Maximum 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` (excluding tests and generated code), checked by `just verify`.
+- **File size:** Maximum 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` and `tests/` (excluding generated code; target corridor 400–1000 lines for test files, and new/renamed test files use domain names instead of `m<N>_` prefixes), checked by `just verify`.
 
 ## Key Handling
 
