@@ -139,6 +139,41 @@ def strip_comments_and_collect_allows(text: str):
             i = end
             continue
 
+        if ch == "/" and nxt not in ("/", "*"):
+            # Detect JS/QML regex literal after operator/punctuation/keyword, and mask its body.
+            k = len(out_chars) - 1
+            while k >= 0 and out_chars[k] in (" ", "\t", "\n"):
+                k -= 1
+            is_regex = k < 0 or out_chars[k] in "=([,:;!&|?{}~+-*%^<>"
+            if not is_regex and (out_chars[k].isalnum() or out_chars[k] == "_"):
+                w_end = k + 1
+                while k >= 0 and (out_chars[k].isalnum() or out_chars[k] == "_"):
+                    k -= 1
+                word = "".join(out_chars[k + 1 : w_end])
+                if word in ("return", "typeof", "void", "delete", "in", "of", "case", "throw", "new"):
+                    is_regex = True
+            if is_regex:
+                out_chars.append("/")
+                i += 1
+                in_cc = False
+                while i < n and text[i] != "\n":
+                    rc = text[i]
+                    if rc == "\\" and i + 1 < n and text[i + 1] != "\n":
+                        out_chars.extend([" ", " "])
+                        i += 2
+                        continue
+                    if rc == "[" and not in_cc:
+                        in_cc = True
+                    elif rc == "]" and in_cc:
+                        in_cc = False
+                    elif rc == "/" and not in_cc:
+                        out_chars.append("/")
+                        i += 1
+                        break
+                    out_chars.append(" ")
+                    i += 1
+                continue
+
         if ch in STRING_QUOTES:
             in_str = ch
         elif ch == "\n":
@@ -292,9 +327,63 @@ def extract_depth1_props(
             cur_brace = 0
             cur_in_str = None
 
+    def split_depth1_statements(segment: str) -> list[str]:
+        parts: list[str] = []
+        buf: list[str] = []
+        s_q: str | None = None
+        p_d = 0
+        b_d = 0
+        c_d = 0
+        i = 0
+        while i < len(segment):
+            ch = segment[i]
+            if s_q is not None:
+                buf.append(ch)
+                if ch == "\\" and i + 1 < len(segment):
+                    buf.append(segment[i + 1])
+                    i += 2
+                    continue
+                if ch == s_q:
+                    s_q = None
+                i += 1
+                continue
+            if ch in STRING_QUOTES:
+                s_q = ch
+                buf.append(ch)
+            elif ch == "(":
+                p_d += 1
+                buf.append(ch)
+            elif ch == ")":
+                p_d -= 1
+                buf.append(ch)
+            elif ch == "[":
+                b_d += 1
+                buf.append(ch)
+            elif ch == "]":
+                b_d -= 1
+                buf.append(ch)
+            elif ch == "{":
+                c_d += 1
+                buf.append(ch)
+            elif ch == "}":
+                c_d -= 1
+                buf.append(ch)
+                if p_d <= 0 and b_d <= 0 and c_d == 0:
+                    parts.append("".join(buf))
+                    buf = []
+            elif ch == ";" and p_d <= 0 and b_d <= 0 and c_d <= 0:
+                parts.append("".join(buf))
+                buf = []
+            else:
+                buf.append(ch)
+            i += 1
+        if buf:
+            parts.append("".join(buf))
+        return parts
+
     def process_parts(segment: str, line_no: int, flush_last_if_closed: bool) -> None:
         nonlocal cur_name, cur_line, cur_parts, cur_paren, cur_bracket, cur_brace, cur_in_str
-        parts = split_top_level(segment, ";")
+        parts = split_depth1_statements(segment)
         for p_idx, part in enumerate(parts):
             part = part.strip()
             if not part:

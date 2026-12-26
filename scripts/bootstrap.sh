@@ -295,7 +295,9 @@ ensure_rust_toolchain() {
         echo "[ok] cargo-deb $CARGO_DEB_VERSION already installed"
     fi
 
-    if ! "$CARGO_BIN_DIR/cargo-nextest" --version 2>/dev/null | grep -qxF "release: ${CARGO_NEXTEST_VERSION}"; then
+    local nextest_ver_out
+    nextest_ver_out="$("$CARGO_BIN_DIR/cargo-nextest" --version 2>/dev/null || true)"
+    if ! grep -qxF "release: ${CARGO_NEXTEST_VERSION}" <<< "$nextest_ver_out"; then
         echo "[cargo] Installing cargo-nextest $CARGO_NEXTEST_VERSION"
         cargo "+$channel" install --locked --force cargo-nextest --version "$CARGO_NEXTEST_VERSION"
     else

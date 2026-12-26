@@ -281,6 +281,46 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
+Controls.Button { onClicked: { } contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+QML
+    expect_fail "#807: single-line Button with onClicked block and contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    onClicked: {
+        x()
+    } background: Rectangle {} contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Button with closing brace, background block, and contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button { onClicked: {}contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+QML
+    expect_fail "#807: Button with {} immediately followed by contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property var r: /`/
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after regex literal containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Button {
+    property var r: /"/; contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText }
+}
+QML
+    expect_fail "#807: Button with regex literal containing double quote before contentItem" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 Controls.Label { color: Kirigami.Theme.disabledTextColor }
 QML
