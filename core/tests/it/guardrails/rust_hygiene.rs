@@ -12,6 +12,7 @@
 
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
+use kestic_test_support::source_texts::{mask_rust_comments_and_strings, rust_char_literal_end};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeSet;
 use std::fs;
@@ -31,29 +32,6 @@ fn files(rel: &str, ext: &str) -> Vec<(String, String)> {
             (path.to_string_lossy().into_owned(), text)
         })
         .collect()
-}
-
-/// If `bytes[i]` starts a Rust char literal (`'a'`, `'"'`, `'\''`, `'\u{...}'`), returns the
-/// index right after its closing `'`; otherwise returns `None` (lifetime or label).
-fn rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
-    if bytes.get(i) != Some(&b'\'') {
-        return None;
-    }
-    if bytes.get(i + 1) == Some(&b'\\') {
-        let mut j = i + 3;
-        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
-            j += 1;
-        }
-        (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
-    } else if bytes.get(i + 2) == Some(&b'\'') {
-        Some(i + 3)
-    } else {
-        let mut j = i + 2;
-        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 5 {
-            j += 1;
-        }
-        (bytes.get(j) == Some(&b'\'') && (j - i) > 1).then_some(j + 1)
-    }
 }
 
 /// Replaces `//` and `/* ... */` comments with spaces (preserving byte offsets and newlines).
@@ -115,7 +93,7 @@ fn extract_brace_body(src: &str, open_brace_idx: usize, js_mode: bool) -> String
             }
             i = (i + 2).min(bytes.len());
         } else if !js_mode && b == b'\'' {
-            if let Some(end) = rust_char_literal_end(bytes, i) {
+            if let Some(end) = rust_char_literal_end(src, i) {
                 i = end;
             } else {
                 i += 1;
@@ -187,106 +165,6 @@ fn ac_m1_18_1_fake_clock_drives_run_timestamps() {
     assert_eq!(run2.started_at(), datetime!(2026-12-01 14:00:00 UTC));
 }
 
-fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
-    if bytes[i] != b'r' {
-        return None;
-    }
-    let prev = i.checked_sub(1).map(|p| bytes[p]);
-    let ok_prefix = match prev {
-        None => true,
-        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
-        Some(b'b' | b'c') => i
-            .checked_sub(2)
-            .map(|p| bytes[p])
-            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
-        _ => false,
-    };
-    if !ok_prefix {
-        return None;
-    }
-    let mut j = i + 1;
-    while bytes.get(j) == Some(&b'#') {
-        j += 1;
-    }
-    (bytes.get(j) == Some(&b'"')).then_some((j - (i + 1), j))
-}
-
-fn blank_non_newlines(out: &mut [u8], from: usize, to: usize) {
-    for b in &mut out[from..to] {
-        if *b != b'\n' {
-            *b = b' ';
-        }
-    }
-}
-
-/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
-/// preserving line breaks and byte offsets.
-fn mask_comments_and_strings(src: &str) -> String {
-    let bytes = src.as_bytes();
-    let mut out = bytes.to_vec();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            let start = i;
-            i += 2;
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            blank_non_newlines(&mut out, start, i);
-        } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            let start = i;
-            i += 2;
-            let mut depth = 1usize;
-            while i + 1 < bytes.len() && depth > 0 {
-                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            blank_non_newlines(&mut out, start, i.min(bytes.len()));
-        } else if let Some((hashes, quote_idx)) = raw_string_start(bytes, i) {
-            let mut j = quote_idx + 1;
-            while j < bytes.len() {
-                if bytes[j] == b'"'
-                    && bytes[j + 1..].len() >= hashes
-                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
-                {
-                    j += 1 + hashes;
-                    break;
-                }
-                j += 1;
-            }
-            blank_non_newlines(&mut out, i, j);
-            i = j;
-        } else if bytes[i] == b'"' {
-            let mut j = i + 1;
-            while j < bytes.len() {
-                if bytes[j] == b'\\' {
-                    j = (j + 2).min(bytes.len());
-                } else if bytes[j] == b'"' {
-                    j += 1;
-                    break;
-                } else {
-                    j += 1;
-                }
-            }
-            blank_non_newlines(&mut out, i, j);
-            i = j;
-        } else if let Some(end) = rust_char_literal_end(bytes, i) {
-            blank_non_newlines(&mut out, i, end);
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    String::from_utf8(out).expect("utf-8 preserved")
-}
-
 fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
     let forbidden = [
         ("SystemTime", "now"),
@@ -296,7 +174,7 @@ fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
         ("Timestamp", "now"),
         ("Zoned", "now"),
     ];
-    let masked = mask_comments_and_strings(content);
+    let masked = mask_rust_comments_and_strings(content);
     let bytes = masked.as_bytes();
     let mut violations = Vec::new();
     for (ty, method) in forbidden {
@@ -309,6 +187,13 @@ fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
             let mut j = at + ty.len();
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
+            }
+            // Allow UFCS closing bracket, e.g. `<std::time::SystemTime>::now()`.
+            if bytes.get(j) == Some(&b'>') {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
             }
             if !masked[j..].starts_with("::") {
                 continue;
@@ -333,6 +218,38 @@ fn find_clock_violations(path: &Path, content: &str) -> Vec<String> {
             }
         }
     }
+    // Also catch `UNIX_EPOCH.elapsed()` (e.g. `SystemTime::UNIX_EPOCH.elapsed()`).
+    for (at, _) in masked.match_indices("UNIX_EPOCH") {
+        let prev_ok = at == 0 || (!bytes[at - 1].is_ascii_alphanumeric() && bytes[at - 1] != b'_');
+        if !prev_ok {
+            continue;
+        }
+        let mut j = at + "UNIX_EPOCH".len();
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if bytes.get(j) != Some(&b'.') {
+            continue;
+        }
+        j += 1;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if !masked[j..].starts_with("elapsed") {
+            continue;
+        }
+        let after = j + "elapsed".len();
+        let next_ok = bytes
+            .get(after)
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_');
+        if next_ok {
+            let line_no = masked[..at].bytes().filter(|&b| b == b'\n').count() + 1;
+            violations.push(format!(
+                "{}:{line_no}: forbidden direct clock read `UNIX_EPOCH.elapsed`",
+                path.display()
+            ));
+        }
+    }
     violations
 }
 
@@ -342,6 +259,23 @@ fn ac_m1_18_2_clock_scanner_detects_direct_reads() {
     for code in [
         concat!("let _ = ", "SystemTime", "::now();"),
         concat!("let _ = ", "SystemTime", " :: now();"),
+        concat!("let _ = <std::time::", "SystemTime", ">::now();"),
+        concat!("let _ = <time::", "OffsetDateTime", ">::now_utc();"),
+        concat!(
+            "let _ = std::time::",
+            "SystemTime",
+            "::UNIX_EPOCH.elapsed();"
+        ),
+        concat!(
+            "m!('a '\"');\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "let _ = ('\\u{0_0_0_0_4_1}', '\"');\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
         concat!("let _ = ", "OffsetDateTime", "::now_utc();"),
         concat!("let _ = ", "OffsetDateTime", "::\n    now_utc();"),
         concat!("let _ = ", "OffsetDateTime", "::now_local();"),

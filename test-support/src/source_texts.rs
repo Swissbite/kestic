@@ -177,3 +177,171 @@ pub fn qml_own_lines(block: &[String]) -> Vec<String> {
     }
     out
 }
+
+/// If `src[i..]` starts a valid Rust char literal (`'a'`, `'\''`, `'\x41'`, `'\u{0_0_4_1}'`, etc.),
+/// returns the byte index right after its closing `'`; otherwise returns `None` (lifetime/label).
+pub fn rust_char_literal_end(src: &str, i: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    if bytes.get(i) != Some(&b'\'') {
+        return None;
+    }
+    if bytes.get(i + 1) == Some(&b'\\') {
+        match *bytes.get(i + 2)? {
+            b'u' => {
+                if bytes.get(i + 3) != Some(&b'{') {
+                    return None;
+                }
+                let mut j = i + 4;
+                let mut has_hex = false;
+                while let Some(&b) = bytes.get(j) {
+                    if b.is_ascii_hexdigit() {
+                        has_hex = true;
+                        j += 1;
+                    } else if b == b'_' {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if !has_hex || bytes.get(j) != Some(&b'}') || bytes.get(j + 1) != Some(&b'\'') {
+                    return None;
+                }
+                Some(j + 2)
+            }
+            b'x' => {
+                let h1 = *bytes.get(i + 3)?;
+                let h2 = *bytes.get(i + 4)?;
+                (h1.is_ascii_hexdigit()
+                    && h2.is_ascii_hexdigit()
+                    && bytes.get(i + 5) == Some(&b'\''))
+                .then_some(i + 6)
+            }
+            b'n' | b'r' | b't' | b'\\' | b'0' | b'\'' | b'"' => {
+                (bytes.get(i + 3) == Some(&b'\'')).then_some(i + 4)
+            }
+            _ => None,
+        }
+    } else {
+        let ch = src.get(i + 1..)?.chars().next()?;
+        if matches!(ch, '\'' | '\n' | '\r') {
+            return None;
+        }
+        let close = i + 1 + ch.len_utf8();
+        (bytes.get(close) == Some(&b'\'')).then_some(close + 1)
+    }
+}
+
+fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if bytes[i] != b'r' {
+        return None;
+    }
+    let prev = i.checked_sub(1).map(|p| bytes[p]);
+    let ok_prefix = match prev {
+        None => true,
+        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
+        Some(b'b' | b'c') => i
+            .checked_sub(2)
+            .map(|p| bytes[p])
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
+        _ => false,
+    };
+    if !ok_prefix {
+        return None;
+    }
+    let mut j = i + 1;
+    while bytes.get(j) == Some(&b'#') {
+        j += 1;
+    }
+    (bytes.get(j) == Some(&b'"')).then_some((j - (i + 1), j))
+}
+
+fn blank_non_newlines(out: &mut [u8], from: usize, to: usize) {
+    for b in &mut out[from..to] {
+        if *b != b'\n' {
+            *b = b' ';
+        }
+    }
+}
+
+/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
+/// preserving line breaks and byte offsets, and returns real `//` line comments per 0-based line.
+pub fn mask_rust_and_collect_line_comments(src: &str) -> (String, Vec<String>) {
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let line_count = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
+    let mut line_comments = vec![String::new(); line_count];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            let start = i;
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            let line_idx = bytes[..start].iter().filter(|&&b| b == b'\n').count();
+            if let Some(slot) = line_comments.get_mut(line_idx) {
+                slot.push_str(&src[start..i]);
+            }
+            blank_non_newlines(&mut out, start, i);
+        } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let start = i;
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            blank_non_newlines(&mut out, start, i.min(bytes.len()));
+        } else if let Some((hashes, quote_idx)) = raw_string_start(bytes, i) {
+            let mut j = quote_idx + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'"'
+                    && bytes[j + 1..].len() >= hashes
+                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
+                {
+                    j += 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            blank_non_newlines(&mut out, i, j);
+            i = j;
+        } else if bytes[i] == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'\\' {
+                    j = (j + 2).min(bytes.len());
+                } else if bytes[j] == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            blank_non_newlines(&mut out, i, j);
+            i = j;
+        } else if let Some(end) = rust_char_literal_end(src, i) {
+            blank_non_newlines(&mut out, i, end);
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    (
+        String::from_utf8(out).expect("utf-8 preserved"),
+        line_comments,
+    )
+}
+
+/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
+/// preserving line breaks and byte offsets.
+pub fn mask_rust_comments_and_strings(src: &str) -> String {
+    mask_rust_and_collect_line_comments(src).0
+}

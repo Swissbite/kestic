@@ -5,6 +5,7 @@
 //! port and bus name), and polls instead of fixed sleeps in the Rust tests.
 
 use kestic_test_support::process::{KillOnDrop, is_process_alive, output_within};
+use kestic_test_support::source_texts::mask_rust_and_collect_line_comments;
 use kestic_test_support::wait::{poll_within, try_poll_within, wait_until_within};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
@@ -261,6 +262,7 @@ fn ac_m6_35_2_guards_and_listed_tests_use_kill_on_drop() {
     for rel in [
         "daemon/tests/it/dbus_lifecycle/autostart_watch_pdeathsig.rs",
         "daemon/tests/it/tray_notify/tray_and_menus.rs",
+        "daemon/tests/it/schedule/locks_and_exit_codes.rs",
         "core/tests/it/restic/errors_and_locks_restic.rs",
     ] {
         let text = fs::read_to_string(workspace_root().join(rel)).expect("read test");
@@ -314,140 +316,6 @@ fn ac_m6_35_3_shared_helpers_are_defined_once_in_test_support() {
     );
 }
 
-/// Returns the byte index just after a Rust char literal starting at `bytes[i]`, or `None` if
-/// `bytes[i]` starts a lifetime or label instead.
-fn rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
-    if bytes.get(i) != Some(&b'\'') {
-        return None;
-    }
-    if bytes.get(i + 1) == Some(&b'\\') {
-        let mut j = i + 3;
-        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
-            j += 1;
-        }
-        (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
-    } else if bytes.get(i + 2) == Some(&b'\'') {
-        Some(i + 3)
-    } else {
-        let mut j = i + 2;
-        while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 5 {
-            j += 1;
-        }
-        (bytes.get(j) == Some(&b'\'') && (j - i) > 1).then_some(j + 1)
-    }
-}
-
-/// Checks whether `bytes[i..]` starts a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`, etc.)
-/// and returns `(hashes, opening_quote_idx)`.
-fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
-    if bytes[i] != b'r' {
-        return None;
-    }
-    let prev = i.checked_sub(1).map(|p| bytes[p]);
-    let ok_prefix = match prev {
-        None => true,
-        Some(b) if !b.is_ascii_alphanumeric() && b != b'_' => true,
-        Some(b'b' | b'c') => i
-            .checked_sub(2)
-            .map(|p| bytes[p])
-            .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'_'),
-        _ => false,
-    };
-    if !ok_prefix {
-        return None;
-    }
-    let mut j = i + 1;
-    while bytes.get(j) == Some(&b'#') {
-        j += 1;
-    }
-    (bytes.get(j) == Some(&b'"')).then_some((j - (i + 1), j))
-}
-
-fn blank_range(out: &mut [u8], from: usize, to: usize) {
-    for b in &mut out[from..to] {
-        if *b != b'\n' {
-            *b = b' ';
-        }
-    }
-}
-
-/// Replaces Rust comments, string literals, raw strings, and char literals with spaces while
-/// preserving line breaks, and returns the text of real `//` line comments per 0-based line index.
-fn mask_rust_and_collect_line_comments(src: &str) -> (String, Vec<String>) {
-    let bytes = src.as_bytes();
-    let mut out = bytes.to_vec();
-    let line_count = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
-    let mut line_comments = vec![String::new(); line_count];
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            let start = i;
-            i += 2;
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            let line_idx = bytes[..start].iter().filter(|&&b| b == b'\n').count();
-            if let Some(slot) = line_comments.get_mut(line_idx) {
-                slot.push_str(&src[start..i]);
-            }
-            blank_range(&mut out, start, i);
-        } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            let start = i;
-            i += 2;
-            let mut depth = 1usize;
-            while i + 1 < bytes.len() && depth > 0 {
-                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            blank_range(&mut out, start, i.min(bytes.len()));
-        } else if let Some((hashes, quote_idx)) = raw_string_start(bytes, i) {
-            let mut j = quote_idx + 1;
-            while j < bytes.len() {
-                if bytes[j] == b'"'
-                    && bytes[j + 1..].len() >= hashes
-                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
-                {
-                    j += 1 + hashes;
-                    break;
-                }
-                j += 1;
-            }
-            blank_range(&mut out, i, j);
-            i = j;
-        } else if bytes[i] == b'"' {
-            let mut j = i + 1;
-            while j < bytes.len() {
-                if bytes[j] == b'\\' {
-                    j = (j + 2).min(bytes.len());
-                } else if bytes[j] == b'"' {
-                    j += 1;
-                    break;
-                } else {
-                    j += 1;
-                }
-            }
-            blank_range(&mut out, i, j);
-            i = j;
-        } else if let Some(end) = rust_char_literal_end(bytes, i) {
-            blank_range(&mut out, i, end);
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    (
-        String::from_utf8(out).expect("utf-8 preserved"),
-        line_comments,
-    )
-}
-
 fn compact_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -491,8 +359,18 @@ fn literal_duration_ms(arg: &str) -> Option<u64> {
         return parse_u64_digits(inner).map(|n| n / 1_000_000);
     }
     if let Some(inner) = rest
+        .strip_prefix("from_secs_f32(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let clean: String = inner.chars().filter(|c| *c != '_').collect();
+        let secs = clean.parse::<f32>().ok()?;
+        if !secs.is_finite() || secs < 0.0 {
+            return None;
+        }
+        return Some(if secs >= 0.2_f32 { 200 } else { 0 });
+    }
+    if let Some(inner) = rest
         .strip_prefix("from_secs_f64(")
-        .or_else(|| rest.strip_prefix("from_secs_f32("))
         .and_then(|s| s.strip_suffix(')'))
     {
         let clean: String = inner.chars().filter(|c| *c != '_').collect();
@@ -500,7 +378,7 @@ fn literal_duration_ms(arg: &str) -> Option<u64> {
         if !secs.is_finite() || secs < 0.0 {
             return None;
         }
-        return Some(if secs >= 0.2 { 200 } else { 0 });
+        return Some(if secs >= 0.2_f64 { 200 } else { 0 });
     }
     if let Some(inner) = rest.strip_prefix("new(").and_then(|s| s.strip_suffix(')')) {
         let mut parts = inner.split(',');
@@ -599,10 +477,9 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
     }
 
     // (c) every other fixed sleep of 200 ms or more (or non-literal sleep argument) is a
-    // declared quiet window; the shared polling helper in wait.rs is excluded.
+    // declared quiet window.
     let unmarked: Vec<String> = sources
         .iter()
-        .filter(|s| s.rel != "test-support/src/wait.rs")
         .flat_map(|s| {
             long_sleeps(&s.text)
                 .into_iter()
@@ -645,6 +522,9 @@ fn long_sleeps_flags_identifier_and_constant_arguments_without_quiet_window() {
         r#"let s = "\\\""; thread::sleep(BLOCKED);"#,
         "let c = '\\''; let _s: &'static str = \"x\"; thread::sleep(BLOCKED);",
         "let _ = \"// quiet window\";\nthread::sleep(BLOCKED);",
+        "m!('a '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "let _ = ('\\u{0_0_0_0_4_1}', '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "thread::sleep(Duration::from_secs_f32(0.199999999));",
     ] {
         let found = long_sleeps(snippet);
         assert!(
