@@ -312,6 +312,8 @@ pub(in crate::service) struct ProbeCache {
     pub(in crate::service) removable_connected: HashMap<DestinationId, bool>,
     /// Destinations where a filesystem with a different `fs_uuid` is currently mounted.
     pub(in crate::service) dest_uuid_mismatch: HashSet<DestinationId>,
+    /// Observed filesystem UUID for each destination currently in `dest_uuid_mismatch`.
+    pub(in crate::service) dest_uuid_mismatch_found: HashMap<DestinationId, String>,
     /// Removable destinations whose mount-change/wake probe was skipped while in use and should
     /// be re-probed once the active run releases the destination.
     pub(in crate::service) removable_reprobe_pending: HashSet<DestinationId>,
@@ -354,6 +356,7 @@ impl ProbeCache {
         self.dest_availability.remove(id);
         self.removable_connected.remove(id);
         self.dest_uuid_mismatch.remove(id);
+        self.dest_uuid_mismatch_found.remove(id);
         self.removable_reprobe_pending.remove(id);
     }
 
@@ -386,6 +389,7 @@ impl ProbeCache {
             blocking_probe_retry_at: None,
             removable_connected: HashMap::new(),
             dest_uuid_mismatch: HashSet::new(),
+            dest_uuid_mismatch_found: HashMap::new(),
             removable_reprobe_pending: HashSet::new(),
             mount_probe_generation: 0,
             last_applied_mount_generation: 0,

@@ -211,8 +211,12 @@ pub(in crate::service) fn apply_removable_probe_results(
                 .insert(dest_id.clone(), probe.connected);
         }
 
-        if let Some((_, found_label)) = &probe.uuid_mismatch {
+        if let Some((found_uuid, found_label)) = &probe.uuid_mismatch {
             guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
+            guard
+                .probes
+                .dest_uuid_mismatch_found
+                .insert(dest_id.clone(), found_uuid.clone());
             if !was_mismatch {
                 notices.push(UuidMismatchNotice {
                     dest_name: guard.config.destinations[dest_idx].name.clone(),
@@ -221,6 +225,7 @@ pub(in crate::service) fn apply_removable_probe_results(
             }
         } else {
             guard.probes.dest_uuid_mismatch.remove(&dest_id);
+            guard.probes.dest_uuid_mismatch_found.remove(&dest_id);
         }
 
         if probe.is_removable && (probe.shifted_path.is_some() || probe.refreshed_label.is_some()) {
@@ -628,6 +633,7 @@ fn disconnect_ejected_destination(
 ) {
     guard.probes.removable_connected.insert(sid.clone(), false);
     guard.probes.dest_uuid_mismatch.remove(sid);
+    guard.probes.dest_uuid_mismatch_found.remove(sid);
     guard.probes.removable_reprobe_pending.remove(sid);
     guard.probes.record_dest_availability(
         sid.clone(),

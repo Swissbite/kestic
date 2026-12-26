@@ -199,7 +199,6 @@ struct PreCheckRemovableState {
     was_connected: Option<bool>,
     was_uuid_mismatch: bool,
     probe_write_seq: u64,
-    availability_detail: Option<String>,
 }
 
 struct PreparedUpdate<'a> {
@@ -262,11 +261,6 @@ fn prepare_destination_update<'a>(
         was_connected: guard.probes.removable_connected.get(&updated.id).copied(),
         was_uuid_mismatch: guard.probes.dest_uuid_mismatch.contains(&updated.id),
         probe_write_seq: guard.probes.dest_probe_write_seq(&updated.id),
-        availability_detail: guard
-            .probes
-            .dest_availability
-            .get(&updated.id)
-            .and_then(|a| a.detail.clone()),
     };
     Ok(PreparedUpdate {
         saved,
@@ -964,18 +958,19 @@ fn reconcile_removable_probe_after_save(
     let current_connected = guard.probes.removable_connected.get(dest_id).copied();
     let current_mismatch = guard.probes.dest_uuid_mismatch.contains(dest_id);
     let current_probe_seq = guard.probes.dest_probe_write_seq(dest_id);
-    let current_detail = guard
-        .probes
-        .dest_availability
-        .get(dest_id)
-        .and_then(|a| a.detail.as_deref());
+    let same_wrong_drive_as_saved = pre_check.was_uuid_mismatch
+        && current_mismatch
+        && meta.fs_uuid.as_deref().is_some_and(|saved_uuid| {
+            guard
+                .probes
+                .dest_uuid_mismatch_found
+                .get(dest_id)
+                .is_some_and(|found| found == saved_uuid)
+        });
     let disconnected_meanwhile = !path_changed
         && current_connected == Some(false)
         && (pre_check.was_connected == Some(true)
-            || (current_probe_seq != pre_check.probe_write_seq
-                && !(pre_check.was_uuid_mismatch
-                    && current_mismatch
-                    && current_detail == pre_check.availability_detail.as_deref())));
+            || (current_probe_seq != pre_check.probe_write_seq && !same_wrong_drive_as_saved));
     if !disconnected_meanwhile {
         let now = guard.clock.now_utc();
         let mut ds = guard.load_destination_maintenance_state(dest_id);
@@ -987,6 +982,7 @@ fn reconcile_removable_probe_after_save(
             .removable_connected
             .insert(dest_id.clone(), true);
         guard.probes.dest_uuid_mismatch.remove(dest_id);
+        guard.probes.dest_uuid_mismatch_found.remove(dest_id);
         guard.probes.record_dest_availability(
             dest_id.clone(),
             crate::dbus_api::DestinationAvailabilityDto {
