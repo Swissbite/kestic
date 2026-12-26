@@ -385,9 +385,9 @@ fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command(
     );
 }
 
-/// AC-M6-46-2 (c): the automatic exclude rule is never stored in the user's saved `ExcludeRules`
-/// list (`folders` or `lines`).
-
+/// AC-M6-47-1 (a), AC-M6-47-2 (a)(b) integration: restic takes `--one-file-system` on a temp
+/// source, and the dry run carries the mount points below the source with the answer for the
+/// option.
 #[test]
 fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
     let src = TempDir::new().expect("source dir");
@@ -433,10 +433,12 @@ fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
     }
 }
 
-/// AC-M6-47-2 (a): the mount points below the source are listed (the source's own mount, the
-/// root, a name that only starts like the source and a mount stacked twice are not or once).
+/// AC-M6-47c-2 (a)(b)(c): real temp repo against restic 0.18.0 and current:
+/// (a) a path below an excluded folder does not appear in `files` and its mount is `Excluded`;
+/// (b) an empty, non-excluded mount folder is `BackedUp`;
+/// (c) mounts with `CACHEDIR.TAG` (`--exclude-caches`) or `.nobackup` (`--exclude-if-present`)
+/// are `Excluded`, and `--one-file-system` takes precedence over excluded.
 #[test]
-
 fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
     for (label, restic_bin) in
         common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M6-47c-2"))

@@ -679,7 +679,9 @@ fn dry_run_preview_uses_isolated_temp_exclude_file_and_cleans_up() {
 
 #[test]
 fn differential_evaluate_exclude_path_matches_restic_dry_run() {
-    for (label, restic_bin) in common::restic_binaries_latest() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M2-03-3"))
+    {
         for ignore_case in [false, true] {
             let env = ResticTestEnv::new(&restic_bin);
             let fake_home = env.root().join("home_diff");
@@ -838,7 +840,6 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
 /// `[$]`, (c) spaces and umlauts stay as they are, (d) the `$HOME` prefix Kestic writes stays a
 /// variable, (e) expert lines stay patterns, unchanged, and (f) a line break in a name cannot
 /// end the line.
-
 #[test]
 fn issue_379_backup_excludes_folders_with_pattern_characters() {
     let names = [

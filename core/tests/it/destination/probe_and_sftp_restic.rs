@@ -30,8 +30,6 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use time::macros::datetime;
 
-// --- _tmp_existing_probe.rs ---
-
 /// AC-M6-20-3: when restic exits on `unable to start the sftp session` before forwarding ssh's
 /// stderr, `login_failure` against a server without `Subsystem sftp` recovers `SubsystemRefused`.
 #[test]

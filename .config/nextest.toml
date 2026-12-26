@@ -61,7 +61,7 @@ package(kestic-test-support) |
 ) |
 package(kestic-core) & binary(it) & (
     test(/^backup::.*_restic::/) |
-    test(/^destination::probe_and_sftp_restic::/) |
+    test(/^destination::.*_restic::/) |
     test(/^m0_s02_bootstrap::/) |
     test(/^m1_q1_isolation::/) |
     test(/^m1_s03_s15_restic::/) |
@@ -78,7 +78,7 @@ package(kestic-core) & binary(it) & (
     test(/^m6_s49_show_command_kinds::/) |
     test(/^m7_s386_change_password::/) |
     test(/^m9_478_recovery_kit_test::/) |
-    test(/^retention::/)
+    test(/^retention::.*_restic::/)
 )
 '''
 test-group = "heavy-integration"

@@ -510,7 +510,7 @@ fn spawn_non_exclusive_lock_holder(
 #[test]
 fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_holds_non_exclusive_lock()
  {
-    for (label, restic_bin) in common::restic_binaries_latest() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();

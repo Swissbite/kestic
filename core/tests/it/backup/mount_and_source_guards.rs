@@ -374,16 +374,15 @@ fn ac_m2_09_4_drive_preflight_blocks_manual_run_with_zero_restic_invocations() {
     fs::write(mount_uuid.join("data.txt"), b"payload").expect("write data");
     fs::write(mount_nfs.join("photo.jpg"), b"jpg").expect("write photo");
 
-    let fake_restic = dir.path().join("fake-restic");
-    write_executable(&fake_restic, "#!/bin/sh\necho 'restic 0.18.0'\n");
-    let rig = common::ResticRig::new(dir.path(), &fake_restic, datetime!(2026-12-01 12:00:00 UTC));
     let spy_log = dir.path().join("restic-invocations.log");
     let spy_bin = write_spy_restic(dir.path(), &spy_log, None);
     let resolved = ResolvedRestic {
         binary: spy_bin,
         version: Version::new(0, 18, 0),
     };
-    let runtime = rig.runtime_with(&resolved);
+    let store = kestic_core::secrets::InMemorySecretStore::default();
+    let env = common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 12:00:00 UTC));
+    let runtime = env.runtime(&resolved, &store);
 
     let dest = Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
 
