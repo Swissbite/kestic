@@ -8,20 +8,26 @@
 use super::daemon_rig::{DaemonRig, TestDaemonOpts};
 use super::fixtures::{
     RawSnapshot, VariantFixture, add_local_destination, backup_dir, big_page,
-    for_each_variant_with, for_variants_with, small_tree, wait_query,
+    for_each_variant_with, for_variants_with, set_daemon_language, small_tree, wait_query,
 };
 use super::isolation::{ResticVariant, restic_variants_latest};
-use kestic_core::model::{Backup, Destination, RunStatus, Schedule};
+use kestic_core::model::{Backup, Destination, RunKind, RunStatus, Schedule};
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{
-    KesticDbusError, RestoreOverwrite, RestorePreviewResultDto, RestoreRequest, RestoreTarget,
-    RunDetailDto, SnapshotQueryPage, SnapshotQueryRequest, SnapshotQueryResultDto,
+    KesticDbusError, RestoreOutcome, RestoreOverwrite, RestorePreviewResultDto, RestoreRequest,
+    RestoreTarget, RunDetailDto, SnapshotQueryPage, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,
 };
-use kestic_test_support::wait::wait_for_value;
+use kestic_daemon::i18n::tr_text;
+use kestic_i18n::codes::ErrorKind;
+use kestic_i18n::messages::UiText;
+use kestic_test_support::wait::{wait_for_value, wait_until};
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::OffsetDateTime;
 use time::macros::datetime;
 
 pub struct RestoreFixture {
@@ -362,6 +368,11 @@ fn record_state(root: &Path, path: &Path, out: &mut BTreeMap<String, EntryState>
     }
 }
 
+/// Sets the Unix permission mode bits of `path`.
+pub fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+}
+
 /// Sets the modification time of `path` to `secs` seconds after the Unix epoch.
 pub fn set_mtime(path: &Path, secs: u64) {
     let file = fs::OpenOptions::new()
@@ -370,4 +381,162 @@ pub fn set_mtime(path: &Path, secs: u64) {
         .expect("open for mtime");
     file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
         .expect("set mtime");
+}
+
+/// Sunday 2026-11-22 12:00:05 Europe/Zurich: the weekly `prune` of the destination is due.
+pub const SUNDAY_PRUNE: OffsetDateTime = datetime!(2026-11-22 11:00:05 UTC);
+
+/// Outcome of every entry of a preview by its file name.
+pub fn outcomes(p: &RestorePreviewResultDto) -> BTreeMap<String, RestoreOutcome> {
+    p.entries
+        .items
+        .iter()
+        .map(|e| {
+            let name = Path::new(&e.path)
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            (name, e.outcome)
+        })
+        .collect()
+}
+
+/// `RestoreTarget::NewFolder` pointing at `dir`.
+pub fn new_folder(dir: &Path) -> RestoreTarget {
+    RestoreTarget::NewFolder {
+        dir: dir.to_string_lossy().into_owned(),
+    }
+}
+
+/// `restic restore` calls with `--dry-run` so far.
+pub fn dry_runs(fx: &RestoreFixture) -> Vec<String> {
+    fx.restore_calls()
+        .into_iter()
+        .filter(|c| c.contains("--dry-run"))
+        .collect()
+}
+
+/// Real (not dry-run) `restic restore` calls so far.
+pub fn real_restores(fx: &RestoreFixture) -> usize {
+    fx.restore_calls()
+        .iter()
+        .filter(|c| !c.contains("--dry-run"))
+        .count()
+}
+
+/// Number of restore runs the daemon knows.
+pub fn restore_runs(fx: &RestoreFixture) -> usize {
+    fx.rig
+        .daemon
+        .client
+        .get_state()
+        .expect("GetState")
+        .recent_runs
+        .iter()
+        .filter(|r| matches!(r.kind(), RunKind::Restore { .. }))
+        .count()
+}
+
+/// The fixture with the scheduler on (maintenance runs on its schedule).
+pub fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> RestoreFixture {
+    let fx = RestoreFixture::start(root, variant, base, small_tree, |o| {
+        o.enable_scheduler = true;
+    });
+    // Maintenance becomes due only for slots after the baseline of the new destination.
+    wait_until("maintenance baseline recorded", || {
+        RunHistory::open(&fx.rig.daemon.state_dir)
+            .expect("open history")
+            .get_destination_maintenance_state(&fx.dest.id)
+            .expect("maintenance state")
+            .baseline_at
+            .is_some()
+    });
+    fx
+}
+
+/// Position of the first wrapper log entry of `kind` and `sub`.
+pub fn log_position(fx: &RestoreFixture, kind: char, sub: &str) -> Option<usize> {
+    fx.rig
+        .wrapper
+        .entries()
+        .iter()
+        .position(|e| e.kind == kind && e.sub == sub)
+}
+
+/// Waits until a `restic version` call is held: started, but not ended.
+pub fn wait_for_held_version(fx: &RestoreFixture, ended_before: usize) {
+    wait_until("a held restic version call", || {
+        fx.rig.wrapper.of('S', "version").len() > fx.rig.wrapper.of('E', "version").len()
+            && fx.rig.wrapper.of('E', "version").len() == ended_before
+    });
+}
+
+/// AC-M4-05-25 (c): the text of a preview refused with `invalid_target` and `detail` is a
+/// translatable message naming `folder`, never raw text: the English msgid and its German
+/// translation from `po/de/kestic.po`, rendered by the daemon's translator.
+pub fn assert_refusal_text(detail: Option<&str>, folder: &str, case: &str) {
+    let text = ErrorKind::InvalidTarget.text(detail);
+    assert!(
+        matches!(text, UiText::Message(_)),
+        "(c) {case}: a translatable message, not raw text: {text:?}"
+    );
+    set_daemon_language("de");
+    let german = tr_text(&text);
+    set_daemon_language("en");
+    let english = tr_text(&text);
+    assert_eq!(
+        german,
+        format!(
+            "Wiederherstellen nach {folder} ist nicht sicher möglich. Stattdessen „In neuen \
+             Ordner“ wählen."
+        ),
+        "(c) {case}: German"
+    );
+    assert_eq!(
+        english,
+        format!("Cannot safely restore to {folder}. Choose ‘Into a new folder’ instead."),
+        "(c) {case}: English"
+    );
+}
+
+/// AC-M4-05-7: a preview of the whole snapshot at the original location with `always`
+/// whose confirmation is cancelled (`CancelSnapshotQuery`, no `StartRestore`) leaves the
+/// target as it was: (a) no entry is added or removed anywhere below it, and every entry,
+/// the target folder included, keeps its type, content, permissions and mtime. `docs` and
+/// `b.bin` first get other permissions than in the snapshot, so a restore would reset them.
+pub fn assert_cancelled_confirmation_leaves_target_unchanged(fx: &RestoreFixture, label: &str) {
+    for (rel, mode) in [("docs", 0o700), ("b.bin", 0o600)] {
+        fs::set_permissions(fx.src.join(rel), fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+    let before = tree_state(&fx.src);
+    let runs_before = restore_runs(fx);
+    let calls = fx.restore_calls().len();
+    let (id, _) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Always);
+    assert!(
+        fx.restore_calls().len() > calls,
+        "AC-M4-05-7 {label}: the preview ran its dry run: {:?}",
+        fx.restore_calls()
+    );
+    fx.rig
+        .daemon
+        .client
+        .cancel_snapshot_query(&id)
+        .expect("CancelSnapshotQuery");
+    assert_eq!(
+        restore_runs(fx),
+        runs_before,
+        "AC-M4-05-7 {label}: no restore run started after cancelling confirmation"
+    );
+    let after = tree_state(&fx.src);
+    assert_eq!(
+        after.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>(),
+        "(a) AC-M4-05-7 {label}: no file or folder added or removed below the target"
+    );
+    for (rel, was) in &before {
+        assert_eq!(
+            after.get(rel),
+            Some(was),
+            "(a) AC-M4-05-7 {label}: `{rel}` keeps type, content, permissions and mtime"
+        );
+    }
 }

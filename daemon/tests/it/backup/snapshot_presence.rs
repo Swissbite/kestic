@@ -7,20 +7,30 @@
 //! snapshot list (`AC-M6-42-1` (d), (e)), against real restic (0.18.0 and latest) on a temp
 //! repository that `restic forget` changes from outside.
 
-use crate::common;
-
-use common::m3::{
-    M3Rig, ResticVariant, StdFakes, backup_summary, dest_summary, executed_runs, restic_cmd,
-    restic_variants_all, settle, wait_for_state,
+use crate::common::daemon_rig::{DaemonRig, TestDaemonOpts, daemon_paths, spawn_test_daemon};
+use crate::common::fakes::StdFakes;
+use crate::common::fixtures::{
+    RawSnapshot, VariantFixture, add_local_destination, for_variants_with, seed_local_destination,
+    write_snapshot,
 };
-use common::m4::{RawSnapshot, VariantFixture, for_variants_with, write_snapshot};
-use common::{CapturedKesticSignal, KesticSignalCollector, VersionDependent, run_isolated_test};
+use crate::common::isolation::{
+    ResticVariant, VersionDependent, latest_variant, restic_variants_all, run_isolated_test,
+};
+use crate::common::restic_spy::restic_cmd;
+use crate::common::state_wait::{
+    CapturedKesticSignal, KesticSignalCollector, backup_summary, dest_summary, executed_runs,
+    wait_for_state,
+};
+use kestic_core::clock::FakeClock;
+use kestic_core::config::{AppConfig, save_config};
 use kestic_core::keys::recovery_kit::{KitHint, new_kit_passphrase};
 use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, KeepCount, KeyId, MaintenanceEntrySchedule,
     RetentionPolicy, RunStatus, Schedule,
 };
+use kestic_core::model::{Run, Source, TimeOfDay};
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto, OverallStatusKind,
 };
@@ -28,17 +38,21 @@ use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{all_backed_up_message, overall_headline};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::wait::try_poll_within;
+use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
+use time::{Duration as TimeDuration, UtcOffset};
 
 /// A daemon with one local destination and the backup «Home» (daily at 12:00) on it.
 struct Fixture {
-    rig: M3Rig,
+    rig: DaemonRig,
     dest: Destination,
     password: String,
     home: Backup,
@@ -47,7 +61,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// Without the scheduler, the daemon's clock follows the real time at each backup.
+    /// Without the scheduler, the daemon's clock starts at `2020-01-05` and advances per backup
+    /// (syncing to `restic`'s snapshot time only where rewrite time-window matching needs it).
     fn start(root: &Path, variant: &ResticVariant) -> Self {
         Self::start_with_opts(root, variant, false, false, false)
     }
@@ -67,24 +82,20 @@ impl Fixture {
         enable_meta_snapshots: bool,
         manual_only: bool,
     ) -> Self {
-        let rig = M3Rig::start(
-            root,
-            variant,
-            "M6S63",
-            datetime!(2026-12-05 10:00:00 UTC),
-            |o| {
-                o.enable_scheduler = scheduler;
-                o.enable_meta_snapshots = enable_meta_snapshots;
-            },
-        );
+        let start_time = if scheduler && !manual_only {
+            datetime!(2026-12-05 10:00:00 UTC)
+        } else {
+            // Start earlier than real host time so syncing the fake clock to restic snapshot
+            // timestamps always moves strictly forward.
+            datetime!(2020-01-05 10:00:00 UTC)
+        };
+        let rig = DaemonRig::start(root, variant, "M6S63", start_time, |o| {
+            o.enable_scheduler = scheduler;
+            o.enable_meta_snapshots = enable_meta_snapshots;
+        });
         let repo_dir = root.join(&rig.sub).join("repo");
-        let (dest, password) = common::m3::add_local_destination(
-            &rig.daemon.client,
-            &variant.bin,
-            &repo_dir,
-            "NAS",
-            |_| {},
-        );
+        let (dest, password) =
+            add_local_destination(&rig.daemon.client, &variant.bin, &repo_dir, "NAS", |_| {});
         if manual_only {
             let mut manual = dest.maintenance.clone();
             manual.prune = MaintenanceEntrySchedule::ManualOnly;
@@ -127,9 +138,8 @@ impl Fixture {
     /// Runs «Home» through the daemon and returns the snapshot ID its run recorded.
     fn back_up(&self, label: &str) -> String {
         let before = self.summary().last_run.map(|r| r.id().clone());
-        // The run times come from the daemon's clock, the snapshot time from restic's.
         if !self.scheduler {
-            self.rig.clock.set(OffsetDateTime::now_utc());
+            self.rig.clock.advance(Duration::from_secs(1));
         }
         self.rig
             .daemon
@@ -323,9 +333,21 @@ impl Fixture {
         parse_meta_document(&out.stdout, &self.home.id).expect("parse metadata document")
     }
 
+    fn snapshot_time(&self, snapshot_id: &str) -> OffsetDateTime {
+        let raw = self
+            .snapshots_json()
+            .into_iter()
+            .find(|s| s["id"].as_str() == Some(snapshot_id))
+            .and_then(|s| s["time"].as_str().map(str::to_owned))
+            .expect("snapshot time in restic json");
+        OffsetDateTime::parse(&raw, &Rfc3339)
+            .expect("parse restic snapshot RFC3339 time")
+            .to_offset(UtcOffset::UTC)
+    }
+
     fn start_and_wait_failed_backup(&self, label: &str) -> BackupSummaryDto {
         let before = self.summary().last_run.map(|r| r.id().clone());
-        self.rig.clock.set(OffsetDateTime::now_utc());
+        self.rig.clock.advance(Duration::from_secs(1));
         self.rig
             .daemon
             .client
@@ -368,6 +390,8 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
             let fakes = StdFakes::start();
             for_variants_with(variants_issue_404(), root, Fixture::start, |fx, v| {
                 let first = fx.back_up("first backup");
+                let first_restic_time = fx.snapshot_time(&first);
+                let first_taken = Instant::now();
                 let listed = fx.list_backup();
                 assert_eq!(
                     listed.current_snapshots.len(),
@@ -412,14 +436,14 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     "{}: (d) `StatusChanged` announces the changed overall status",
                     v.label
                 );
-                settle();
+                // `record_listed_snapshots` emits no notification; read summary before checking.
+                let summary = fx.summary();
                 assert_eq!(
                     fakes.notif.snapshot().len(),
                     notified_before,
                     "{}: (e) the missing snapshot sends no notification",
                     v.label
                 );
-                let summary = fx.summary();
                 assert!(
                     summary.last_snapshot_missing,
                     "{}: (d) the backup's snapshot list marks the last success's snapshot missing",
@@ -461,6 +485,12 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     v.label
                 );
 
+                // Advance the fake clock from the first snapshot's timestamp by monotonic elapsed
+                // time so double-rewrites stay inside `RUN_TIME_TOLERANCE` (±2 min) without reading
+                // the system wall clock directly.
+                let elapsed = TimeDuration::try_from(first_taken.elapsed())
+                    .expect("elapsed fits time::Duration");
+                fx.rig.clock.set(first_restic_time + elapsed);
                 fx.back_up("second backup");
                 assert!(
                     !fx.summary().last_snapshot_missing,
@@ -630,7 +660,8 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
                         "metadata snapshot written",
                         |s| !backup_summary(s, &fx.home.id).meta_pending,
                     );
-                    fx.rig.clock.set(OffsetDateTime::now_utc());
+                    let meta_id = fx.latest_meta_snapshot_id();
+                    fx.rig.clock.set(fx.snapshot_time(&meta_id));
                     let orig_id = fx.back_up("initial backup");
                     let backup_tag = fx.home.tag();
                     let meta_tag = fx.home.meta_tag();
@@ -1214,6 +1245,166 @@ fn issue_404_outside_recovery_kit_key_remove_updates_next_meta_snapshot() {
                     );
                 },
             );
+        },
+    );
+}
+
+/// 2026-12-01 14:00 Europe/Zurich.
+const NOW: OffsetDateTime = datetime!(2026-12-01 13:00:00 UTC);
+
+fn days_ago(days: i64) -> OffsetDateTime {
+    NOW - TimeDuration::days(days)
+}
+
+/// A finished run made by `make` at `started`, ended one minute later with `status`.
+fn finished_run(
+    started: OffsetDateTime,
+    status: RunStatus,
+    make: impl FnOnce(&FakeClock) -> Run,
+) -> Run {
+    let clock = FakeClock::new(started);
+    let mut run = make(&clock);
+    clock.advance(Duration::from_secs(60));
+    match status {
+        RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warning"),
+        RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("error"),
+        RunStatus::Cancelled => run.finish_cancelled(&clock, None).expect("cancelled"),
+        RunStatus::Interrupted => run
+            .finish_interrupted(&clock, None, None)
+            .expect("interrupted"),
+        RunStatus::Pending => run
+            .defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, None)
+            .expect("pending"),
+        RunStatus::Running => {}
+    }
+    run
+}
+
+fn backup_run(backup: &Backup, started: OffsetDateTime, status: RunStatus) -> Run {
+    finished_run(started, status, |c| {
+        Run::new_backup(c, backup).expect("backup run")
+    })
+}
+
+struct Seeded {
+    docs: Backup,
+    photos: Backup,
+    /// End of the newest Ok or Warning backup run of `docs`.
+    docs_last_success: OffsetDateTime,
+}
+
+/// Writes `config.toml` with the backups «Docs» and «Photos» (daily 12:00) on one local
+/// destination, and their runs in `history.db`.
+fn seed(root: &Path, sub: &str) -> Seeded {
+    let (cfg_path, state_dir) = daemon_paths(root, sub);
+    let repo_dir = root.join(sub).join("repo");
+    let src_dir = root.join(sub).join("src");
+    fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    fs::create_dir_all(&src_dir).expect("mkdir src");
+    let (dest, _password) =
+        seed_local_destination(root, &latest_variant().bin, "Seeded", &repo_dir);
+    let daily = |name: &str, dest: &Destination| {
+        let mut backup = Backup::new(name, Source::folder(&src_dir), dest.id.clone()).expect("bk");
+        backup.schedule = Schedule::Daily {
+            time: TimeOfDay::NOON,
+        };
+        backup
+    };
+    let docs = daily("Docs", &dest);
+    let photos = daily("Photos", &dest);
+    let other = daily("Other", &dest);
+    let mut cfg = AppConfig::default();
+    cfg.destinations.push(dest.clone());
+    cfg.backups
+        .extend([docs.clone(), photos.clone(), other.clone()]);
+    save_config(&cfg_path, &cfg).expect("save config");
+
+    // Ends exactly 3 days before `NOW`.
+    let warning_start = days_ago(3) - TimeDuration::minutes(1);
+    let runs = vec![
+        backup_run(&docs, days_ago(6), RunStatus::Ok),
+        // A warning counts: its snapshot was made.
+        backup_run(&docs, warning_start, RunStatus::Warning),
+        backup_run(&docs, days_ago(2), RunStatus::Error),
+        backup_run(
+            &docs,
+            days_ago(2) + TimeDuration::hours(1),
+            RunStatus::Cancelled,
+        ),
+        backup_run(
+            &docs,
+            days_ago(2) + TimeDuration::hours(2),
+            RunStatus::Interrupted,
+        ),
+        finished_run(days_ago(1), RunStatus::Ok, |c| {
+            Run::new_restore(c, dest.id.clone(), Some(docs.id.clone())).expect("restore run")
+        }),
+        finished_run(days_ago(1) + TimeDuration::hours(1), RunStatus::Ok, |c| {
+            Run::new_maintenance(c, dest.id.clone()).expect("maintenance run")
+        }),
+        backup_run(&other, days_ago(1) + TimeDuration::hours(2), RunStatus::Ok),
+        backup_run(&photos, days_ago(2), RunStatus::Error),
+    ];
+    let mut history = RunHistory::open(&state_dir).expect("open history");
+    for run in &runs {
+        history.upsert_run(run, &[]).expect("seed run");
+    }
+    for backup in [&docs, &photos] {
+        let mut state = history
+            .get_backup_runtime_state(&backup.id)
+            .expect("runtime state");
+        state.baseline_at = Some(days_ago(6));
+        history
+            .upsert_backup_runtime_state(&backup.id, &state)
+            .expect("seed baseline");
+    }
+    Seeded {
+        docs,
+        photos,
+        docs_last_success: warning_start + TimeDuration::minutes(1),
+    }
+}
+
+/// AC-M6-42-1: `GetState` carries the end of the last Ok or Warning backup run per backup (a),
+/// read again from the history after a daemon restart (b).
+#[test]
+fn ac_m6_42_1_last_success_in_get_state_survives_restart() {
+    run_isolated_test(
+        "ac_m6_42_1_last_success_in_get_state_survives_restart",
+        "KESTIC_M6_42_1_INNER",
+        |root| {
+            // On battery: no seeded backup starts, the history stays as seeded.
+            let _fakes = StdFakes::start_with_power(true, 40.0);
+            let variant = latest_variant();
+            let sub = variant.sub("M6S42A");
+            let seeded = seed(root, &sub);
+            let expected = Some(seeded.docs_last_success.unix_timestamp());
+            for round in ["first start", "after restart"] {
+                let clock = Arc::new(FakeClock::new(NOW));
+                let bus = variant.bus_name("M6S42A");
+                let daemon = spawn_test_daemon(
+                    root,
+                    TestDaemonOpts::new(&sub, &bus, &variant.bin, clock as _),
+                );
+                let state = daemon.client.get_state().expect("GetState");
+                let (a_or_b, label) = if round == "first start" {
+                    ("(a)", "newest Ok or Warning backup run")
+                } else {
+                    ("(b)", "same value read from the history")
+                };
+                assert_eq!(
+                    backup_summary(&state, &seeded.docs.id).last_success_at_unix,
+                    expected,
+                    "{a_or_b} {round}: {label}"
+                );
+                assert_eq!(
+                    backup_summary(&state, &seeded.photos.id).last_success_at_unix,
+                    None,
+                    "{a_or_b} {round}: empty without a successful run"
+                );
+                daemon.stop();
+            }
         },
     );
 }

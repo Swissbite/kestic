@@ -61,18 +61,13 @@ pub mod m3 {
 
 pub mod m4 {
     pub use super::fixtures::{
-        BIG_TREE_MATCHES, BIG_TREE_OTHER_CASE, RawSnapshot, VariantFixture, backup_dir,
-        backup_stdin, big_page, for_each_variant_with, for_variants_with, restic_data_added,
-        restic_find_paths, restic_ls_nodes, small_tree, snapshot_username, wait_query, write_file,
+        RawSnapshot, backup_dir, backup_stdin, small_tree, snapshot_username, write_file,
         write_snapshot,
     };
 }
 
 pub mod m4_restore {
-    pub use super::restore_fixture::{
-        RestoreFixture, for_each_tagged_variant, for_each_variant, for_variants, set_mtime,
-        tree_contents, tree_state,
-    };
+    pub use super::restore_fixture::RestoreFixture;
 }
 
 pub mod rigs {

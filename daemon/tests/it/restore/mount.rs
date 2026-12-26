@@ -3,8 +3,10 @@
 
 //! D-Bus integration tests for Issue #552: `restic mount` (FUSE) via `FuseMountDriver`.
 
-use crate::common::m3::{M3Rig, StdFakes, assert_dbus_error_name, latest_variant, wait_for_state};
-use crate::common::run_isolated_test;
+use crate::common::daemon_rig::DaemonRig;
+use crate::common::fakes::StdFakes;
+use crate::common::isolation::{latest_variant, run_isolated_test};
+use crate::common::state_wait::{assert_dbus_error_name, wait_for_state};
 use kestic_core::model::{Destination, RunStatus};
 use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
@@ -136,7 +138,7 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
             let driver = Arc::new(FakeMountDriver {
                 state: Arc::clone(&fake_state),
             });
-            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+            let rig = DaemonRig::start(root, &latest_variant(), "docs", START, |opts| {
                 opts.mount_driver = Some(driver);
             });
             let fx = rig.add_backup("Home", |_| {});
@@ -239,9 +241,17 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
             );
             // Remount cleanly for unmount error & success checks.
             fake_state.alive.store(true, Ordering::SeqCst);
-            let _ = client
+            let remount = client
                 .mount_destination(dest_id, "")
                 .expect("remount after dead handle reaped");
+            assert!(
+                !remount.mount_point.is_empty(),
+                "remount returns mount_point"
+            );
+            assert!(
+                remount.open_path.starts_with(&remount.mount_point),
+                "remount open_path is under mount_point: {remount:?}"
+            );
             assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 2);
 
             // If unmount fails, active_mounts & busy remain consistent.
@@ -294,7 +304,7 @@ fn ac_m8_552_4_shutdown_unmounts_active_mounts_and_startup_cleans_orphans() {
             let driver = Arc::new(FakeMountDriver {
                 state: Arc::clone(&fake_state),
             });
-            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+            let rig = DaemonRig::start(root, &latest_variant(), "docs", START, |opts| {
                 opts.mount_driver = Some(driver);
             });
             // Startup cleanup removed the empty orphaned mountpoint directory.
@@ -304,9 +314,14 @@ fn ac_m8_552_4_shutdown_unmounts_active_mounts_and_startup_cleans_orphans() {
             let client = &rig.daemon.client;
             let dest_id = fx.dest.id.as_str();
 
-            let _ = client
+            let mounted = client
                 .mount_destination(dest_id, "")
                 .expect("MountDestination");
+            assert!(!mounted.mount_point.is_empty(), "mount returns mount_point");
+            assert!(
+                mounted.open_path.starts_with(&mounted.mount_point),
+                "mount open_path is under mount_point: {mounted:?}"
+            );
 
             // ConfirmQuit unmounts all active mounts before exiting.
             rig.daemon.stop();
@@ -331,16 +346,21 @@ fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
             let driver = Arc::new(FakeMountDriver {
                 state: Arc::clone(&fake_state),
             });
-            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+            let rig = DaemonRig::start(root, &latest_variant(), "docs", START, |opts| {
                 opts.mount_driver = Some(driver);
             });
             let fx = rig.add_backup("Home", |_| {});
             let client = &rig.daemon.client;
             let dest_id = fx.dest.id.as_str();
 
-            let _ = client
+            let mounted = client
                 .mount_destination(dest_id, "")
                 .expect("MountDestination");
+            assert!(!mounted.mount_point.is_empty(), "mount returns mount_point");
+            assert!(
+                mounted.open_path.starts_with(&mounted.mount_point),
+                "mount open_path is under mount_point: {mounted:?}"
+            );
 
             // (a) UnmountDestination returns MountBusy while keeping the mount active
             // (including during an in-flight unmount() call).
@@ -414,7 +434,7 @@ fn ac_m8_627_2_reuse_returns_snapshot_open_path_while_banner_stays_snapshots() {
             let driver = Arc::new(FakeMountDriver {
                 state: Arc::clone(&fake_state),
             });
-            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+            let rig = DaemonRig::start(root, &latest_variant(), "docs", START, |opts| {
                 opts.mount_driver = Some(driver);
             });
             let fx = rig.add_backup("Home", |_| {});
