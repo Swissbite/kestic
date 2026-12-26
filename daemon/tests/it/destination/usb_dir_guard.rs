@@ -13,7 +13,7 @@ use common::daemon_rig::DaemonRig;
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
 use common::fixtures::connect_local_repo;
 use common::isolation::latest_variant;
-use common::restic_spy::{hold_repo_lock, restic_repo_cmd};
+use common::restic_spy::{hold_repo_lock, restic_repo_cmd, send_signal};
 use common::run_isolated_test;
 use common::state_wait::{
     StatusChangedFdProbe, dest_summary, has_open_fd_for, wait_for_run_finished, wait_for_state,
@@ -485,11 +485,19 @@ fn verify_mount_and_adopt_fd_guards(
     let mut lock_cmd = restic_repo_cmd(&rig.variant.bin, repo_dir, pw, cache_dir);
     lock_cmd.args(["check", "--read-data"]);
     let lock_guard = hold_repo_lock(lock_cmd, repo_dir);
+    send_signal(lock_guard.id(), "STOP");
     rig.wrapper.release("tag");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &adopt_err_run, Duration::from_secs(20)).status(),
         RunStatus::Error
     );
+    send_signal(lock_guard.id(), "CONT");
+    wait_until_within(Duration::from_secs(10), "lock file released", || {
+        fs::read_dir(repo_dir.join("locks"))
+            .expect("read locks dir")
+            .next()
+            .is_none()
+    });
     drop(lock_guard);
     assert!(
         rig.wrapper.of('S', "tag").len() > before_tag_err,

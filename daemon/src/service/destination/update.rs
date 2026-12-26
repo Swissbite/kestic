@@ -903,8 +903,7 @@ fn save_update(
                 && current_connected == Some(false)
                 && (pre_check.was_connected == Some(true)
                     || (pre_check.was_uuid_mismatch
-                        && !current_mismatch
-                        && current_seq != pre_check.availability_seq));
+                        && (!current_mismatch || current_seq != pre_check.availability_seq)));
             if !disconnected_meanwhile {
                 let now = guard.clock.now_utc();
                 let mut ds = guard.load_destination_maintenance_state(&updated.id);
@@ -927,8 +926,7 @@ fn save_update(
                 );
             }
         } else if !skip_stale_non_removable {
-            guard.probes.removable_connected.remove(&updated.id);
-            guard.probes.dest_uuid_mismatch.remove(&updated.id);
+            guard.probes.remove_dest_availability(&updated.id);
         }
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.

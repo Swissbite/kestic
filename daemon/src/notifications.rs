@@ -561,7 +561,7 @@ impl NotificationSink for InMemoryNotificationSink {
             body: body.to_string(),
             actions: actions.to_vec(),
         });
-        Ok(guard.len() as u32)
+        Ok(u32::try_from(guard.len()).unwrap_or(u32::MAX))
     }
 }
 

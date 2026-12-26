@@ -422,18 +422,77 @@ fn tg05_on_connect_interrupted_by_prepare_for_sleep_recovers() {
 
 /// TG-05 (4): `Adopt` and `ForeignCleanup` succeed after a removable destination's mountpoint
 /// shifts to a new directory while preserving `fs_uuid`.
+fn seed_shifted_adopt_and_cleanup_repo(
+    bin: &Path,
+    repo: &Path,
+    pw: &str,
+    dest_id: &DestinationId,
+    foreign_src: &Path,
+) {
+    fs::create_dir_all(foreign_src).expect("mkdir foreign");
+    fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
+    for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
+        let out = Command::new(bin)
+            .env("RESTIC_REPOSITORY", repo)
+            .env("RESTIC_PASSWORD", pw)
+            .args([
+                "backup",
+                &foreign_src.to_string_lossy(),
+                "--tag",
+                tag,
+                "--no-cache",
+            ])
+            .output()
+            .expect("seed foreign snapshot");
+        assert!(out.status.success(), "seed foreign snapshot {tag}");
+    }
+    let mut foreign_backup =
+        Backup::new("ShiftedAdopt", Source::folder(foreign_src), dest_id.clone())
+            .expect("foreign backup");
+    foreign_backup.id = BackupId::parse("aaaa2222").expect("foreign backup id");
+    let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
+        &foreign_backup,
+        kestic_core::meta_snapshot::MetaKeys::default(),
+    );
+    let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
+    let mut meta_child = Command::new(bin)
+        .env("RESTIC_REPOSITORY", repo)
+        .env("RESTIC_PASSWORD", pw)
+        .args([
+            "backup",
+            "--stdin",
+            "--stdin-filename",
+            "kestic-meta.json",
+            "--tag",
+            "kestic-meta:aaaa2222",
+            "--no-cache",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn meta backup");
+    meta_child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&meta_json)
+        .expect("write meta json");
+    assert!(meta_child.wait().expect("wait meta").success(), "seed meta");
+}
+
+fn config_dest_path(config_path: &Path, dest_id: &DestinationId) -> PathBuf {
+    let cfg = kestic_core::config::load_optional_config(config_path)
+        .expect("load config.toml")
+        .expect("config.toml present");
+    match &cfg.destination(dest_id).expect("dest in config").kind {
+        DestinationKind::Local { path } => path.clone(),
+        other => panic!("expected Local destination, got {other:?}"),
+    }
+}
+
 #[test]
 fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
-    fn config_dest_path(config_path: &Path, dest_id: &DestinationId) -> PathBuf {
-        let cfg = kestic_core::config::load_optional_config(config_path)
-            .expect("load config.toml")
-            .expect("config.toml present");
-        match &cfg.destination(dest_id).expect("dest in config").kind {
-            DestinationKind::Local { path } => path.clone(),
-            other => panic!("expected Local destination, got {other:?}"),
-        }
-    }
-
     run_isolated_test(
         "tg05_adopt_and_foreign_cleanup_after_mountpoint_shift",
         "KESTIC_TG05_SHIFT_ADOPT_INNER",
@@ -456,62 +515,13 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
             let repo_d = mount_d.join("kestic-repo");
             udisks.add_filesystem(usb_fs("sdb1", "uuid-tg05-shift", "ShiftUsb", &mount_a));
             let (dest_id, pw) = add_usb_destination(&rig, "ShiftUsb", &repo_a);
-
-            // Seed one adoptable foreign backup (aaaa2222) and one cleanup target (bbbb3333).
-            let foreign_src = root.join(&rig.sub).join("foreign-src");
-            fs::create_dir_all(&foreign_src).expect("mkdir foreign");
-            fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
-            for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
-                let out = Command::new(&rig.variant.bin)
-                    .env("RESTIC_REPOSITORY", &repo_a)
-                    .env("RESTIC_PASSWORD", &pw)
-                    .args([
-                        "backup",
-                        &foreign_src.to_string_lossy(),
-                        "--tag",
-                        tag,
-                        "--no-cache",
-                    ])
-                    .output()
-                    .expect("seed foreign snapshot");
-                assert!(out.status.success(), "seed foreign snapshot {tag}");
-            }
-            let mut foreign_backup = Backup::new(
-                "ShiftedAdopt",
-                Source::folder(&foreign_src),
-                dest_id.clone(),
-            )
-            .expect("foreign backup");
-            foreign_backup.id = BackupId::parse("aaaa2222").expect("foreign backup id");
-            let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
-                &foreign_backup,
-                kestic_core::meta_snapshot::MetaKeys::default(),
+            seed_shifted_adopt_and_cleanup_repo(
+                &rig.variant.bin,
+                &repo_a,
+                &pw,
+                &dest_id,
+                &root.join(&rig.sub).join("foreign-src"),
             );
-            let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
-            let mut meta_child = Command::new(&rig.variant.bin)
-                .env("RESTIC_REPOSITORY", &repo_a)
-                .env("RESTIC_PASSWORD", &pw)
-                .args([
-                    "backup",
-                    "--stdin",
-                    "--stdin-filename",
-                    "kestic-meta.json",
-                    "--tag",
-                    "kestic-meta:aaaa2222",
-                    "--no-cache",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .expect("spawn meta backup");
-            meta_child
-                .stdin
-                .take()
-                .expect("stdin")
-                .write_all(&meta_json)
-                .expect("write meta json");
-            assert!(meta_child.wait().expect("wait meta").success(), "seed meta");
 
             // 1. Shift A -> B: config.toml still holds repo_a immediately before AdoptBackups.
             udisks.unmount_filesystem("sdb1");
@@ -577,16 +587,8 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 "StartForeignCleanupPreview must update config.toml to shifted repo_c"
             );
 
-            // 3. Shift C -> D: config.toml still holds repo_c before ExecuteForeignCleanup.
-            udisks.unmount_filesystem("sdd1");
-            fs::rename(&mount_c, &mount_d).expect("move mount C -> D");
-            udisks.mount_filesystem(usb_fs("sde1", "uuid-tg05-shift", "ShiftUsb", &mount_d));
-            assert!(repo_d.exists());
-            assert_eq!(
-                config_dest_path(&rig.daemon.config_path, &dest_id),
-                repo_c,
-                "config.toml must still hold repo_c before ExecuteForeignCleanup"
-            );
+            // 3. Verify bbbb3333 is in orphaned before shifting C -> D, then shift C -> D and
+            // invoke ExecuteForeignCleanup while config.toml still holds repo_c.
             let snaps_before_fc = rig
                 .daemon
                 .client
@@ -598,6 +600,15 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                     .iter()
                     .any(|o| o.backup_id == "bbbb3333"),
                 "bbbb3333 must be present in orphaned before ExecuteForeignCleanup"
+            );
+            udisks.unmount_filesystem("sdd1");
+            fs::rename(&mount_c, &mount_d).expect("move mount C -> D");
+            udisks.mount_filesystem(usb_fs("sde1", "uuid-tg05-shift", "ShiftUsb", &mount_d));
+            assert!(repo_d.exists());
+            assert_eq!(
+                config_dest_path(&rig.daemon.config_path, &dest_id),
+                repo_c,
+                "config.toml must still hold repo_c before ExecuteForeignCleanup"
             );
             let fc_run = rig
                 .daemon

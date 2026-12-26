@@ -815,7 +815,10 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
             PreCheckRemovableState::default(),
         )
         .expect_err("persist_config must fail");
-        let _ = err;
+        assert!(
+            matches!(err, KesticServiceErr::Internal(_)),
+            "expected persist_config I/O error, got {err:?}"
+        );
         guard.config_path = dir.path().join("config.toml");
     }
     let after_rollback = store
@@ -863,30 +866,15 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
     );
 }
 
-/// #840 (b): `UpdateDestination` on the same path after `UuidMismatch` clears
-/// `dest_uuid_mismatch`, sets `removable_connected = true`, clears stale mismatch
-/// `dest_availability`, advances `dest_availability_seq`, and clears
-/// `last_unplugged_reminded_at` — while preserving genuine mid-check disconnects, mid-check
-/// wrong-drive swaps, and mid-check unplugs after a pre-existing mismatch.
-#[test]
-fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconnect() {
+fn assert_clears_preexisting_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) -> String {
     use crate::dbus_api::DestinationAvailabilityDto;
-    use crate::removable_drives::DetectedRemovableMetadata;
     use time::macros::datetime;
 
-    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
-    dest.is_removable = true;
-    dest.fs_uuid = Some("uuid-old-drive".to_string());
     let reminded_at = datetime!(2026-12-20 08:00 UTC);
-    let new_meta = DetectedRemovableMetadata {
-        is_removable: true,
-        fs_uuid: Some("uuid-new-drive".to_string()),
-        drive_label: Some("NewUSB".to_string()),
-        mount_relative_path: None,
-    };
-
-    // (1) Pre-existing UuidMismatch -> save_update clears mismatch, sets connected=true,
-    // clears stale detail, advances seq, and clears last_unplugged_reminded_at.
     let seq_before = {
         let mut guard = shared.lock_unpoisoned();
         let mut next = guard.config.clone();
@@ -913,10 +901,10 @@ fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconn
             .expect("store maint state");
         guard.probes.dest_availability_seq(&dest.id)
     };
-    let rev = revision_of(&dest);
+    let rev = revision_of(dest);
     let prepared = prepare_destination_update(
-        &shared,
-        &dest,
+        shared,
+        dest,
         &BackendCredentials::none(),
         DestinationSetupMode::ConnectExisting,
         true,
@@ -925,11 +913,11 @@ fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconn
     .expect("prepare update");
     let pre_check = prepared.pre_check_removable;
 
-    let rev_after_1 = {
+    let rev_after = {
         let mut guard = shared.lock_unpoisoned();
         let r = save_update(
             &mut guard,
-            &dest,
+            dest,
             dest.clone(),
             Accepted {
                 credentials: BackendCredentials::none(),
@@ -975,6 +963,32 @@ fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconn
         r
     };
     drop(prepared);
+    rev_after
+}
+
+/// #840 (b): `UpdateDestination` on the same path after `UuidMismatch` clears
+/// `dest_uuid_mismatch`, sets `removable_connected = true`, clears stale mismatch
+/// `dest_availability`, advances `dest_availability_seq`, and clears
+/// `last_unplugged_reminded_at` — while preserving genuine mid-check disconnects, mid-check
+/// wrong-drive swaps, and mid-check unplugs after a pre-existing mismatch.
+#[test]
+fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconnect() {
+    use crate::dbus_api::DestinationAvailabilityDto;
+    use crate::removable_drives::DetectedRemovableMetadata;
+
+    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
+    dest.is_removable = true;
+    dest.fs_uuid = Some("uuid-old-drive".to_string());
+    let new_meta = DetectedRemovableMetadata {
+        is_removable: true,
+        fs_uuid: Some("uuid-new-drive".to_string()),
+        drive_label: Some("NewUSB".to_string()),
+        mount_relative_path: None,
+    };
+
+    // (1) Pre-existing UuidMismatch -> save_update clears mismatch, sets connected=true,
+    // clears stale detail, advances seq, and clears last_unplugged_reminded_at.
+    let rev_after_1 = assert_clears_preexisting_uuid_mismatch(&shared, &dest, &new_meta);
 
     // (2) Genuine mid-check disconnect (was_connected = true -> false during check) is preserved.
     let saved_1 = shared
@@ -1094,52 +1108,151 @@ fn save_update_clears_preexisting_uuid_mismatch_without_masking_midcheck_disconn
     };
     drop(prepared_3);
 
-    // (4) Pre-existing UuidMismatch followed by mid-check unplug (clears dest_uuid_mismatch and
-    // bumps dest_availability_seq while keeping removable_connected == false) preserves false.
-    let prepared_4 = prepare_destination_update(
+    // (4) Pre-existing UuidMismatch followed by non-arming mid-check unplug preserves false.
+    assert_midcheck_unplug_after_uuid_mismatch(&shared, &saved_1, &rev_after_3, &new_meta);
+    // (5) Pre-existing UuidMismatch (uuid-b) followed by mid-check swap to third wrong drive
+    // (uuid-c) preserves dest_uuid_mismatch and removable_connected == false.
+    assert_midcheck_wrong_drive_swap_after_uuid_mismatch(
         &shared,
         &saved_1,
+        &rev_after_3,
+        &new_meta,
+    );
+}
+
+fn assert_midcheck_unplug_after_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    use crate::dbus_api::DestinationAvailabilityDto;
+    use crate::removable_drives::LocalDestinationProbe;
+    use crate::service::removable::apply_single_removable_probe;
+
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(saved.id.clone(), false);
+        guard.probes.dest_uuid_mismatch.insert(saved.id.clone());
+    }
+    let prepared = prepare_destination_update(
+        shared,
+        saved,
         &BackendCredentials::none(),
         DestinationSetupMode::ConnectExisting,
         true,
-        &rev_after_3,
+        rev,
     )
     .expect("prepare 4");
-    let pre_check_4 = prepared_4.pre_check_removable;
+    let pre_check = prepared.pre_check_removable;
     {
         let mut guard = shared.lock_unpoisoned();
-        guard.probes.dest_uuid_mismatch.remove(&dest.id);
-        guard.probes.record_dest_availability(
-            dest.id.clone(),
-            DestinationAvailabilityDto {
-                destination_id: dest.id.as_str().to_string(),
+        let now = guard.clock.now_utc();
+        let unplugged_probe = LocalDestinationProbe {
+            availability: DestinationAvailabilityDto {
+                destination_id: saved.id.as_str().to_string(),
                 reachable: false,
                 detail: None,
-                checked_at_unix: 30,
+                checked_at_unix: now.unix_timestamp(),
             },
-        );
+            is_removable: true,
+            connected: false,
+            uuid_mismatch: None,
+            shifted_path: None,
+            refreshed_label: None,
+        };
+        let _ = apply_single_removable_probe(&mut guard, &saved.id, unplugged_probe, now, false);
         save_update(
             &mut guard,
-            &saved_1,
-            saved_1.clone(),
+            saved,
+            saved.clone(),
             Accepted {
                 credentials: BackendCredentials::none(),
                 credentials_entered: false,
                 repository_id: None,
                 new_repository: false,
             },
-            &rev_after_3,
-            Some(new_meta),
-            pre_check_4,
+            rev,
+            Some(new_meta.clone()),
+            pre_check,
         )
         .expect("save 4");
         assert_eq!(
-            guard.probes.removable_connected.get(&dest.id),
+            guard.probes.removable_connected.get(&saved.id),
             Some(&false),
-            "mid-check unplug after pre-existing UuidMismatch must preserve removable_connected == false"
+            "non-arming mid-check unplug after pre-existing UuidMismatch must preserve removable_connected == false"
         );
     }
-    drop(prepared_4);
+    drop(prepared);
+}
+
+fn assert_midcheck_wrong_drive_swap_after_uuid_mismatch(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
+    rev: &str,
+    new_meta: &crate::removable_drives::DetectedRemovableMetadata,
+) {
+    use crate::dbus_api::DestinationAvailabilityDto;
+
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(saved.id.clone(), false);
+        guard.probes.dest_uuid_mismatch.insert(saved.id.clone());
+    }
+    let prepared = prepare_destination_update(
+        shared,
+        saved,
+        &BackendCredentials::none(),
+        DestinationSetupMode::ConnectExisting,
+        true,
+        rev,
+    )
+    .expect("prepare 5");
+    let pre_check = prepared.pre_check_removable;
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.probes.dest_uuid_mismatch.insert(saved.id.clone());
+        guard.probes.record_dest_availability(
+            saved.id.clone(),
+            DestinationAvailabilityDto {
+                destination_id: saved.id.as_str().to_string(),
+                reachable: false,
+                detail: Some("different drive uuid-c mounted".to_string()),
+                checked_at_unix: 40,
+            },
+        );
+        save_update(
+            &mut guard,
+            saved,
+            saved.clone(),
+            Accepted {
+                credentials: BackendCredentials::none(),
+                credentials_entered: false,
+                repository_id: None,
+                new_repository: false,
+            },
+            rev,
+            Some(new_meta.clone()),
+            pre_check,
+        )
+        .expect("save 5");
+        assert!(
+            guard.probes.dest_uuid_mismatch.contains(&saved.id),
+            "mid-check swap to third wrong drive must preserve dest_uuid_mismatch"
+        );
+        assert_eq!(
+            guard.probes.removable_connected.get(&saved.id),
+            Some(&false),
+            "mid-check swap to third wrong drive must preserve removable_connected == false"
+        );
+    }
+    drop(prepared);
 }
 
 /// #840 (b) / #843: `connected_meanwhile` uses the pre-check snapshot (`was != Some(true) &&
