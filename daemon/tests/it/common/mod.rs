@@ -84,10 +84,6 @@ pub mod revision {
     pub use super::state_wait::{UpdateNow, backup_revision, destination_revision};
 }
 
-pub mod sftp {
-    pub use super::fixtures::{sftp_destination, trust_sftp_host_key};
-}
-
 pub mod release {
     pub use super::fixtures::{serve, trust};
 }
