@@ -31,16 +31,12 @@ readonly CI_GATED_JOBS="clippy build release test deb-check spec-tests site"
 
 # Tests that read the specification or root docs. test-ci-scope.sh fails when a test names a path
 # under docs/spec/ and is missing here.
-readonly CI_SPEC_TESTS="kestic-core m4_s00_code_structure
-kestic-core m6_s09_accessibility_docs
-kestic-core m6_s22_qt_requirement
-kestic-core m6_s42_dbus_api_spec
-kestic-core m6_s61_spec_sync
-kestic-core m6_s65_pdeathsig
-kestic-core m6_s67_code_areas
+readonly CI_SPEC_TESTS="kestic-core pdeathsig_isolation
+kestic-core spec_code_structure
+kestic-core spec_docs_and_dbus
 kestic-core spec_verhalten_sync
-kestic-i18n m1_s16_i18n
-kestic-i18n m6_s11_error_table"
+kestic-i18n po_catalog_pipeline
+kestic-i18n spec_error_table"
 
 # Scope of a run: `full`, `spec`, `site`, `spec-site` or `docs`. $1 is the event name; the changed
 # files come one per line on stdin and count only for a pull request. An empty list counts as a

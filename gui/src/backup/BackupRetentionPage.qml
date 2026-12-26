@@ -99,11 +99,11 @@ EditorPage {
     // What core makes of the fields: the policy, its preset, whether it differs from the saved
     // one and whether a rule is on.
     readonly property var formState: rootWindow.parseJsonOr(
-        appBackend.retentionFormState(JSON.stringify(currentForm()), savedPolicyJson), ({}))
+        GuiHelpers.retentionFormState(JSON.stringify(currentForm()), savedPolicyJson), ({}))
 
     function loadFromPolicyJson(jsonText) {
         hydrating = true;
-        var form = rootWindow.parseJsonOr(appBackend.retentionFormJson(jsonText), {});
+        var form = rootWindow.parseJsonOr(GuiHelpers.retentionFormJson(jsonText), {});
         for (var key in countRules) {
             var c = countRules[key];
             page[c + "On"] = form[key].on;
@@ -132,7 +132,7 @@ EditorPage {
 
     readonly property bool hasAnyRule: formState.has_rule === true
     readonly property bool hourlyScheduleHintVisible: initialData !== null
-        && appBackend.hourlyRuleMeetsSlowerSchedule(currentPolicyJson(), initialData.scheduleJson)
+        && GuiHelpers.hourlyRuleMeetsSlowerSchedule(currentPolicyJson(), initialData.scheduleJson)
 
     dirty: initialData !== null && formState.dirty === true
 
@@ -151,7 +151,7 @@ EditorPage {
     Component.onDestruction: {
         savePollTimer.stop();
         // A preview still starting is cancelled once the daemon has started it.
-        appBackend.forgetDaemonCall(saveStartRequest);
+        GuiHelpers.forgetDaemonCall(saveStartRequest);
         if (saveBusy && savePreviewId !== "") {
             appBackend.cancelRetentionPreview(savePreviewId);
         }
@@ -479,7 +479,7 @@ EditorPage {
                 onActivated: function(idx) {
                     var key = presetKeys[idx];
                     if (key === "standard" || key === "economical" || key === "long") {
-                        page.loadFromPolicyJson(appBackend.retentionPresetJson(key));
+                        page.loadFromPolicyJson(GuiHelpers.retentionPresetJson(key));
                     } else {
                         page.presetName = "custom";
                     }
@@ -877,7 +877,7 @@ EditorPage {
             visible: page.hasAnyRule
             timeline: page.hasAnyRule
                 ? page.rootWindow.parseJsonOr(
-                    appBackend.retentionTimelineExample(
+                    GuiHelpers.retentionTimelineExample(
                         page.currentPolicyJson(),
                         page.initialData ? page.initialData.scheduleJson : ""
                     ),

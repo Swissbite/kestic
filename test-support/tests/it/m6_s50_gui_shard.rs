@@ -26,6 +26,7 @@ const HEAVY_MARKERS: &[&str] = &[
     "S3Server",
     "SftpServer",
     "copy_template_repo",
+    "copy_big_tree_template_repo",
     "restic_versions",
     "restic_binaries_",
     "latest_restic",
@@ -33,9 +34,19 @@ const HEAVY_MARKERS: &[&str] = &[
     "ReleaseMock",
     "DelayedDaemon",
     "HeadlessKeyring",
-    "spawn_m3_daemon",
+    "spawn_test_daemon",
     "restic_variants_",
     "latest_variant",
+];
+
+const WORKSPACE_TEST_CRATES: &[(&str, &str)] = &[
+    ("core", "kestic-core"),
+    ("daemon", "kestic-daemon"),
+    ("i18n", "kestic-i18n"),
+    ("build-stamp", "kestic-build-stamp"),
+    ("pdeathsig", "kestic-pdeathsig"),
+    ("gui", "kestic-gui"),
+    ("test-support", "kestic-test-support"),
 ];
 
 /// One `[[profile.<name>.overrides]]` section parsed from `.config/nextest.toml`.
@@ -894,7 +905,7 @@ fn discover_tests_in_file(pkg: &str, module: &str, src: &str) -> Vec<DiscoveredT
         .filter(|f| {
             // Writes the EN/DE catalog review list without launching Qt offscreen.
             let is_catalog_review_list = pkg == "kestic-i18n"
-                && module == "simple_language"
+                && module == "copy_style_and_terms"
                 && f.name == "writes_the_review_list_of_all_texts";
             !is_catalog_review_list && has_any_marker(&f.body, GUI_MARKERS)
         })
@@ -944,15 +955,12 @@ fn discover_tests_in_file(pkg: &str, module: &str, src: &str) -> Vec<DiscoveredT
 }
 
 fn discover_workspace_tests() -> Vec<DiscoveredTest> {
-    let root = workspace_root();
+    discover_workspace_tests_in(&workspace_root())
+}
+
+fn discover_workspace_tests_in(root: &std::path::Path) -> Vec<DiscoveredTest> {
     let mut tests = Vec::new();
-    for (dir, pkg) in [
-        ("core", "kestic-core"),
-        ("daemon", "kestic-daemon"),
-        ("i18n", "kestic-i18n"),
-        ("build-stamp", "kestic-build-stamp"),
-        ("test-support", "kestic-test-support"),
-    ] {
+    for &(dir, pkg) in WORKSPACE_TEST_CRATES {
         let it_dir = root.join(dir).join("tests").join("it");
         if !it_dir.is_dir() {
             continue;
@@ -968,8 +976,10 @@ fn discover_workspace_tests() -> Vec<DiscoveredTest> {
             if parts.is_empty() || parts[0] == "common" || parts[0] == "main.rs" {
                 continue;
             }
-            // `m0_s05_deb_packaging` and its submodules run in the dedicated `deb-check` CI job.
-            if pkg == "kestic-core" && parts[0] == "m0_s05_deb_packaging" {
+            // `deb_packaging` and its submodules run in the dedicated `deb-check` CI job.
+            if pkg == "kestic-core"
+                && (parts[0] == "deb_packaging" || parts[0] == "deb_packaging.rs")
+            {
                 continue;
             }
             let module = if parts.len() == 1 {
@@ -1124,14 +1134,16 @@ fn m6_s50_every_gui_test_binary_is_in_the_gui_shard_filter() {
     let tests = discover_workspace_tests();
     let (missing_gui, _, _, _) = check_partitioning(&overrides, &tests);
     assert!(
-        tests.iter().any(|t| t.module == "m1_gui_smoke" && t.is_gui),
-        "discovered tests include m1_gui_smoke"
+        tests
+            .iter()
+            .any(|t| t.module == "overview_gui_smoke" && t.is_gui),
+        "discovered tests include overview_gui_smoke"
     );
     assert!(
         tests
             .iter()
-            .any(|t| t.package == "kestic-i18n" && t.module == "m1_s16_i18n"),
-        "discovered tests include kestic-i18n::m1_s16_i18n"
+            .any(|t| t.package == "kestic-i18n" && t.module == "po_catalog_pipeline"),
+        "discovered tests include kestic-i18n::po_catalog_pipeline"
     );
     assert!(
         missing_gui.is_empty(),
@@ -1356,5 +1368,91 @@ test-group = 'heavy-integration'
     assert!(
         stale.iter().any(|s| s.contains("binary(wrong)")),
         "stale binary-scoped predicate is caught: {stale:?}"
+    );
+}
+
+#[test]
+fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packaging() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let write = |rel: &str, body: &str| {
+        let p = tmp.path().join(rel);
+        fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        fs::write(p, body).expect("write synthetic test");
+    };
+    write(
+        "gui/tests/it/sample_gui.rs",
+        "#[test] fn gui_smoke() { let _ = SmokeContext; }\n",
+    );
+    write(
+        "pdeathsig/tests/it/sample_heavy.rs",
+        "#[test] fn heavy_spawn() { let _ = spawn_test_daemon(); }\n",
+    );
+    write(
+        "pdeathsig/tests/it/sample_big_tree.rs",
+        "#[test] fn heavy_big_tree() { let _ = copy_big_tree_template_repo(); }\n",
+    );
+    write(
+        "core/tests/it/deb_packaging.rs",
+        "#[test] fn top_level_deb() {}\n",
+    );
+    write(
+        "core/tests/it/deb_packaging/sub.rs",
+        "#[test] fn sub_deb() {}\n",
+    );
+
+    let tests = discover_workspace_tests_in(tmp.path());
+    assert!(
+        tests
+            .iter()
+            .any(|t| t.package == "kestic-gui" && t.module == "sample_gui" && t.is_gui),
+        "kestic-gui test discovered as GUI: {tests:?}"
+    );
+    assert!(
+        tests
+            .iter()
+            .any(|t| t.package == "kestic-pdeathsig" && t.module == "sample_heavy" && t.is_heavy),
+        "kestic-pdeathsig test calling spawn_test_daemon discovered as heavy: {tests:?}"
+    );
+    assert!(
+        tests.iter().any(|t| t.package == "kestic-pdeathsig"
+            && t.module == "sample_big_tree"
+            && t.is_heavy),
+        "kestic-pdeathsig test calling copy_big_tree_template_repo discovered as heavy: {tests:?}"
+    );
+    assert!(
+        tests.iter().all(|t| !t.module.starts_with("deb_packaging")),
+        "deb_packaging.rs and submodules excluded: {tests:?}"
+    );
+
+    let overrides = parse_toml_overrides(
+        "[[profile.default.overrides]]\nfilter = 'test(/^none::/)'\ntest-group = 'gui-smoke'\n\
+         [[profile.default.overrides]]\nfilter = 'test(/^none::/)'\ntest-group = 'heavy-integration'\n",
+    );
+    let (missing_gui, missing_heavy, _, _) = check_partitioning(&overrides, &tests);
+    assert_eq!(missing_gui, vec!["kestic-gui::sample_gui::gui_smoke"]);
+    assert_eq!(
+        missing_heavy,
+        vec![
+            "kestic-pdeathsig::sample_big_tree::heavy_big_tree",
+            "kestic-pdeathsig::sample_heavy::heavy_spawn",
+        ]
+    );
+
+    let real = discover_workspace_tests();
+    assert!(
+        real.iter().all(|t| t.module != "deb_packaging"),
+        "real workspace excludes top-level deb_packaging.rs"
+    );
+}
+
+#[test]
+fn heavy_markers_drops_legacy_spawn_m3_daemon_shim() {
+    assert!(
+        !HEAVY_MARKERS.contains(&"spawn_m3_daemon"),
+        "legacy spawn_m3_daemon marker must be removed"
+    );
+    assert!(
+        HEAVY_MARKERS.contains(&"spawn_test_daemon"),
+        "canonical spawn_test_daemon marker must remain"
     );
 }

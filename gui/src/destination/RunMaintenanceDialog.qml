@@ -74,7 +74,7 @@ Kirigami.Dialog {
                 dialog.previewSummaryText = errorMessage;
             } else {
                 dialog.previewFailed = false;
-                dialog.previewSummaryText = dialog.appBackend.maintenancePreviewText(summaryJson);
+                dialog.previewSummaryText = GuiHelpers.maintenancePreviewText(summaryJson);
             }
         }
     }

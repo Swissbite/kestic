@@ -26,11 +26,11 @@ using namespace a11y;
 using m3::loc;
 
 // Prints each finding of a scene and fails with `code` when there is one.
-int report(int code, const char* what, const QStringList& found) {
+int report([[maybe_unused]] int code, const char* what, const QStringList& found) {
     for (const QString& f : found) {
         std::fprintf(stderr, "M6-S41 %s: %s\n", what, qPrintable(f));
     }
-    CHECK(code, found.isEmpty(), what);
+    CHECK(found.isEmpty(), what);
     return 0;
 }
 
@@ -711,12 +711,12 @@ QStringList new_backup_footer(QQuickWindow* w, const QString& lang) {
 int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")),
         destination_id(w, QStringLiteral("Spare")) };
-    CHECK2(1600, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
+    CHECK2(!ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
     OrderFindings f;
     QStringList missing;
     QStringList clicks;
     QObject* quit = lookup<QObject>(w, "quitConfirmDialog");
-    CHECK(1601, quit != nullptr, "the question before quitting exists");
+    CHECK(quit != nullptr, "the question before quitting exists");
     const QList<DialogCase> order_cases = dialog_cases(w, ids);
     for (const DialogCase& c : order_cases) {
         visit_dialog(w, c, [&](QObject* dlg) {
@@ -735,7 +735,7 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     QMetaObject::invokeMethod(quit, "open");
     wait_until([&] { return is_open(quit); }, 3000);
     check_cancel_focus(w, lang, quit, QStringLiteral("quit"), f.cancel_default);
-    CHECK_RC(shot(w, out_path, 1615));
+    CHECK_RC(shot(w, out_path));
     check_dialog_order(w, quit, QStringLiteral("quit"), f);
     check_cancel_press(w, quit, QStringLiteral("quit"), f.cancel_default);
     QMetaObject::invokeMethod(quit, "open");
@@ -749,12 +749,12 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     settle(w);
     QObject* wiz = lookup<QObject>(w, "addDestinationWizard");
     QQuickItem* card = lookup(w, "wizDestTypeCard_folder");
-    CHECK(1602, wiz && card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
+    CHECK(wiz && card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
     QQuickItem* next = lookup(w, "wizDestNextButton");
-    CHECK(1603, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» is enabled");
+    CHECK(wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» is enabled");
     next->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
-    CHECK(1604, wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
+    CHECK(wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
         "step 2 of «Add Destination» opened");
     settle(w);
     const QStringList expected { loc(lang, "Back", "Zurück"), loc(lang, "Next", "Weiter"), loc(lang, "Cancel", "Abbrechen") };
@@ -792,7 +792,7 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
 int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")),
         destination_id(w, QStringLiteral("Spare")) };
-    CHECK2(1500, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
+    CHECK2(!ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
     const QList<DialogCase> cases = dialog_cases(w, ids);
     DialogFindings f;
     for (const DialogCase& c : cases) {
@@ -801,7 +801,7 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
 
     // Quitting during a run asks first; nothing on a page opens it, so (c) does not apply.
     QObject* quit = lookup<QObject>(w, "quitConfirmDialog");
-    CHECK(1504, quit != nullptr, "the question before quitting exists");
+    CHECK(quit != nullptr, "the question before quitting exists");
     QMetaObject::invokeMethod(quit, "open");
     wait_until([&] { return is_open(quit) && in_tab_stop(focused(w), quit); }, 3000);
     if (!in_tab_stop(focused(w), quit)) {
@@ -816,12 +816,12 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
     check_step(w, lang, "addDestinationWizard", 1, 4, f.inside, progress);
     QQuickItem* card = lookup(w, "wizDestTypeCard_folder");
-    CHECK(1501, card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
+    CHECK(card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
     QQuickItem* next = lookup(w, "wizDestNextButton");
-    CHECK(1502, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» is enabled");
+    CHECK(wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» is enabled");
     next->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
-    CHECK(1503, wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
+    CHECK(wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
         "step 2 of «Add Destination» opened");
     check_step(w, lang, "addDestinationWizard", 2, 4, f.inside, progress);
     lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("Box"));
@@ -837,7 +837,7 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     CHECK_RC(report(1511, "AC-M6-41-4 (b) «Cancel» lacks the focus", f.cancel));
     CHECK_RC(report(1512, "AC-M6-41-4 (c) the focus does not return", f.back));
     CHECK_RC(report(1513, "AC-M6-41-4 (d) the progress lacks its name", progress));
-    return shot(w, out_path, 1514);
+    return shot(w, out_path);
 }
 
 // One popup of AC-M6-41-5: how to get to it and open it; `below` is the popup that stays open
@@ -907,7 +907,7 @@ bool preview_done(QObject* dialog) {
 // name.
 int escape_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")), QString() };
-    CHECK2(1520, !ids.home.isEmpty(), !ids.nas.isEmpty(), "«Home» and «NAS» are listed");
+    CHECK2(!ids.home.isEmpty(), !ids.nas.isEmpty(), "«Home» and «NAS» are listed");
     QObject* restore_dlg = nullptr;
     const QList<PopupCase> cases = {
         { QStringLiteral("overview pause menu"), [w] { switch_tab(w, 0); return open_named(w, "globalPauseMenu"); },
@@ -1012,7 +1012,7 @@ int escape_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
     }
     CHECK_RC(report(1521, "AC-M6-41-5 (a) Escape closed more than the top popup", top));
     CHECK_RC(report(1522, "AC-M6-41-5 (b) Escape does not close the popup", each));
-    return shot(w, out_path, 1523);
+    return shot(w, out_path);
 }
 
 // The visible FocusRing on `item`, if it has one.
@@ -1043,51 +1043,37 @@ QQuickItem* current_row(QQuickWindow* w, const char* name) {
     return list->property("currentItem").value<QQuickItem*>();
 }
 
-// AC-M6-41-7: the restore dialog of two files.
-int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
-    const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK(1530, !home.isEmpty(), "«Home» is listed");
-    switch_tab(w, 4);
-    call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
-    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(1531, wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000), "«Home» has a snapshot");
-    call(w, "openSnapshotBrowser", { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
-    QObject* browse = lookup<QObject>(w, "snapshotBrowseModel");
-    auto* browse_model = qobject_cast<QAbstractItemModel*>(browse);
-    CHECK(1532, wait_until([&] { return browse_model && browse_model->rowCount() >= 2; }, 30000),
-        "the snapshot shows two entries");
-    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 0));
-    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 1));
-    settle(w);
-
-    QStringList ring;
-    QStringList rows;
-    QStringList options;
+int restore_scene_open_and_check_options(
+    QQuickWindow* w,
+    QStringList& ring,
+    QStringList& options,
+    QObject*& dlg_out
+) {
     QQuickItem* show = lookup(w, "showSelectionButton");
-    CHECK(1533, show && show->isVisible() && show->isEnabled(), "«Show Selection» is offered");
+    CHECK(show && show->isVisible() && show->isEnabled(), "«Show Selection» is offered");
     press_on(w, show);
     const QPointer<QObject> selection = wait_open(w, "selectionDialog");
-    CHECK(1534, !selection.isNull(), "the list «Selection» opened");
+    CHECK(!selection.isNull(), "the list «Selection» opened");
     QQuickItem* sel_row = current_row(w, "selectionListView");
     if (!has_focus_ring(sel_row) || !sel_row->hasActiveFocus()) {
         ring << QStringLiteral("selection: the current row %1 shows no focus ring").arg(describe(sel_row));
     }
     send_key(w, Qt::Key_Escape);
-    CHECK(1535, wait_until([&] { return is_closed(selection); }, 3000),
+    CHECK(wait_until([&] { return is_closed(selection); }, 3000),
         "the list «Selection» closed and left the snapshot open");
     settle(w);
 
     QQuickItem* restore = action_button(w, QStringLiteral("restoreSelectionAction"));
-    CHECK(1536, restore != nullptr, "«Restore Selection…» is offered");
+    CHECK(restore != nullptr, "«Restore Selection…» is offered");
     press_on(w, restore);
     QObject* dlg = wait_open(w, "restoreDialog");
-    CHECK(1537, dlg && preview_done(dlg), "the restore dialog checked the new folder");
+    CHECK(dlg && preview_done(dlg), "the restore dialog checked the new folder");
     if (w->property("narrowMode").toBool()) {
-        CHECK(1558, dlg->property("width").toDouble() <= w->width() + 1.0,
+        CHECK(dlg->property("width").toDouble() <= w->width() + 1.0,
             qPrintable(QStringLiteral("narrow restoreDialog width %1 exceeds window width %2")
                 .arg(dlg->property("width").toDouble()).arg(w->width())));
         auto* footer = dlg->property("footer").value<QQuickItem*>();
-        CHECK(1568, footer != nullptr, "restoreDialog has a footer");
+        CHECK(footer != nullptr, "restoreDialog has a footer");
         const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
         const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
         const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
@@ -1095,13 +1081,12 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         for (const FooterButton& b : r_buttons) {
             const qreal btn_right = b.left + b.item->width();
             const qreal btn_bottom = b.top + b.item->height();
-            CHECK(1569, b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
+            CHECK(b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
                 && btn_bottom <= footer_bottom + 1.0,
                 qPrintable(QStringLiteral("restoreDialog button «%1» overflows footer").arg(b.text)));
         }
     }
     QObject* model = preview_model(dlg);
-
     QObject* new_folder = lookup<QObject>(w, "restoreNewFolderRadio");
     const QString target = model->property("target_dir").toString();
     if (!description_of(new_folder).contains(target)) {
@@ -1114,17 +1099,45 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         options << QStringLiteral("«%1» has no description").arg(name_of(now_target));
     }
     QQuickItem* original = lookup(w, "restoreOriginalRadio");
-    CHECK(1538, original && click_ui_item(w, original, "original location"), "«To the original location» chosen");
-    CHECK(1539, wait_until([&] { return model->property("target_original").toBool(); }, 3000) && preview_done(dlg),
+    CHECK(original && click_ui_item(w, original, "original location"), "«To the original location» chosen");
+    CHECK(wait_until([&] { return model->property("target_original").toBool(); }, 3000) && preview_done(dlg),
         "the preview at the original location is done");
     const QString original_dir = model->property("original_dir").toString();
     if (original_dir.isEmpty() || !description_of(original).contains(original_dir)) {
         options << QStringLiteral("«Original location» is described \"%1\", without \"%2\"")
                        .arg(description_of(original), original_dir);
     }
+    dlg_out = dlg;
+    return 0;
+}
+
+// AC-M6-41-7: the restore dialog of two files.
+int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const QString home = backup_id(w, QStringLiteral("Home"));
+    CHECK(!home.isEmpty(), "«Home» is listed");
+    switch_tab(w, 4);
+    call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    CHECK(wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000), "«Home» has a snapshot");
+    call(w, "openSnapshotBrowser", { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
+    QObject* browse = lookup<QObject>(w, "snapshotBrowseModel");
+    auto* browse_model = qobject_cast<QAbstractItemModel*>(browse);
+    CHECK(wait_until([&] { return browse_model && browse_model->rowCount() >= 2; }, 30000),
+        "the snapshot shows two entries");
+    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 0));
+    QMetaObject::invokeMethod(browse, "toggleSelected", Q_ARG(int, 1));
+    settle(w);
+
+    QStringList ring;
+    QStringList rows;
+    QStringList options;
+    QObject* dlg = nullptr;
+    CHECK_RC(restore_scene_open_and_check_options(w, ring, options, dlg));
+    Q_UNUSED(dlg);
+
     QQuickItem* list_button = lookup(w, "restoreListButton");
-    CHECK(1540, list_button && click_ui_item(w, list_button, "list"), "the list of files opens");
-    CHECK(1541, wait_until([&] { return m3::count_visible(w, "restorePreviewList") == 1; }, 3000),
+    CHECK(list_button && click_ui_item(w, list_button, "list"), "the list of files opens");
+    CHECK(wait_until([&] { return m3::count_visible(w, "restorePreviewList") == 1; }, 3000),
         "the preview list is shown");
     finish_incubation(w);
     QQuickItem* row = current_row(w, "restorePreviewList");
@@ -1145,7 +1158,7 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     CHECK_RC(report(1543, "AC-M6-41-7 (b) the row is not named by path, result and size", rows));
     CHECK_RC(report(1544, "AC-M6-41-7 (c) option or button lacks folder, reason or consequence", options));
     Q_UNUSED(lang);
-    return shot(w, out_path, 1545);
+    return shot(w, out_path);
 }
 
 // The FieldError items below `root` that are shown, each with the field it belongs to:
@@ -1234,19 +1247,19 @@ QStringList env_errors_focus(QQuickWindow* w, QObject* wizard, QStringList& desc
 // AC-M6-41-9: the details of «Add Destination», the source and the schedule editor.
 int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK(1550, !home.isEmpty(), "«Home» is listed");
+    CHECK(!home.isEmpty(), "«Home» is listed");
     QStringList described;
     QStringList first;
 
     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
     QQuickItem* card = nullptr;
-    CHECK(1551, wait_until([&] { return (card = lookup(w, "wizDestTypeCard_folder")) != nullptr; }, 3000),
+    CHECK(wait_until([&] { return (card = lookup(w, "wizDestTypeCard_folder")) != nullptr; }, 3000),
         "the card «Folder» is shown");
-    CHECK(1552, click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
+    CHECK(click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
     QQuickItem* next = lookup(w, "wizDestNextButton");
-    CHECK(1553, wait_until([&] { return next && next->isEnabled(); }, 2000) && click_ui_item(w, next, "Next"),
+    CHECK(wait_until([&] { return next && next->isEnabled(); }, 2000) && click_ui_item(w, next, "Next"),
         "«Next» opens the details");
-    CHECK(1554, wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
+    CHECK(wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
         "the details are shown");
     settle(w);
     QQuickItem* name = lookup(w, "wizDestNameField");
@@ -1267,18 +1280,18 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     }
     // The password step of a new repository: two passwords that differ.
     QObject* wizard = lookup<QObject>(w, "addDestinationWizard");
-    CHECK(1560, wizard != nullptr, "the wizard is shown");
+    CHECK(wizard != nullptr, "the wizard is shown");
     wizard->setProperty("step", 3);
     QQuickItem* password = nullptr;
     QQuickItem* confirm = nullptr;
-    CHECK(1561, wait_until([&] {
+    CHECK(wait_until([&] {
         password = lookup(w, "wizDestPasswordField");
         confirm = lookup(w, "wizDestPasswordConfirmField");
         return password && confirm && confirm->isVisible();
     }, 3000), "the password step is shown");
     password->setProperty("text", QStringLiteral("one"));
     confirm->setProperty("text", QStringLiteral("two"));
-    CHECK(1562, wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmError") == 1; }, 2000),
+    CHECK(wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmError") == 1; }, 2000),
         "the passwords differ");
     described << field_errors_described(w, { QStringLiteral("wizDestPasswordConfirmError") }, QStringLiteral("password"));
     password->forceActiveFocus(Qt::TabFocusReason);
@@ -1293,7 +1306,7 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
 
     call(w, "openBackupSourcePage", { home });
     QQuickItem* source = lookup(w, "sourcePathField");
-    CHECK(1555, source != nullptr, "the source editor is shown");
+    CHECK(source != nullptr, "the source editor is shown");
     source->setProperty("text", QString());
     settle(w);
     if (!description_of(source).contains(lookup<QObject>(w, "sourcePathError")
@@ -1315,7 +1328,7 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
 
     call(w, "openBackupSchedulePage", { home });
     QQuickItem* page = top_page(w);
-    CHECK(1556, page && page->objectName() == QLatin1String("backupScheduleEditPage"), "the schedule editor is shown");
+    CHECK(page && page->objectName() == QLatin1String("backupScheduleEditPage"), "the schedule editor is shown");
     page->setProperty("scheduleKind", QStringLiteral("specific_weekdays"));
     page->setProperty("selectedWeekdays", QVariantList());
     settle(w);
@@ -1336,7 +1349,7 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     }
     CHECK_RC(report(1557, "AC-M6-41-9 (a) the error is not the description of its field", described));
     CHECK_RC(report(1558, "AC-M6-41-9 (b) Enter does not focus the first invalid field", first));
-    return shot(w, out_path, 1559);
+    return shot(w, out_path);
 }
 
 // The visible label with the text `text` that stands left of `item`, in the row of `item`.
@@ -1360,26 +1373,26 @@ bool label_beside(QQuickWindow* w, QQuickItem* item, const QString& text) {
 // and «Existing files:» next to the choice of how to treat them.
 int restore_form_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK(1620, !home.isEmpty(), "«Home» is listed");
+    CHECK(!home.isEmpty(), "«Home» is listed");
     QObject* dlg = open_restore_dialog(w, home);
-    CHECK2(1621, dlg != nullptr, preview_done(dlg), "the restore dialog did not open with its preview");
+    CHECK2(dlg != nullptr, preview_done(dlg), "the restore dialog did not open with its preview");
     QQuickItem* original = lookup(w, "restoreOriginalRadio");
-    CHECK(1622, original != nullptr && click_ui_item(w, original, "original location"), "the original location cannot be chosen");
+    CHECK(original != nullptr && click_ui_item(w, original, "original location"), "the original location cannot be chosen");
     preview_done(dlg);
-    CHECK(1623, wait_until([&] { return m3::count_visible(w, "restoreOverwriteBox") == 1; }, 5000), "no choice for existing files");
+    CHECK(wait_until([&] { return m3::count_visible(w, "restoreOverwriteBox") == 1; }, 5000), "no choice for existing files");
     (void)w->grabWindow();
     QQuickItem* first = lookup(w, "restoreNewFolderRadio");
     QQuickItem* box = lookup(w, "restoreOverwriteBox");
-    CHECK(1624, first != nullptr && box != nullptr, "the options exist");
-    CHECK(1625, wait_until([&] { return label_beside(w, first, m3::loc(lang, "Where to:", "Wohin:")); }, 3000),
+    CHECK(first != nullptr && box != nullptr, "the options exist");
+    CHECK(wait_until([&] { return label_beside(w, first, m3::loc(lang, "Where to:", "Wohin:")); }, 3000),
           "(d) no label «Where to:» next to the first option");
-    CHECK(1626, wait_until([&] { return label_beside(w, box, m3::loc(lang, "Existing files:", "Vorhandene Dateien:")); }, 3000),
+    CHECK(wait_until([&] { return label_beside(w, box, m3::loc(lang, "Existing files:", "Vorhandene Dateien:")); }, 3000),
           "(d) no label «Existing files:» next to the choice");
     int messages = 0;
     const QString problems = form_problems_in(dlg->property("contentItem").value<QQuickItem*>(), messages);
-    CHECK(1628, problems.isEmpty(), qPrintable(problems));
-    CHECK(1629, messages > 0, "(b) the restore dialog holds no message, so its place was not checked");
-    return shot(w, out_path, 1627);
+    CHECK(problems.isEmpty(), qPrintable(problems));
+    CHECK(messages > 0, "(b) the restore dialog holds no message, so its place was not checked");
+    return shot(w, out_path);
 }
 
 } // namespace

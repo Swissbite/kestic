@@ -89,10 +89,12 @@ setup() {
         git -C "$REPO_DIR" fetch --prune origin
     fi
 
-    local wanted_tag image_tag
-    wanted_tag="$(git -C "$REPO_DIR" show origin/main:.github/ci-image/Dockerfile origin/main:scripts/bootstrap.sh | sha256sum | cut -c1-16)"
+    local wanted_tag="" image_tag
+    if [[ -x "$REPO_DIR/.github/ci-image/tag.sh" ]]; then
+        wanted_tag="$("$REPO_DIR/.github/ci-image/tag.sh" origin/main 2>/dev/null || true)"
+    fi
     image_tag="${KESTIC_CI_IMAGE##*:}"
-    if [[ "$wanted_tag" != "$image_tag" ]]; then
+    if [[ -n "$wanted_tag" && "$wanted_tag" != "$image_tag" ]]; then
         echo "kestic-agent: warning: image is based on CI image $image_tag, origin/main needs $wanted_tag;" \
             "system packages may differ (rebuild with kestic-agent.sh build)" >&2
     fi

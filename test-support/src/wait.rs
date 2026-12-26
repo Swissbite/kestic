@@ -30,6 +30,7 @@ pub fn try_poll_every<T>(
         if now >= deadline {
             return None;
         }
+        // quiet window: shared polling helper sleep interval
         thread::sleep(interval.min(deadline - now));
     }
 }

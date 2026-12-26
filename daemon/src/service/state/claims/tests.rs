@@ -59,7 +59,14 @@ fn ac_m8_552_3_claims_shared_lock_and_busy() {
     assert!(!claims.has_exclusive_run(&dest.id));
 
     // Exclusive operations are blocked while mounted.
-    assert!(claims.refuse_while_mounted(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_mounted(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("currently mounted")
+        ),
+        "mounted destination must refuse with AlreadyRunning"
+    );
     let backup_run = Run::new_backup(&clock, &backup).expect("run");
     let _cancel = claims.insert_active_run(
         &backup_run,
@@ -101,7 +108,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     assert!(claims.is_destination_busy(&dest.id));
     assert!(claims.meta_destination_busy(&dest.id));
     assert!(!claims.has_exclusive_run(&dest.id));
-    assert!(claims.refuse_while_destination_active(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_destination_active(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("already active")
+        ),
+        "active destination must refuse with AlreadyRunning"
+    );
 
     // Restore starts beside non-exclusive backup, then blocks claim_exclusive_phase.
     let restore_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
@@ -120,7 +134,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     );
     assert!(claims.has_active_restore(&dest.id));
     assert!(claims.has_restore_on(&dest.id));
-    assert!(claims.refuse_while_restoring(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_restoring(&dest.id),
+            Err(KesticServiceErr::RestoreRunning(ref msg))
+                if msg.contains("runs or waits")
+        ),
+        "active restore must refuse with RestoreRunning"
+    );
     assert!(claims.has_overlapping_restore_target(Path::new("/tmp/restore-a/sub")));
     assert!(!claims.has_overlapping_restore_target(Path::new("/tmp/restore-ab")));
     assert!(!claims.claim_exclusive_phase(backup_run.id(), &dest.id));
@@ -142,7 +163,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
         progress_for(&meta_run, RunKindCode::Meta),
     );
     assert!(claims.has_active_meta(&dest.id));
-    assert!(claims.refuse_while_meta(&dest).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_meta(&dest),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("metadata snapshot")
+        ),
+        "active meta run must refuse with AlreadyRunning"
+    );
     assert!(!claims.is_destination_busy(&dest.id));
     assert!(claims.claim_meta_forget(meta_run.id(), &dest.id, false));
     assert!(claims.is_destination_busy(&dest.id));
@@ -153,7 +181,14 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     claims.key_flow_destinations.insert(dest.id.clone());
     assert!(claims.has_exclusive_run(&dest.id));
     assert!(claims.meta_destination_busy(&dest.id));
-    assert!(claims.refuse_while_key_flow(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_key_flow(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("keys of destination")
+        ),
+        "active key flow must refuse with AlreadyRunning"
+    );
 }
 
 /// AC-M7-511-7 (b): `interrupt_and_cancel_all` marks active runs with `Interruption::Stop` and
@@ -330,7 +365,14 @@ fn ac_m9_478_3_kit_testing_claims_matrix() {
     assert!(claims.has_any_activity(&dest.id));
     assert!(claims.has_any_active_work());
     assert!(!claims.has_any_activity(&other.id));
-    assert!(claims.refuse_while_kit_testing(&dest.id).is_err());
+    assert!(
+        matches!(
+            claims.refuse_while_kit_testing(&dest.id),
+            Err(KesticServiceErr::AlreadyRunning(ref msg))
+                if msg.contains("recovery kit")
+        ),
+        "active kit test must refuse with AlreadyRunning"
+    );
     assert!(claims.refuse_while_kit_testing(&other.id).is_ok());
 
     // Normal backups, restores, mounts, and non-exclusive meta are NOT blocked.
@@ -402,4 +444,85 @@ fn ac_771_1_1_claims_include_exclusive_claiming_and_sftp_setups() {
     claims.sftp_setups.end(token);
     assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_active_work());
+}
+
+/// AC-M6-36-9 (c) and AC-M3-11-2: `verify_in_flight` is refcounted per destination, keeps
+/// `has_in_flight_runs_or_claims()`, `has_any_active_work()`, and `has_any_activity(dest_id)`
+/// `true` while positive (blocking `EjectDestination` and safe-to-remove notices), leaves other
+/// destinations idle, and never blocks `RemoveDestination`, backups, restores, mounts, or meta.
+#[test]
+fn ac_m6_36_9_verify_in_flight_refcounted_and_non_exclusive() {
+    let dest = sample_dest();
+    let other = sample_dest();
+    let mut claims = DestinationClaims::default();
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&dest.id));
+
+    claims.begin_verify(dest.id.clone());
+    claims.begin_verify(dest.id.clone());
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 2);
+    assert!(
+        claims.has_in_flight_runs_or_claims(),
+        "AC-M3-11-2: verify_in_flight defers shutdown/in-flight check"
+    );
+    assert!(
+        claims.has_any_active_work(),
+        "AC-M3-11-2: verify_in_flight defers re-exec active-work check"
+    );
+    assert!(
+        claims.has_any_activity(&dest.id),
+        "verify_in_flight marks the target destination active for EjectDestination and safe notices"
+    );
+    assert!(!claims.has_any_activity(&other.id));
+    assert!(!claims.is_destination_busy(&dest.id));
+    assert!(!claims.has_exclusive_run(&dest.id));
+    assert!(!claims.meta_destination_busy(&dest.id));
+    assert!(!claims.is_busy_for_mount(&dest.id));
+    assert!(!claims.destination_in_use(&dest.id));
+    assert!(claims.refuse_while_destination_active(&dest.id).is_ok());
+
+    claims.end_verify(&dest.id);
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 1);
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(claims.has_any_activity(&dest.id));
+
+    claims.end_verify(&dest.id);
+    assert_eq!(claims.verify_in_flight_count(&dest.id), 0);
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&dest.id));
+    assert!(claims.verify_in_flight.is_empty());
+
+    claims.ejecting_destinations.insert(dest.id.clone());
+    assert!(matches!(
+        claims.refuse_while_ejecting(&dest.id),
+        Err(KesticServiceErr::AlreadyRunning(_))
+    ));
+    assert!(claims.refuse_while_ejecting(&other.id).is_ok());
+}
+
+/// AC-M6-36-9: an entry in `exclusive_claiming_destinations` alone (without
+/// `claiming_destinations`) still prevents `claim_meta_forget`.
+#[test]
+fn ac_m6_36_9_exclusive_claim_alone_blocks_claim_meta_forget() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest = sample_dest();
+    let meta_run = Run::new_meta(&clock, dest.id.clone(), None).expect("meta run");
+    let mut claims = DestinationClaims::default();
+    let _cancel = claims.insert_active_run(
+        &meta_run,
+        None,
+        "Meta",
+        progress_for(&meta_run, RunKindCode::Meta),
+    );
+    claims
+        .exclusive_claiming_destinations
+        .insert(dest.id.clone());
+
+    assert!(
+        !claims.claim_meta_forget(meta_run.id(), &dest.id, false),
+        "exclusive_claiming_destinations alone must block claim_meta_forget"
+    );
 }

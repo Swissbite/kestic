@@ -194,6 +194,137 @@ struct Accepted {
     new_repository: bool,
 }
 
+struct PreparedUpdate<'a> {
+    saved: Destination,
+    stored_id: Option<RepositoryId>,
+    deps: ResticDeps,
+    monitor_bus: crate::monitors::MonitorBusConfig,
+    changed: bool,
+    setup: Option<SftpSetupGuard<'a>>,
+    update_claim: Option<DestinationUpdateGuard>,
+}
+
+fn prepare_destination_update<'a>(
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    updated: &Destination,
+    entered: &BackendCredentials,
+    setup_mode: DestinationSetupMode,
+    verify_connection: bool,
+    revision: &str,
+) -> Result<PreparedUpdate<'a>, KesticServiceErr> {
+    let mut guard = shared.lock_unpoisoned();
+    let saved = guard
+        .config
+        .destination(&updated.id)
+        .cloned()
+        .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
+    refuse_stale_revision(&saved, revision)?;
+    guard.refuse_while_restoring(&updated.id)?;
+    guard.claims.refuse_while_mounted(&updated.id)?;
+    guard.refuse_while_key_flow(&updated.id)?;
+    guard.claims.refuse_while_kit_testing(&updated.id)?;
+    guard.claims.refuse_while_ejecting(&updated.id)?;
+    guard.refuse_duplicate(updated)?;
+    let changed = connection_changed(&saved.kind, &updated.kind);
+    let edits_connection = update_edits_connection(&saved, updated, entered, setup_mode);
+    if edits_connection {
+        guard.refuse_while_destination_active(&updated.id)?;
+    }
+    // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is missing.
+    if edits_connection || verify_connection {
+        destination::refuse_missing_program(&updated.kind, &guard)?;
+    }
+    let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
+    // A new server's host key checked below stays in Kestic's `known_hosts` until the change is
+    // saved, even when another destination on that server is removed meanwhile.
+    let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, updated));
+    let update_claim = if edits_connection {
+        Some(DestinationUpdateGuard::Exclusive(
+            DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()),
+        ))
+    } else if verify_connection {
+        Some(DestinationUpdateGuard::Verify(
+            DestinationVerifyGuard::acquire(&mut guard, shared, updated.id.clone()),
+        ))
+    } else {
+        None
+    };
+    Ok(PreparedUpdate {
+        saved,
+        stored_id,
+        deps: guard.restic_deps(),
+        monitor_bus: guard.monitor_bus.clone(),
+        changed,
+        setup,
+        update_claim,
+    })
+}
+
+struct EditedConnectionCheck<'a> {
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    saved: &'a Destination,
+    updated: &'a Destination,
+    setup_mode: DestinationSetupMode,
+    repo_password: &'a str,
+    entered: BackendCredentials,
+    stored_id: Option<RepositoryId>,
+    deps: &'a ResticDeps,
+    changed: bool,
+    verify_connection: bool,
+}
+
+fn verify_edited_connection(
+    params: EditedConnectionCheck<'_>,
+) -> Result<Option<Accepted>, KesticServiceErr> {
+    let EditedConnectionCheck {
+        shared,
+        saved,
+        updated,
+        setup_mode,
+        repo_password,
+        entered,
+        stored_id,
+        deps,
+        changed,
+        verify_connection,
+    } = params;
+    let credentials_entered = !entered.is_empty();
+    if setup_mode == DestinationSetupMode::InitNew {
+        if changed {
+            // A new repository has a new ID: at another address it is another destination.
+            return Ok(None);
+        }
+        return init_in_place(shared, saved, updated, repo_password, &entered, deps).map(Some);
+    }
+    if !(changed || credentials_entered || verify_connection) {
+        return Ok(Some(Accepted {
+            credentials: BackendCredentials::none(),
+            credentials_entered: false,
+            repository_id: None,
+            new_repository: false,
+        }));
+    }
+    let check = DestinationEditCheck {
+        saved,
+        edited: updated,
+        entered,
+        stored_id,
+        deps: edit_deps(deps),
+    };
+    match check_edited_connection(&check).map_err(edit_err_into_service_err)? {
+        DestinationEditVerdict::Same {
+            credentials,
+            repository_id,
+        } => Ok(Some(Accepted {
+            credentials,
+            credentials_entered,
+            repository_id: Some(repository_id),
+            new_repository: false,
+        })),
+        DestinationEditVerdict::Other { .. } => Ok(None),
+    }
+}
+
 /// `UpdateDestination`: checks `revision` against the saved destination before any restic call,
 /// checks every change of the connection or of the credentials (whatever `verify_connection`
 /// says; it only decides about checking an otherwise unchanged connection), then checks the
@@ -225,45 +356,23 @@ pub(crate) fn update_destination_unlocked(
     let setup_mode = parse_setup_mode(mode)?;
     validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
 
-    let (saved, stored_id, deps, monitor_bus, changed, _setup, mut update_claim) = {
-        let mut guard = shared.lock_unpoisoned();
-        let saved = guard
-            .config
-            .destination(&updated.id)
-            .cloned()
-            .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
-        refuse_stale_revision(&saved, revision)?;
-        guard.refuse_while_restoring(&updated.id)?;
-        guard.claims.refuse_while_mounted(&updated.id)?;
-        guard.refuse_while_key_flow(&updated.id)?;
-        guard.claims.refuse_while_kit_testing(&updated.id)?;
-        guard.refuse_duplicate(&updated)?;
-        let changed = connection_changed(&saved.kind, &updated.kind);
-        let edits_connection = update_edits_connection(&saved, &updated, &entered, setup_mode);
-        if edits_connection {
-            guard.refuse_while_destination_active(&updated.id)?;
-        }
-        // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is
-        // missing.
-        if edits_connection || verify_connection {
-            destination::refuse_missing_program(&updated.kind, &guard)?;
-        }
-        let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
-        // A new server's host key checked below stays in Kestic's `known_hosts` until the
-        // change is saved, even when another destination on that server is removed meanwhile.
-        let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, &updated));
-        let update_claim = (edits_connection || verify_connection)
-            .then(|| DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()));
-        (
-            saved,
-            stored_id,
-            guard.restic_deps(),
-            guard.monitor_bus.clone(),
-            changed,
-            setup,
-            update_claim,
-        )
-    };
+    let PreparedUpdate {
+        saved,
+        stored_id,
+        deps,
+        monitor_bus,
+        changed,
+        setup: _setup,
+        mut update_claim,
+    } = prepare_destination_update(
+        shared,
+        &updated,
+        &entered,
+        setup_mode,
+        verify_connection,
+        revision,
+    )?;
+
     let detected_removable =
         if changed || setup_mode == DestinationSetupMode::InitNew || verify_connection {
             match &updated.kind {
@@ -286,46 +395,27 @@ pub(crate) fn update_destination_unlocked(
         let with_saved = entered
             .clone()
             .or_stored(&updated, deps.secret_store.as_ref())
-            .map_err(map_secret_err)?;
-        destination::refuse_missing_credentials(&updated, &with_saved)?;
+            .map_err(map_secret_err)
+            .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?;
+        destination::refuse_missing_credentials(&updated, &with_saved)
+            .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?;
     }
 
-    let credentials_entered = !entered.is_empty();
-    let accepted = if setup_mode == DestinationSetupMode::InitNew {
-        if changed {
-            // A new repository has a new ID: at another address it is another destination.
-            return other_repository(shared, &updated.id, revision);
-        }
-        init_in_place(shared, &saved, &updated, repo_password, &entered, &deps)?
-    } else if changed || credentials_entered || verify_connection {
-        let check = DestinationEditCheck {
-            saved: &saved,
-            edited: &updated,
-            entered,
-            stored_id,
-            deps: edit_deps(&deps),
-        };
-        match check_edited_connection(&check).map_err(edit_err_into_service_err)? {
-            DestinationEditVerdict::Same {
-                credentials,
-                repository_id,
-            } => Accepted {
-                credentials,
-                credentials_entered,
-                repository_id: Some(repository_id),
-                new_repository: false,
-            },
-            DestinationEditVerdict::Other { .. } => {
-                return other_repository(shared, &updated.id, revision);
-            }
-        }
-    } else {
-        Accepted {
-            credentials: BackendCredentials::none(),
-            credentials_entered: false,
-            repository_id: None,
-            new_repository: false,
-        }
+    let Some(accepted) = verify_edited_connection(EditedConnectionCheck {
+        shared,
+        saved: &saved,
+        updated: &updated,
+        setup_mode,
+        repo_password,
+        entered,
+        stored_id,
+        deps: &deps,
+        changed,
+        verify_connection,
+    })
+    .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?
+    else {
+        return other_repository(shared, &updated.id, revision, &mut update_claim);
     };
 
     let new_repository_id = accepted
@@ -359,6 +449,9 @@ pub(crate) fn update_destination_unlocked(
         host_keys::forget_unused_host(shared, &saved);
     }
     let guard = shared.lock_unpoisoned();
+    if let Some(claim) = update_claim.as_mut() {
+        claim.mark_state_published();
+    }
     Ok(reply(
         &guard,
         DestinationUpdateOutcome::Saved,
@@ -372,19 +465,27 @@ fn other_repository(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &DestinationId,
     revision: &str,
+    update_claim: &mut Option<DestinationUpdateGuard>,
 ) -> Result<UpdateReply, KesticServiceErr> {
-    let guard = shared.lock_unpoisoned();
+    let mut guard = shared.lock_unpoisoned();
+    if let Some(claim) = update_claim.as_mut() {
+        claim.release_locked(&mut guard);
+    }
     let current = guard
         .config
         .destination(dest_id)
         .ok_or_else(|| KesticServiceErr::NotFound(dest_id.as_str().to_string()))?;
     refuse_stale_revision(current, revision)?;
     let current_revision = revision_of(current);
-    Ok(reply(
+    let reply = reply(
         &guard,
         DestinationUpdateOutcome::OtherRepository,
         current_revision,
-    ))
+    );
+    if let Some(claim) = update_claim.as_mut() {
+        claim.mark_state_published();
+    }
+    Ok(reply)
 }
 
 /// After a refused save, the repository `init` already created at the unchanged address keeps
@@ -506,10 +607,105 @@ fn init_in_place(
     })
 }
 
+/// `Conflict` or `NotFound` when the destination changed or was removed while an unlocked
+/// check ran; otherwise returns `err`.
+fn map_unlocked_check_err(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+    revision: &str,
+    err: KesticServiceErr,
+) -> KesticServiceErr {
+    let guard = shared.lock_unpoisoned();
+    let Some(current) = guard.config.destination(dest_id) else {
+        return KesticServiceErr::NotFound(dest_id.as_str().to_string());
+    };
+    match refuse_stale_revision(current, revision) {
+        Err(conflict) => conflict,
+        Ok(()) => err,
+    }
+}
+
+enum DestinationUpdateGuard {
+    Exclusive(DestinationUpdateClaim),
+    Verify(DestinationVerifyGuard),
+}
+
+impl DestinationUpdateGuard {
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        match self {
+            Self::Exclusive(claim) => claim.release_locked(guard),
+            Self::Verify(verify) => verify.release_locked(guard),
+        }
+    }
+
+    fn mark_state_published(&mut self) {
+        match self {
+            Self::Exclusive(claim) => claim.mark_state_published(),
+            Self::Verify(verify) => verify.mark_state_published(),
+        }
+    }
+}
+
+struct DestinationVerifyGuard {
+    shared: Arc<Mutex<DaemonCore>>,
+    id: DestinationId,
+    released: bool,
+    state_published: bool,
+}
+
+impl DestinationVerifyGuard {
+    fn acquire(guard: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: DestinationId) -> Self {
+        guard.claims.begin_verify(id.clone());
+        Self {
+            shared: Arc::clone(shared),
+            id,
+            released: false,
+            state_published: false,
+        }
+    }
+
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        if !self.released {
+            guard.claims.end_verify(&self.id);
+            self.released = true;
+        }
+    }
+
+    fn mark_state_published(&mut self) {
+        self.state_published = true;
+    }
+}
+
+impl Drop for DestinationVerifyGuard {
+    fn drop(&mut self) {
+        let (pending_safe_notice, pub_state) = {
+            let shared = Arc::clone(&self.shared);
+            let mut guard = shared.lock_unpoisoned();
+            if !self.released {
+                self.release_locked(&mut guard);
+            }
+            let pending_safe_notice = guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .contains(&self.id);
+            let pub_state =
+                (!self.state_published && !guard.stopping()).then(|| guard.state_publication());
+            (pending_safe_notice, pub_state)
+        };
+        if let Some(pub_state) = pub_state {
+            pub_state.publish();
+        }
+        if pending_safe_notice {
+            maybe_emit_removable_safe_notice(&self.shared, &self.id);
+        }
+    }
+}
+
 struct DestinationUpdateClaim {
     shared: Arc<Mutex<DaemonCore>>,
     id: DestinationId,
     released: bool,
+    state_published: bool,
 }
 
 impl DestinationUpdateClaim {
@@ -522,6 +718,7 @@ impl DestinationUpdateClaim {
             shared: Arc::clone(shared),
             id,
             released: false,
+            state_published: false,
         }
     }
 
@@ -534,6 +731,10 @@ impl DestinationUpdateClaim {
             self.released = true;
         }
     }
+
+    fn mark_state_published(&mut self) {
+        self.state_published = true;
+    }
 }
 
 impl Drop for DestinationUpdateClaim {
@@ -541,8 +742,7 @@ impl Drop for DestinationUpdateClaim {
         let shared = Arc::clone(&self.shared);
         let (has_pending_restore, has_queued_backups, has_pending_safe_notice, pub_state) = {
             let mut guard = shared.lock_unpoisoned();
-            let was_held = !self.released;
-            if was_held {
+            if !self.released {
                 self.release_locked(&mut guard);
             }
             let pending_restore = guard
@@ -555,7 +755,8 @@ impl Drop for DestinationUpdateClaim {
                 .ephemeral
                 .pending_removable_safe_notice
                 .contains(&self.id);
-            let pub_state = (was_held && !guard.stopping()).then(|| guard.state_publication());
+            let pub_state =
+                (!self.state_published && !guard.stopping()).then(|| guard.state_publication());
             (
                 pending_restore,
                 queued_backups,
@@ -616,7 +817,17 @@ fn save_update(
         accepted.new_repository,
     );
     let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
+    let connected_meanwhile = !path_changed
+        && matches!(updated.kind, DestinationKind::Local { .. })
+        && guard.probes.removable_connected.get(&updated.id) == Some(&true);
+    let skip_stale_non_removable = connected_meanwhile
+        && detected_removable
+            .as_ref()
+            .is_some_and(|meta| !meta.is_removable);
     match &detected_removable {
+        Some(_) if skip_stale_non_removable => {
+            updated.take_removable_metadata_from(&guard.config.destinations[idx]);
+        }
         Some(meta) => meta.apply_to(&mut updated),
         None if !path_changed && matches!(updated.kind, DestinationKind::Local { .. }) => {
             updated.take_removable_metadata_from(&guard.config.destinations[idx]);
@@ -627,6 +838,7 @@ fn save_update(
     guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
     guard.claims.refuse_while_kit_testing(&updated.id)?;
+    guard.claims.refuse_while_ejecting(&updated.id)?;
     if connection_changed(&saved.kind, &updated.kind)
         || accepted.credentials_entered
         || accepted.new_repository
@@ -656,19 +868,24 @@ fn save_update(
     }
     if let Some(meta) = detected_removable {
         if meta.is_removable {
-            let now = guard.clock.now_utc();
-            let mut ds = guard.load_destination_maintenance_state(&updated.id);
-            ds.last_connected_at = Some(now);
-            ds.last_unplugged_reminded_at = None;
-            let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
-            guard
-                .probes
-                .removable_connected
-                .insert(updated.id.clone(), true);
-        } else {
+            let disconnected_meanwhile =
+                !path_changed && guard.probes.removable_connected.get(&updated.id) == Some(&false);
+            if !disconnected_meanwhile {
+                let now = guard.clock.now_utc();
+                let mut ds = guard.load_destination_maintenance_state(&updated.id);
+                ds.last_connected_at = Some(now);
+                ds.last_unplugged_reminded_at = None;
+                let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
+                guard
+                    .probes
+                    .removable_connected
+                    .insert(updated.id.clone(), true);
+                guard.probes.dest_uuid_mismatch.remove(&updated.id);
+            }
+        } else if !skip_stale_non_removable {
             guard.probes.removable_connected.remove(&updated.id);
+            guard.probes.dest_uuid_mismatch.remove(&updated.id);
         }
-        guard.probes.dest_uuid_mismatch.remove(&updated.id);
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the
@@ -680,8 +897,16 @@ fn save_update(
         );
     }
     match accepted.repository_id {
-        // The ID of the checked repository: the stored one, or the first one known.
-        Some(id) => store_repository_id(guard, &updated, &id),
+        // The ID of a newly created repository replaces any previous ID.
+        Some(id) if accepted.new_repository => store_repository_id(guard, &updated, &id),
+        // Avoid overwriting a newer ID or format version recorded concurrently during an unlocked check.
+        Some(id) => {
+            if let Ok(stored) = guard.history.repository_id(&updated.id)
+                && should_remember_repository_id(stored.as_ref(), &id)
+            {
+                store_repository_id(guard, &updated, &id);
+            }
+        }
         // A repository created in place whose ID restic did not print: the old ID is void.
         None if accepted.new_repository => {
             if let Err(err) = guard.history.forget_repository_id(&updated.id) {
@@ -700,40 +925,4 @@ fn save_update(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::service::state::DaemonRunConfig;
-
-    /// AC-M3-11-2 (#771-1.1): `has_any_active_work()` and `has_in_flight_runs_or_claims()` are
-    /// `true` while a `DestinationUpdateClaim` is held, and `false` once released.
-    #[test]
-    fn ac_771_1_1_destination_update_claim_blocks_has_any_active_work() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cfg = DaemonRunConfig {
-            config_path: Some(dir.path().join("config.toml")),
-            state_dir: Some(dir.path().join("state")),
-            ..Default::default()
-        };
-        let core = DaemonCore::new(&cfg).expect("daemon core");
-        let shared = Arc::new(Mutex::new(core));
-        let dest_id = DestinationId::generate().expect("dest id");
-
-        let claim = {
-            let mut guard = shared.lock_unpoisoned();
-            let claim = DestinationUpdateClaim::acquire(&mut guard, &shared, dest_id);
-            assert!(
-                guard.claims.has_any_active_work(),
-                "has_any_active_work must be true under DestinationUpdateClaim::acquire"
-            );
-            assert!(
-                guard.claims.has_in_flight_runs_or_claims(),
-                "has_in_flight_runs_or_claims must be true under DestinationUpdateClaim::acquire"
-            );
-            claim
-        };
-        drop(claim);
-        let guard = shared.lock_unpoisoned();
-        assert!(!guard.claims.has_any_active_work());
-        assert!(!guard.claims.has_in_flight_runs_or_claims());
-    }
-}
+mod tests;

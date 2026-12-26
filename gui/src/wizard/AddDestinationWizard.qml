@@ -81,7 +81,7 @@ WizardPage {
             if (passphrase === "") {
                 passphrase = appBackend.newRecoveryPassphrase();
             }
-            kitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
+            kitSheet.kitText = passphrase === "" ? "" : GuiHelpers.recoveryKitText(destDraft.fieldsJson(), passphrase);
         } else {
             // A changed address or type makes another kit: it has to be confirmed again.
             kitSheet.stored = false;
@@ -488,7 +488,7 @@ WizardPage {
             text: Texts.label("show_command")
             Accessible.name: text
             onClicked: rootWindow.openShowCommandDialog(
-                appBackend.getWizardCommandText(
+                GuiHelpers.getWizardCommandText(
                     page.connectMode ? "cat_config,snapshots,key_add" : "init,key_add",
                     page.createdId,
                     destDraft.fieldsJson(),

@@ -179,7 +179,7 @@ void run_m6_smoke_scenario(
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {
         fn(window, scen, warnings, out_path, lang);
     } else {
-        smoke_fail("M6", 99, QStringLiteral("unknown scenario %1").arg(scen));
+        smoke_fail("M6", QStringLiteral("unknown scenario %1").arg(scen));
     }
 }
 

@@ -3,7 +3,6 @@
 
 //! The size and position of the main window between starts, through `core`.
 
-use super::qobject;
 use crate::backup::dto_builders::json_or;
 use crate::state_cache::shared_state;
 use cxx_qt_lib::QString;
@@ -20,8 +19,8 @@ fn remembers_geometry() -> bool {
         .remember_window_geometry
 }
 
-impl qobject::KesticApp {
-    pub(super) fn startup_window_geometry(
+impl crate::gui_helpers::GuiHelpersRust {
+    pub(crate) fn startup_window_geometry(
         &self,
         platform: &QString,
         minimum_width: i32,
@@ -51,7 +50,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&geometry, "{}"))
     }
 
-    pub(super) fn save_window_geometry(
+    pub(crate) fn save_window_geometry(
         &self,
         platform: &QString,
         width: i32,

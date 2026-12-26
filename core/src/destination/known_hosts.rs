@@ -26,7 +26,7 @@ pub(super) const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest Kestic waits for `ssh -G`, `ssh-keygen` or `ssh-keyscan` (whose own limit is
 /// [`SCAN_TIMEOUT`]).
-pub(super) const TOOL_TIMEOUT: Duration = Duration::from_secs(12);
+pub const TOOL_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Every write of Kestic's `known_hosts` file in this process, one after the other.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -930,7 +930,7 @@ pub(super) fn remaining_login_timeout(budget: Option<Duration>, elapsed: Duratio
 /// Why ssh cannot log in to the server, asked from ssh itself with Kestic's options: restic ends
 /// as soon as the SFTP session fails, often before it has passed on the line of ssh that says
 /// why. `None` when ssh names no host key or login failure.
-pub(super) fn login_failure(
+pub fn login_failure(
     host: &str,
     port: u16,
     user: &str,

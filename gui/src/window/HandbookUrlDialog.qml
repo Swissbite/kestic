@@ -28,7 +28,7 @@ Kirigami.Dialog {
             icon.name: "edit-copy-symbolic"
             text: Texts.label("copy")
             onTriggered: {
-                dialog.appBackend.copyToClipboard(dialog.urlText);
+                GuiHelpers.copyToClipboard(dialog.urlText);
                 dialog.rootWindow.showToast(Texts.label("address_copied"));
             }
         }

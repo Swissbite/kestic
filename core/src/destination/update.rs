@@ -220,18 +220,14 @@ pub fn apply_password_change(dest: &mut Destination, used_env_password: bool) ->
 }
 
 /// Whether a newly read repository ID should be persisted for `dest`: only when none was stored
-/// yet, or when the same ID gained or changed its format version.
+/// yet, or when the same ID gained or upgraded its format version.
 pub fn should_remember_repository_id(
     stored_id: Option<&RepositoryId>,
     found: &RepositoryId,
 ) -> bool {
     match stored_id {
         None => true,
-        Some(known) => {
-            *known == *found
-                && found.format_version().is_some()
-                && known.format_version() != found.format_version()
-        }
+        Some(known) => *known == *found && found.format_version() > known.format_version(),
     }
 }
 

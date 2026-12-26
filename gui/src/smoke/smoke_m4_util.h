@@ -32,8 +32,8 @@ using ::kestic::smoke::shot;
 using m3::Scenario;
 using m3::ScenarioFn;
 
-inline int shot(const Ctx& c, int code) {
-    return ::kestic::smoke::shot(c.window, c.out_path, code);
+inline int shot(const Ctx& c) {
+    return ::kestic::smoke::shot(c.window, c.out_path);
 }
 
 inline int model_rows(QQuickWindow* w, const char* model) {
@@ -116,19 +116,19 @@ inline QQuickItem* focused_entry_row(QQuickWindow* w) {
 inline int open_restore_snapshots(const Ctx& c, int snapshots = 2) {
     QQuickWindow* w = c.window;
     QObject* tab = lookup<QObject>(w, "restoreTabAction");
-    CHECK(11001, tab != nullptr, "restoreTabAction missing");
+    CHECK(tab != nullptr, "restoreTabAction missing");
     trigger(tab);
-    CHECK(11002, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 3000),
+    CHECK(wait_until([&] { return w->property("activeTab").toInt() == 4; }, 3000),
         "Restore tab active");
-    CHECK(11003, wait_until([&] { return !c.backend->property("restore_overview_loading").toBool(); }, 20000),
+    CHECK(wait_until([&] { return !c.backend->property("restore_overview_loading").toBool(); }, 20000),
         "snapshot counts loaded");
     finish_incubation(w);
     if (w->property("narrowMode").toBool() || model_rows(w, "restoreBackupsModel") >= 2) {
         QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
-        CHECK(11004, backup_row != nullptr, "Tab did not reach the backup row");
+        CHECK(backup_row != nullptr, "Tab did not reach the backup row");
         send_key(w, Qt::Key_Return);
     }
-    CHECK(11005, wait_for_snapshots(w, c.backend, snapshots), "the snapshots of «Home» listed");
+    CHECK(wait_for_snapshots(w, c.backend, snapshots), "the snapshots of «Home» listed");
     finish_incubation(w);
     return 0;
 }
@@ -137,12 +137,12 @@ inline int open_restore_snapshots(const Ctx& c, int snapshots = 2) {
 inline int open_browser_at(const Ctx& c, int row) {
     QQuickWindow* w = c.window;
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(11006, snaps != nullptr, "restoreSnapshotsModel missing");
+    CHECK(snaps != nullptr, "restoreSnapshotsModel missing");
     const QVariant dest = role_value(snaps, row, "destinationId");
     const QVariant snap = role_value(snaps, row, "snapshotId");
-    CHECK(11007, QMetaObject::invokeMethod(w, "openSnapshotBrowser", Q_ARG(QVariant, dest), Q_ARG(QVariant, snap)),
+    CHECK(QMetaObject::invokeMethod(w, "openSnapshotBrowser", Q_ARG(QVariant, dest), Q_ARG(QVariant, snap)),
         "openSnapshotBrowser failed");
-    CHECK(11008, wait_until([&] { return browse_page(w).model != nullptr; }, 5000),
+    CHECK(wait_until([&] { return browse_page(w).model != nullptr; }, 5000),
         "browse page shown");
     finish_incubation(w);
     return 0;
@@ -175,28 +175,28 @@ inline QQuickItem* text_item_showing(QQuickItem* root, const QString& text) {
 inline int check_path_row_drawn_once(const Ctx& c, const QStringList& names) {
     QQuickWindow* w = c.window;
     QQuickItem* row = visible_item(w, "browsePathRow");
-    CHECK(10700, row != nullptr, "browsePathRow missing");
+    CHECK(row != nullptr, "browsePathRow missing");
     // The page transition has ended once two grabs in a row are the same.
     QImage last;
-    CHECK(10701, wait_until([&] {
+    CHECK(wait_until([&] {
         const QImage now = drawn_under(w, row);
         const bool still = !last.isNull() && now == last;
         last = now;
         return still;
     }, 5000), "the path row stops moving");
     QObject* flick = lookup<QObject>(w, "browsePathFlick");
-    CHECK(8323, flick != nullptr, "browsePathFlick missing");
+    CHECK(flick != nullptr, "browsePathFlick missing");
     for (int i = 0; i < names.size(); ++i) {
         const QByteArray name = QStringLiteral("browsePathButton_%1").arg(i).toUtf8();
         QQuickItem* button = visible_item(w, name.constData());
-        CHECK(10702, button != nullptr, "path row button missing");
+        CHECK(button != nullptr, "path row button missing");
         // A path longer than the row scrolls sideways: bring the folder into view first.
         QMetaObject::invokeMethod(flick, "ensureVisible",
             Q_ARG(QVariant, QVariant::fromValue(button->parentItem())));
-        CHECK(8324, !button->property("hovered").toBool(), "button not hovered");
-        CHECK(8325, !button->hasActiveFocus(), "button without focus");
+        CHECK(!button->property("hovered").toBool(), "button not hovered");
+        CHECK(!button->hasActiveFocus(), "button without focus");
         auto* content = button->property("contentItem").value<QQuickItem*>();
-        CHECK(8326, content != nullptr, "button without content");
+        CHECK(content != nullptr, "button without content");
 
         const QImage drawn = drawn_under(w, button);
         button->setOpacity(0.0);
@@ -205,19 +205,19 @@ inline int check_path_row_drawn_once(const Ctx& c, const QStringList& names) {
         content->setOpacity(0.0);
         const QImage without_content = drawn_under(w, button);
         content->setOpacity(1.0);
-        CHECK(8327, drawn != without_button, "the button shows its folder");
-        CHECK(8328, drawn != without_content, "hiding the content changes the picture");
-        CHECK(8329, without_content == without_button,
+        CHECK(drawn != without_button, "the button shows its folder");
+        CHECK(drawn != without_content, "hiding the content changes the picture");
+        CHECK(without_content == without_button,
             qPrintable(QStringLiteral("path row button %1 is drawn a second time beneath its content").arg(i)));
 
         if (i == 0) {
-            CHECK_EQ(8330, accessible_name(button), loc(c.lang, "Top folder", "Oberster Ordner"),
+            CHECK_EQ(accessible_name(button), loc(c.lang, "Top folder", "Oberster Ordner"),
                 "accessible name of the top folder");
         } else {
-            CHECK_EQ(8331, accessible_name(button), names.at(i), "accessible name of a folder");
+            CHECK_EQ(accessible_name(button), names.at(i), "accessible name of a folder");
             QQuickItem* label = text_item_showing(button, names.at(i));
-            CHECK(8332, label != nullptr, "the folder name is shown");
-            CHECK(8333, label->property("textFormat").toInt() == 0, "the folder name is plain text");
+            CHECK(label != nullptr, "the folder name is shown");
+            CHECK(label->property("textFormat").toInt() == 0, "the folder name is plain text");
         }
     }
     return 0;
@@ -251,21 +251,21 @@ inline int search_with_keyboard(const Ctx& c, const QString& text) {
     w->requestActivate();
     QCoreApplication::processEvents();
     send_key(w, Qt::Key_F, Qt::ControlModifier);
-    CHECK(11009, wait_until([&] {
+    CHECK(wait_until([&] {
         QQuickItem* field = lookup(w, "snapshotSearchField");
         return field && field->hasActiveFocus();
     }, 2000), "Ctrl+F moves the focus to the search field of the snapshot list");
     type_text(w, text);
     send_key(w, Qt::Key_Return);
-    CHECK(11010, wait_until([&] {
+    CHECK(wait_until([&] {
         Search s = search_page(w);
         return s.model && s.model->property("state").toString() == QLatin1String("done");
     }, 30000), "Return searches the snapshots and shows the hits next to the list");
     finish_incubation(w);
     Search s = search_page(w);
-    CHECK_EQ(11011, s.page->property("title").toString(), loc(c.lang, "Search", "Suche"),
+    CHECK_EQ(s.page->property("title").toString(), loc(c.lang, "Search", "Suche"),
         "the breadcrumb names the search");
-    CHECK_EQ(11012, s.model->property("search_text").toString(), text, "searched text");
+    CHECK_EQ(s.model->property("search_text").toString(), text, "searched text");
     return 0;
 }
 
@@ -273,11 +273,8 @@ inline int search_with_keyboard(const Ctx& c, const QString& text) {
 // items of a lower layer that changed under an open dialog are drawn over it in a screenshot;
 // the desktop renders whole frames.
 inline void repaint_fully(QQuickWindow* w) {
-    const QSize size = w->size();
-    w->resize(size.width() + 1, size.height());
-    wait_ms(100); // quiet window: one frame at the other size
-    w->resize(size);
-    wait_ms(300); // quiet window: the frames at the old size repaint everything
+    repaint_whole_window(w);
+    finish_incubation(w);
 }
 
 // Scrolls the Flickables around `item` that have more content than they show, so that `item`

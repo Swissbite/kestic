@@ -304,7 +304,7 @@ ColumnLayout {
                         text: Texts.label("copy")
                         Accessible.name: text
                         onClicked: {
-                            chooser.appBackend.copyToClipboard(missingEntry.modelData.install_command);
+                            GuiHelpers.copyToClipboard(missingEntry.modelData.install_command);
                             chooser.commandCopied = true;
                         }
                     }

@@ -12,68 +12,24 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-const SMOKE_CPP_FILES: &[&str] = &[
-    "src/smoke/smoke_helper.cpp",
-    "src/smoke/smoke_m1.cpp",
-    "src/smoke/smoke_m2.cpp",
-    "src/smoke/smoke_m3.cpp",
-    "src/smoke/smoke_m3_editors.cpp",
-    "src/smoke/smoke_m3_pages.cpp",
-    "src/smoke/smoke_m4.cpp",
-    "src/smoke/smoke_m4_browse.cpp",
-    "src/smoke/smoke_m4_lists.cpp",
-    "src/smoke/smoke_m4_restore.cpp",
-    "src/smoke/smoke_main_menu.cpp",
-    "src/smoke/smoke_m5.cpp",
-    "src/smoke/smoke_m5_destinations.cpp",
-    "src/smoke/smoke_m5_restic_install.cpp",
-    "src/smoke/smoke_m6.cpp",
-    "src/smoke/smoke_m6_layout.cpp",
-    "src/smoke/smoke_m6_form_geom.cpp",
-    "src/smoke/smoke_m6_dispatch.cpp",
-    "src/smoke/smoke_m6_async.cpp",
-    "src/smoke/smoke_m6_logs_notify.cpp",
-    "src/smoke/smoke_m6_retention.cpp",
-    "src/smoke/smoke_m6_keys.cpp",
-    "src/smoke/smoke_m6_header.cpp",
-    "src/smoke/smoke_m6_a11y.cpp",
-    "src/smoke/smoke_m6_a11y_dialogs.cpp",
-    "src/smoke/smoke_m6_s09.cpp",
-    "src/smoke/smoke_m6_backup_forms.cpp",
-    "src/smoke/smoke_m6_adopt.cpp",
-    "src/smoke/smoke_m6_dest_forms.cpp",
-    "src/smoke/smoke_m6_present.cpp",
-    "src/smoke/smoke_m6_states.cpp",
-    "src/smoke/smoke_m6_kit.cpp",
-    "src/smoke/smoke_m6_onboarding.cpp",
-    "src/smoke/smoke_m6_kit_renew.cpp",
-    "src/smoke/smoke_m6_connect.cpp",
-    "src/smoke/smoke_m6_host_key.cpp",
-    "src/smoke/smoke_m7_s385.cpp",
-    "src/smoke/smoke_m7_s573.cpp",
-    "src/smoke/smoke_m8_s574.cpp",
-    "src/smoke/smoke_m7_700.cpp",
-    "src/smoke/smoke_m7_701.cpp",
-    "src/smoke/smoke_m8_s552.cpp",
-    "src/smoke/smoke_m8_s547.cpp",
-    "src/smoke/smoke_m8_s551.cpp",
-    "src/smoke/smoke_m7_change_password.cpp",
-    "src/smoke/smoke_layout_invariants.cpp",
-    "src/smoke/smoke_m8_layout_sweep.cpp",
-    "src/smoke/smoke_m15_747.cpp",
-    "src/smoke/smoke_m9_s708.cpp",
-];
-
-const SMOKE_HEADERS: &[&str] = &[
-    "src/smoke/smoke_common.h",
-    "src/smoke/smoke_helper.h",
-    "src/smoke/smoke_m3_util.h",
-    "src/smoke/smoke_m4_util.h",
-    "src/smoke/smoke_m5_util.h",
-    "src/smoke/smoke_m6.h",
-    "src/smoke/smoke_m6_a11y.h",
-    "src/smoke/smoke_layout_invariants.h",
-];
+fn smoke_manifest() -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut headers = Vec::new();
+    let mut cpps = Vec::new();
+    for line in include_str!("src/smoke/manifest.txt").lines() {
+        let entry = line.trim();
+        if entry.is_empty() || entry.starts_with('#') {
+            continue;
+        }
+        if entry.ends_with(".h") {
+            headers.push(entry);
+        } else if entry.ends_with(".cpp") {
+            cpps.push(entry);
+        } else {
+            panic!("unknown extension in src/smoke/manifest.txt: {entry}");
+        }
+    }
+    (headers, cpps)
+}
 
 const QML_FILES: &[&str] = &[
     "src/window/Main.qml",
@@ -222,10 +178,12 @@ fn main() {
     for qml in QML_FILES {
         println!("cargo:rerun-if-changed={qml}");
     }
+    let (smoke_headers, smoke_cpp_files) = smoke_manifest();
+    println!("cargo:rerun-if-changed=src/smoke/manifest.txt");
     for cpp in ["src/qt_bridge.h", "src/qt_bridge.cpp"]
         .into_iter()
-        .chain(SMOKE_HEADERS.iter().copied())
-        .chain(SMOKE_CPP_FILES.iter().copied())
+        .chain(smoke_headers.iter().copied())
+        .chain(smoke_cpp_files.iter().copied())
     {
         println!("cargo:rerun-if-changed={cpp}");
     }
@@ -237,6 +195,7 @@ fn main() {
         CxxQtBuilder::new_qml_module(QmlModule::new("net.daester.kestic").qml_files(QML_FILES))
             .file("src/backend.rs")
             .file("src/build_info.rs")
+            .file("src/gui_helpers.rs")
             .file("src/models.rs")
             .file("src/qt_bridge.rs")
             .cpp_file("src/qt_bridge.cpp")
@@ -245,7 +204,7 @@ fn main() {
     if env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
         // Qt Test sends the smoke's input events; the shipped binary does not link it.
         builder = builder.qt_module("Test").file("src/smoke.rs");
-        for cpp in SMOKE_CPP_FILES {
+        for cpp in smoke_cpp_files {
             builder = builder.cpp_file(cpp);
         }
     }

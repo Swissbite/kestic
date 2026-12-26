@@ -3,7 +3,11 @@
 
 //! Unit tests of the D-Bus server's helpers.
 
-use super::*;
+use super::signals::run_blocking_task;
+use crate::dbus_api::KesticDbusError;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 /// Issue #180, item 1: a panicking blocking task answers with an internal error instead of
 /// leaving the D-Bus call pending until the client's timeout.

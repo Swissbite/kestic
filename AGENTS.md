@@ -82,7 +82,7 @@ No direct system clock queries (`SystemTime::now()`, `OffsetDateTime::now_utc()`
 
 Every warning in Rust (`clippy -D warnings`), C++ (`build.rs`), QML (`stderr` in offscreen smoke), gettext/PO, or `reuse lint` that can be cleanly fixed must be fixed at the root cause (refactoring/parameter structs, removing dead code, including third-party/system headers via `-isystem`). No warning suppressions (`#[allow(...)]`, `#![allow(...)]`, `#pragma`, `#[ignore]`, etc.) as a shortcut — exceptions only locally for immutable external protocol signatures (e.g. `org.freedesktop.Notifications.Notify`) or Cargo test helper modules (`tests/common/mod.rs`), never module-/crate-wide in production code.
 
-Additionally, the size limits from [docs/spec/architecture.md](docs/spec/architecture.md) §Code Structure apply without exception: `too_many_lines` (threshold 150 lines in `clippy.toml`) and a maximum of 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` (excluding tests and generated code), enforced by `just verify`.
+Additionally, the size limits from [docs/spec/architecture.md](docs/spec/architecture.md) §Code Structure apply without exception: `too_many_lines` (threshold 150 lines in `clippy.toml`) and a maximum of 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` and `tests/` (excluding generated code; target corridor 400–1000 lines for test files, and new/renamed test files use domain names instead of `m<N>_` prefixes), enforced by `just verify`.
 
 ### Stack & Tooling Guardrails (from M0)
 
