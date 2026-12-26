@@ -906,7 +906,7 @@ fn discover_tests_in_file(pkg: &str, module: &str, src: &str) -> Vec<DiscoveredT
         .filter(|f| {
             // Writes the EN/DE catalog review list without launching Qt offscreen.
             let is_catalog_review_list = pkg == "kestic-i18n"
-                && module == "simple_language"
+                && module == "copy_style_and_terms"
                 && f.name == "writes_the_review_list_of_all_texts";
             !is_catalog_review_list && has_any_marker(&f.body, GUI_MARKERS)
         })
@@ -1141,8 +1141,8 @@ fn m6_s50_every_gui_test_binary_is_in_the_gui_shard_filter() {
     assert!(
         tests
             .iter()
-            .any(|t| t.package == "kestic-i18n" && t.module == "m1_s16_i18n"),
-        "discovered tests include kestic-i18n::m1_s16_i18n"
+            .any(|t| t.package == "kestic-i18n" && t.module == "po_catalog_pipeline"),
+        "discovered tests include kestic-i18n::po_catalog_pipeline"
     );
     assert!(
         missing_gui.is_empty(),

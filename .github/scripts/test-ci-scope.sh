@@ -158,9 +158,9 @@ while read -r package module; do
     done < <(cd "$root" && git ls-files -- "*/tests/it/$module.rs")
     check true "$found" "AC-M6-14-2 (a): spec test $package $module exists"
 done <<< "$CI_SPEC_TESTS"
-check false "$(grep -q 'm6_s47_one_file_system' <<< "$CI_SPEC_TESTS" && echo true || echo false)" \
-    "AC-M6-14-2 (a): non-spec heavy test m6_s47_one_file_system is excluded from CI_SPEC_TESTS"
-check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check false "$(grep -q 'mount_and_source_guards_restic' <<< "$CI_SPEC_TESTS" && echo true || echo false)" \
+    "AC-M6-14-2 (a): non-spec heavy test mount_and_source_guards_restic is excluded from CI_SPEC_TESTS"
+check 6 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
 # AC-M6-14-2 (a)/(b): every integration test that reads root docs or site/ is in CI_SPEC_TESTS or
 # _site-tests (except tests that only inspect unrelated paths or comments).
@@ -180,7 +180,7 @@ done < <(cd "$root" && git grep -lE '"(README|ACCESSIBILITY|CONTRIBUTING|AGENTS)
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     case "$module" in
-        m5_gui_smoke | m6_s36_clippy_lints) continue ;;
+        m5_gui_smoke | clippy_lints) continue ;;
     esac
     check true "$(grep -qF "$module" <<< "$site_tests_block" && echo true || echo false)" \
         "AC-M6-14-2 (b): $file reads site/ and is in _site-tests"
@@ -336,7 +336,7 @@ check true "$(grep -qF 'KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site' <<< "$s
     "AC-M6-14-2 (b): _site-tests runs online site build"
 check true "$(grep -qx '    just site-offline' <<< "$site_tests_recipe" && echo true || echo false)" \
     "AC-M6-14-2 (b): _site-tests runs offline site build"
-for mod in m6_s22_qt_requirement m6_s61_spec_sync spec_verhalten_sync deb_packaging::apt_keyrings_and_scripts::ac_m7_276_6_ deb_packaging::docs_html::; do
+for mod in spec_docs_and_dbus pdeathsig_isolation spec_verhalten_sync deb_packaging::apt_keyrings_and_scripts::ac_m7_276_6_ deb_packaging::docs_html::; do
     check true "$(grep -qF "$mod" <<< "$site_tests_recipe" && echo true || echo false)" \
         "AC-M6-14-2 (b): _site-tests runs $mod"
 done

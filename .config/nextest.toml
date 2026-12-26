@@ -60,44 +60,14 @@ package(kestic-test-support) |
     !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 ) |
 package(kestic-core) & binary(it) & (
-    test(/^backup::.*_restic::/) |
-    test(/^destination::.*_restic::/) |
-    test(/^m0_s02_bootstrap::/) |
-    test(/^m1_q1_isolation::/) |
-    test(/^m1_s03_s15_restic::/) |
-    test(/^m1_s04_provider::/) |
-    test(/^m1_s10_stale_lock::/) |
-    test(/^m3_s04_s05_s06_restic::/) |
-    test(/^m5_s06_restic_download::/) |
-    test(/^m5_s07_restic_source::/) |
-    test(/^m6_s02_key_flow_restic::/) |
-    test(/^m6_s04_meta_snapshot::/) |
-    test(/^m6_s11_provoked_errors::/) |
-    test(/^m6_s12_log_view::/) |
-    test(/^m6_s38_password_check::/) |
-    test(/^m6_s49_show_command_kinds::/) |
-    test(/^m7_s386_change_password::/) |
-    test(/^m9_478_recovery_kit_test::/) |
-    test(/^retention::.*_restic::/)
+    test(/_restic::/) |
+    test(/^bootstrap::/)
 )
 '''
 test-group = "heavy-integration"
 
-# Modules with the longest integration tests start first, so that no single long
-# test runs alone at the end of a shard.
-[[profile.default.overrides]]
-filter = '''
-test(/^m3_daemon_regressions::/) |
-test(/^m3_s04_unreachable::/) |
-test(/^m4_s05_restore::/) |
-test(/^m5_s01_sftp::/) |
-test(/^m5_s09_edit_connection::/) |
-test(/^m6_s06_new_computer::/) |
-test(/^m6_s06b_read_only_and_whitespace::/) |
-test(/^m6_s36_sigterm::/) |
-test(/^m7_s386_change_password::/)
-'''
-priority = 50
+# Long-test priority override temporarily removed during test consolidation; #797 restores it
+# after Waves 3A-3C so parallel daemon consolidation PRs stay free of protected paths.
 
 # The CI runs the tests from an archive in separate jobs (verify.yml). Besides
 # the test binaries they need the test-harness `kestic` and the compiled German
