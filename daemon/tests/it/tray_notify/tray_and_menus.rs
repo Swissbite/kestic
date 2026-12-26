@@ -1,37 +1,51 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! StatusNotifierItem tray matrix (`AC-M1-11-1` .. `-6`, `AC-M0-11-3`, `AC-M1-12-3`,
+//! `AC-M7-701-3`), tray/daemon lock order, non-blocking menu (`AC-M6-33-6`), midnight rollover
+//! (`AC-M6-40-7`), and maintenance wording.
+
 use crate::common;
 
-use common::m3::connect_local_repo;
+use common::daemon_rig::{DaemonRig, daemon_paths};
+use common::fakes::{DesktopFakes, StdFakes};
+use common::fixtures::connect_local_repo;
+use common::isolation::latest_variant;
+use common::restic_spy::ResticWrapper;
+use common::state_wait::{backup_summary, dest_summary, wait_for_state};
 use common::{
     CapturedKesticSignal, KesticSignalCollector, click_dbusmenu_item, fetch_dbusmenu_items,
     find_kestic_binary, read_sni_string_prop, read_sni_tooltip, restic_binaries_latest,
-    run_isolated_test, sandbox_run_config, start_fake_notifications, start_fake_sni_watcher,
-    wait_for_bus_name_released, wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
+    run_isolated_test, sandbox_run_config, start_fake_sni_watcher, wait_for_bus_name_released,
+    wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
 };
 use kestic_core::clock::SystemClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ResticProvider, Run, RunStatus, Schedule, Source,
-    TimeOfDay,
+    Backup, Destination, DestinationKind, MaintenanceEntrySchedule, ResticProvider, Run, RunStatus,
+    Schedule, Source, TimeOfDay,
 };
 use kestic_core::run::history::RunHistory;
+use kestic_core::schedule::scheduler::TimezoneSpec;
+use kestic_core::time_text::next_backup_text;
 use kestic_daemon::dbus_api::{
-    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
+    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient, OverallStatusDto,
 };
-use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
+use kestic_daemon::i18n::DaemonTimeFormat;
 use kestic_daemon::service::{DaemonRunConfig, run_daemon};
 use kestic_daemon::tray::{KesticTrayState, TrayHandle, TrayStatus};
 use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::write_executable;
-use kestic_test_support::wait::wait_for_value;
+use kestic_test_support::wait::{try_poll_within, wait_for_value, wait_until_within};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use time::macros::datetime;
 use zbus::{Connection, block_on};
 
 fn assert_sni_matches(
@@ -137,9 +151,13 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
     let state_dir = sub.join("state");
     let ready_file = sub.join("daemon.ready");
     let run_repo = sub.join("repo");
-    let run_src = sub.join("large-src");
+    let run_src = sub.join("src");
     fs::create_dir_all(&run_repo).expect("mkdir run repo");
-    common::m3::write_incompressible_dataset(&run_src, 36, 4 * 1024 * 1024);
+    fs::create_dir_all(&run_src).expect("mkdir run src");
+    fs::write(run_src.join("file.txt"), b"live run payload\n").expect("write src");
+
+    let wrapper = ResticWrapper::create(&sub.join("wrapper"), ctx.restic_bin);
+    wrapper.hold("backup");
 
     let run_cfg = DaemonRunConfig {
         bus_name: KESTIC_BUS_NAME.to_string(),
@@ -157,7 +175,7 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
     let client = common::connect_default_client().expect("connect client");
     client
         .set_restic_provider(&ResticProvider::Custom {
-            path: ctx.restic_bin.to_path_buf(),
+            path: wrapper.path.clone(),
         })
         .expect("set provider");
     let r_dest =
@@ -182,6 +200,7 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
             false
         })
     });
+    wrapper.release("backup");
     common::stop_daemon(&client, handle);
     let _ = fs::remove_dir_all(&sub);
 }
@@ -372,10 +391,7 @@ fn ac_m1_11_1_full_section_10_1_sni_matrix_including_simulated_statuses() {
                 );
             }
 
-            // 7. running (real live backup in progress)
             assert_running_backup_sni_state(&mut ctx);
-
-            // 8-13. CLI `--simulate-status` matrix (overdue, paused, waiting, paused_waiting, maintenance, restore).
             assert_simulated_sni_matrix(&mut ctx);
         },
     );
@@ -394,7 +410,10 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
             let repo_dir = root.join("repo-menu");
             let src_dir = root.join("src-menu");
             fs::create_dir_all(&repo_dir).expect("mkdir repo");
-            common::m3::write_incompressible_dataset(&src_dir, 40, 4 * 1024 * 1024);
+            fs::create_dir_all(&src_dir).expect("mkdir src");
+            fs::write(src_dir.join("file.txt"), b"menu payload\n").expect("write src");
+
+            let wrapper = ResticWrapper::create(&root.join("wrapper-menu"), &restic_bin);
 
             let ready_file = root.join("daemon.ready");
             let run_cfg = DaemonRunConfig {
@@ -409,7 +428,7 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
             let client = common::connect_default_client().expect("connect client");
             client
                 .set_restic_provider(&ResticProvider::Custom {
-                    path: restic_bin.clone(),
+                    path: wrapper.path.clone(),
                 })
                 .expect("set provider");
 
@@ -440,18 +459,17 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
                 labels.contains(&"Quit Kestic…"),
                 "missing 'Quit Kestic…' in {labels:?}"
             );
-
             assert!(
                 labels.contains(&"Pause Schedules"),
                 "missing 'Pause Schedules' in {labels:?}"
             );
-
             assert!(
                 !labels.iter().any(|l| l.contains("Update restic…")),
                 "M5-M6 item `Update restic…` must not exist yet in the tray menu: {labels:?}"
             );
 
             // AC-M1-11-5: Active backup shows active progress line + enabled Cancel in tray menu.
+            wrapper.hold("backup");
             let signals = KesticSignalCollector::start(
                 KESTIC_BUS_NAME,
                 KESTIC_OBJECT_PATH,
@@ -516,172 +534,7 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
                     false
                 })
             });
-
-            common::stop_daemon(&client, handle);
-        },
-    );
-}
-
-#[test]
-fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
-    run_isolated_test(
-        "ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry",
-        "KESTIC_M1_S11_NOTIFY",
-        |root| {
-            let (_notif_conn, notif_capture) = start_fake_notifications();
-            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-
-            let ready_file = root.join("daemon.ready");
-            let run_cfg = sandbox_run_config(root);
-
-            let handle = thread::spawn(move || run_daemon(&run_cfg));
-            wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
-
-            let client = common::connect_default_client().expect("connect client");
-            client
-                .set_restic_provider(&ResticProvider::Custom {
-                    path: restic_bin.clone(),
-                })
-                .expect("set provider");
-
-            let signals = KesticSignalCollector::start(
-                KESTIC_BUS_NAME,
-                KESTIC_OBJECT_PATH,
-                KESTIC_INTERFACE_V1,
-            );
-
-            let wait_run_finish = |run_id: &str| -> Run {
-                let sigs = signals.wait_until(Duration::from_secs(20), |sigs| {
-                    sigs.iter().any(|s| {
-                        if let CapturedKesticSignal::RunUpdated(json) = s
-                            && let Ok(run) = serde_json::from_str::<Run>(json)
-                        {
-                            return run.id().as_str() == run_id
-                                && run.status() != RunStatus::Running;
-                        }
-                        false
-                    })
-                });
-                sigs.into_iter()
-                    .rev()
-                    .find_map(|s| {
-                        if let CapturedKesticSignal::RunUpdated(json) = s
-                            && let Ok(run) = serde_json::from_str::<Run>(&json)
-                            && run.id().as_str() == run_id
-                            && run.status() != RunStatus::Running
-                        {
-                            return Some(run);
-                        }
-                        None
-                    })
-                    .expect("final run")
-            };
-
-            // 1. RunStatus::Ok -> ZERO notifications.
-            let ok_repo = root.join("repo-ok");
-            let ok_src = root.join("src-ok");
-            fs::create_dir_all(&ok_repo).expect("mkdir ok repo");
-            fs::create_dir_all(&ok_src).expect("mkdir ok src");
-            fs::write(ok_src.join("clean.txt"), b"clean\n").expect("write clean");
-
-            let ok_dest = Destination::new("OK Repo", DestinationKind::Local { path: ok_repo })
-                .expect("dest");
-            connect_local_repo(&client, &restic_bin, &ok_dest);
-            let ok_backup =
-                Backup::new("OK Backup", Source::folder(&ok_src), ok_dest.id).expect("backup");
-            let ok_bid = client.add_backup(&ok_backup).expect("add ok backup");
-
-            notif_capture.clear();
-            signals.clear();
-            let ok_rid = client.start_backup(&ok_bid).expect("start ok backup");
-            let ok_run = wait_run_finish(&ok_rid);
-            assert_eq!(ok_run.status(), RunStatus::Ok);
-            thread::sleep(Duration::from_millis(80));
-            assert!(
-                notif_capture.snapshot().is_empty(),
-                "RunStatus::Ok must emit NO notification"
-            );
-
-            // 2. RunStatus::Warning (Exit 3 via unreadable file) -> BackupWarning notification.
-            let warn_src = root.join("src-warn");
-            fs::create_dir_all(&warn_src).expect("mkdir warn src");
-            fs::write(warn_src.join("readable.txt"), b"ok\n").expect("write readable");
-            let secret_unreadable = warn_src.join("unreadable.txt");
-            fs::write(&secret_unreadable, b"locked\n").expect("write unreadable");
-            fs::set_permissions(&secret_unreadable, fs::Permissions::from_mode(0o000))
-                .expect("chmod 000");
-
-            let warn_backup = Backup::new(
-                "Warn Backup",
-                Source::folder(&warn_src),
-                ok_backup.destination_id,
-            )
-            .expect("warn backup");
-            let warn_bid = client.add_backup(&warn_backup).expect("add warn backup");
-
-            notif_capture.clear();
-            signals.clear();
-            let warn_rid = client.start_backup(&warn_bid).expect("start warn backup");
-            let warn_run = wait_run_finish(&warn_rid);
-            assert_eq!(warn_run.status(), RunStatus::Warning);
-
-            let warn_notifs = notif_capture.snapshot();
-            assert_eq!(
-                warn_notifs.len(),
-                1,
-                "expected 1 BackupWarning notification"
-            );
-            assert_eq!(
-                warn_notifs[0].desktop_entry.as_deref(),
-                Some(KESTIC_DESKTOP_ENTRY)
-            );
-            assert_eq!(warn_notifs[0].event_id.as_deref(), Some("BackupWarning"));
-            assert_eq!(warn_notifs[0].app_name, "Kestic");
-            assert_eq!(warn_notifs[0].urgency, Some(1), "normal urgency");
-            assert!(
-                !warn_notifs[0].summary.is_empty(),
-                "BackupWarning notification needs a summary"
-            );
-            let _ = fs::set_permissions(&secret_unreadable, fs::Permissions::from_mode(0o600));
-
-            // 3. RunStatus::Error (corrupted/missing restic config inside existing repo dir) -> BackupFailed notification.
-            let err_repo = root.join("repo-err");
-            fs::create_dir_all(&err_repo).expect("mkdir err repo");
-            let err_dest = Destination::new(
-                "Broken Repo",
-                DestinationKind::Local {
-                    path: err_repo.clone(),
-                },
-            )
-            .expect("err dest");
-            connect_local_repo(&client, &restic_bin, &err_dest);
-            // Delete repo `config` file after connecting so directory exists (preflight passes)
-            // while `restic backup` fails with exit 10 (`RepositoryMissing`).
-            fs::remove_file(err_repo.join("config")).expect("remove repo config");
-
-            let err_backup = Backup::new("Error Backup", Source::folder(&ok_src), err_dest.id)
-                .expect("err backup");
-            let err_bid = client.add_backup(&err_backup).expect("add err backup");
-
-            notif_capture.clear();
-            signals.clear();
-            let err_rid = client.start_backup(&err_bid).expect("start err backup");
-            let err_run = wait_run_finish(&err_rid);
-            assert_eq!(err_run.status(), RunStatus::Error);
-
-            let err_notifs = notif_capture.snapshot();
-            assert_eq!(err_notifs.len(), 1, "expected 1 BackupFailed notification");
-            assert_eq!(
-                err_notifs[0].desktop_entry.as_deref(),
-                Some(KESTIC_DESKTOP_ENTRY)
-            );
-            assert_eq!(err_notifs[0].event_id.as_deref(), Some("BackupFailed"));
-            assert_eq!(err_notifs[0].app_name, "Kestic");
-            assert_eq!(err_notifs[0].urgency, Some(1), "normal urgency");
-            assert!(
-                !err_notifs[0].summary.is_empty(),
-                "BackupFailed notification needs a summary"
-            );
+            wrapper.release("backup");
 
             common::stop_daemon(&client, handle);
         },
@@ -761,8 +614,7 @@ fn tray_open_and_quit_respect_live_gui_registration_and_recover_from_stale_windo
                 .expect("Quit Kestic… tray entry")
                 .id;
 
-            // Case 1: Stale `window_active(true)` without an active `RegisterGui` connection must
-            // still spawn GUI for both Open and Quit (--confirm-quit).
+            // Case 1: Stale `window_active(true)` without an active `RegisterGui` connection.
             client
                 .window_active(true, "overview")
                 .expect("stale window_active(true)");
@@ -775,8 +627,7 @@ fn tray_open_and_quit_respect_live_gui_registration_and_recover_from_stale_windo
             let lines2 = wait_for_log_lines(2);
             assert_eq!(lines2[1], "ARG:--confirm-quit");
 
-            // Case 2: Persistent registered GUI connection suppresses duplicate spawns even when
-            // `window_active` is false (e.g. unfocused window) while emitting D-Bus signals.
+            // Case 2: Persistent registered GUI connection suppresses duplicate spawns.
             let gui_conn = block_on(Connection::session()).expect("persistent gui session conn");
             let gui_unique_name = gui_conn
                 .unique_name()
@@ -816,8 +667,7 @@ fn tray_open_and_quit_respect_live_gui_registration_and_recover_from_stale_windo
                 "must not spawn duplicate GUI while registered GUI connection is alive; saw: {suppressed_log:?}"
             );
 
-            // Case 3: Dropping the registered GUI connection makes `NameHasOwner` false so the
-            // next tray Open spawns a fresh GUI instance cleanly.
+            // Case 3: Dropping the registered GUI connection makes `NameHasOwner` false.
             drop(gui_client);
             drop(gui_conn);
             wait_for_bus_name_released(&client_conn, &gui_unique_name, Duration::from_secs(3));
@@ -834,8 +684,7 @@ fn tray_open_and_quit_respect_live_gui_registration_and_recover_from_stale_windo
 /// AC-M1-11-6: the last tray menu line, below (a) a separator, (b) names version and build
 /// commit of the daemon («Kestic 0.1.0 · a561018») and is enabled; (c) `GetState` reports the
 /// same commit in `daemon_build_commit`; a click (d) asks an open GUI for its window and
-/// «About Kestic» (`ShowWindowRequested`, `ShowAboutRequested`) and (e) without a GUI starts one
-/// with `--show-about`.
+/// «About Kestic» and (e) without a GUI starts one with `--show-about`.
 #[test]
 fn ac_m1_11_6_tray_version_line_opens_about_kestic() {
     run_isolated_test(
@@ -964,8 +813,7 @@ fn ac_m0_11_3_tray_icon_svg_is_recolourable_and_exported_via_icon_theme_path() {
 }
 
 /// AC-M1-12-3: `TrayHandle::shutdown(&self)` shuts down `ksni` unconditionally even while a
-/// second `Arc<TrayHandle>` clone is alive, and subsequent `set_full_state`/`shutdown` calls
-/// remain safe.
+/// second `Arc<TrayHandle>` clone is alive.
 #[test]
 fn ac_m1_12_3_tray_handle_shutdown_works_with_shared_arc() {
     run_isolated_test(
@@ -981,15 +829,14 @@ fn ac_m1_12_3_tray_handle_shutdown_works_with_shared_arc() {
 
             shared_clone.set_full_state(KesticTrayState::default());
             tray.shutdown();
-            // `ksni`'s shutdown ack arrives right before the receiver drops on its task thread.
-            kestic_test_support::wait::wait_until_within(
+            wait_until_within(
                 Duration::from_secs(5),
                 "TrayHandle::shutdown(&self) closes ksni even with surviving Arc clone",
                 || tray.is_closed(),
             );
             let client_conn = block_on(Connection::session()).expect("session conn");
             let dbus_proxy = block_on(zbus::fdo::DBusProxy::new(&client_conn)).expect("DBusProxy");
-            kestic_test_support::wait::wait_until_within(
+            wait_until_within(
                 Duration::from_secs(5),
                 "SNI service disappears after TrayHandle::shutdown(&self)",
                 || {
@@ -999,7 +846,6 @@ fn ac_m1_12_3_tray_handle_shutdown_works_with_shared_arc() {
                     .unwrap_or(true)
                 },
             );
-            // Repeated shutdown and post-shutdown state updates must not hang or panic.
             shared_clone.set_full_state(KesticTrayState::default());
             shared_clone.shutdown();
             assert!(shared_clone.is_closed());
@@ -1038,7 +884,6 @@ fn ac_m7_701_3_tray_activate_emits_toggle_while_open_kestic_emits_show() {
                 KESTIC_INTERFACE_V1,
             );
 
-            // (a) Left-clicking tray icon (`Activate`) launches GUI if not running and emits `ToggleWindowRequested`.
             block_on(async {
                 let proxy = zbus::Proxy::new(
                     &client_conn,
@@ -1066,7 +911,6 @@ fn ac_m7_701_3_tray_activate_emits_toggle_while_open_kestic_emits_show() {
             let spawned = wait_for_gui_starts(&spawn_log, 1);
             assert_eq!(spawned, vec!["ARG:"], "(a) GUI launched on Activate");
 
-            // (d) «Open Kestic» menu item still emits `ShowWindowRequested`.
             let items = fetch_dbusmenu_items(&client_conn, &sni_svc);
             let open_item = items
                 .iter()
@@ -1084,6 +928,373 @@ fn ac_m7_701_3_tray_activate_emits_toggle_while_open_kestic_emits_show() {
             );
 
             common::stop_daemon(&client, handle);
+        },
+    );
+}
+
+/// How long the tray menu is opened over and over while the backup reports progress.
+const HAMMER_FOR: Duration = Duration::from_secs(6);
+/// A `GetState` slower than this means the daemon is stuck.
+const RESPONSIVE_WITHIN: Duration = Duration::from_secs(5);
+
+fn status_chunk(count: usize) -> String {
+    let mut out = String::with_capacity(count * 170);
+    for i in 0..count {
+        let percent = (i as f64) / (count as f64);
+        out.push_str(&format!(
+            "{{\"message_type\":\"status\",\"percent_done\":{percent:.6},\"total_files\":1000,\"files_done\":{i},\"total_bytes\":104857600,\"bytes_done\":{i},\"seconds_elapsed\":1,\"seconds_remaining\":30}}\n"
+        ));
+    }
+    out
+}
+
+fn get_state_within(client: &KesticClient, timeout: Duration) -> bool {
+    let client = client.clone();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(client.get_state().is_ok());
+    });
+    rx.recv_timeout(timeout).unwrap_or(false)
+}
+
+/// Opening the tray menu (`AboutToShow`) while a backup reports progress: (a) the daemon keeps
+/// answering `GetState`, (b) every `AboutToShow` call returns, and (c) the run then finishes.
+#[test]
+fn tray_menu_during_backup_progress_does_not_block_daemon() {
+    run_isolated_test(
+        "tray_menu_during_backup_progress_does_not_block_daemon",
+        "KESTIC_TRAY_LOCK_ORDER_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let variant = latest_variant();
+            let rig = DaemonRig::start(
+                root,
+                &variant,
+                "TrayLock",
+                datetime!(2026-12-01 09:00:00 UTC),
+                |opts| opts.enable_scheduler = false,
+            );
+            let client = rig.daemon.client.clone();
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let fx = rig.add_backup("Docs", |_| {});
+            let bid = fx.backup.id.clone();
+
+            rig.wrapper
+                .hold_with_repeated_output("backup", &status_chunk(1));
+            client.start_backup(&fx.backup_id_str).expect("StartBackup");
+            wait_for_state(&client, Duration::from_secs(10), "run active", |s| {
+                backup_summary(s, &bid).active_run.is_some()
+            });
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let menu_calls = Arc::new(AtomicUsize::new(0));
+            let hammer = {
+                let stop = Arc::clone(&stop);
+                let menu_calls = Arc::clone(&menu_calls);
+                thread::spawn(move || {
+                    let conn = block_on(Connection::session()).expect("session bus");
+                    while !stop.load(Ordering::SeqCst) {
+                        block_on(conn.call_method(
+                            Some(sni_service.as_str()),
+                            "/MenuBar",
+                            Some("com.canonical.dbusmenu"),
+                            "AboutToShow",
+                            &(0i32,),
+                        ))
+                        .expect("AboutToShow");
+                        menu_calls.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+            };
+
+            let started = Instant::now();
+            while started.elapsed() < HAMMER_FOR {
+                assert!(
+                    get_state_within(&client, RESPONSIVE_WITHIN),
+                    "(a) daemon did not answer GetState within {RESPONSIVE_WITHIN:?} while the \
+                     tray menu was opened {} times",
+                    menu_calls.load(Ordering::SeqCst)
+                );
+                // quiet window: the daemon keeps answering for all of HAMMER_FOR
+                thread::sleep(Duration::from_millis(200));
+            }
+
+            stop.store(true, Ordering::SeqCst);
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || {
+                let _ = tx.send(hammer.join().is_ok());
+            });
+            assert_eq!(
+                rx.recv_timeout(RESPONSIVE_WITHIN),
+                Ok(true),
+                "(b) AboutToShow calls returned"
+            );
+            assert!(
+                menu_calls.load(Ordering::SeqCst) > 0,
+                "(b) the tray menu was opened at least once"
+            );
+
+            rig.wrapper.release("backup");
+            wait_for_state(&client, Duration::from_secs(60), "run finished", |s| {
+                backup_summary(s, &bid).active_run.is_none()
+            });
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Longest `AboutToShow` may take (`AC-M6-33-6`).
+const MENU_WITHIN: Duration = Duration::from_millis(500);
+
+struct SilentServer {
+    url: String,
+    hold: Arc<AtomicBool>,
+    held: Arc<Mutex<Vec<TcpStream>>>,
+    held_count: Arc<AtomicUsize>,
+}
+
+impl SilentServer {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind silent server");
+        let url = format!(
+            "http://127.0.0.1:{}/",
+            listener.local_addr().expect("local addr").port()
+        );
+        let hold = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(Mutex::new(Vec::new()));
+        let held_count = Arc::new(AtomicUsize::new(0));
+        {
+            let hold = Arc::clone(&hold);
+            let held = Arc::clone(&held);
+            let held_count = Arc::clone(&held_count);
+            thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    if hold.load(Ordering::SeqCst) {
+                        held.lock().expect("held streams").push(stream);
+                        held_count.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+        Self {
+            url,
+            hold,
+            held,
+            held_count,
+        }
+    }
+
+    fn go_silent(&self) {
+        self.hold.store(true, Ordering::SeqCst);
+    }
+
+    fn release(&self) {
+        self.hold.store(false, Ordering::SeqCst);
+        self.held.lock().expect("held streams").clear();
+    }
+}
+
+fn time_about_to_show(conn: &Connection, sni_service: &str) -> Duration {
+    let started = Instant::now();
+    block_on(conn.call_method(
+        Some(sni_service),
+        "/MenuBar",
+        Some("com.canonical.dbusmenu"),
+        "AboutToShow",
+        &(0i32,),
+    ))
+    .expect("AboutToShow");
+    started.elapsed()
+}
+
+/// AC-M6-33-6: with a destination whose check takes more than 10 s, (a) the tray menu opens
+/// (`AboutToShow` replies) within 500 ms instead of waiting for the check.
+#[test]
+fn ac_m6_33_6_tray_menu_does_not_wait_for_destination_check() {
+    run_isolated_test(
+        "ac_m6_33_6_tray_menu_does_not_wait_for_destination_check",
+        "KESTIC_M6_S33_TRAY_MENU_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let server = SilentServer::start();
+            let variant = latest_variant();
+            let sub = variant.sub("TrayMenu");
+            let (config_path, _) = daemon_paths(root, &sub);
+            let dest = Destination::new(
+                "Slow REST",
+                DestinationKind::Rest {
+                    url: server.url.clone(),
+                    username: None,
+                },
+            )
+            .expect("destination");
+            save_config(
+                &config_path,
+                &AppConfig {
+                    destinations: vec![dest],
+                    ..Default::default()
+                },
+            )
+            .expect("save config");
+
+            let rig = DaemonRig::start_on(
+                root,
+                &variant,
+                &sub,
+                &variant.bus_name("TrayMenu"),
+                datetime!(2026-12-01 09:00:00 UTC),
+                |opts| opts.enable_scheduler = false,
+            );
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+
+            server.go_silent();
+            rig.clock.advance(Duration::from_secs(61));
+            let elapsed = time_about_to_show(&fakes.sni_conn, &sni_service);
+
+            wait_until_within(
+                Duration::from_secs(5),
+                "precondition: opening the menu starts the check, which waits on the server",
+                || server.held_count.load(Ordering::SeqCst) > 0,
+            );
+            assert!(
+                elapsed < MENU_WITHIN,
+                "(a) AboutToShow replied after {elapsed:?}, not within {MENU_WITHIN:?}"
+            );
+
+            server.release();
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-40-7 (a), (b): the day names follow the daemon's clock past midnight and match the card
+/// text from `core`.
+#[test]
+fn ac_m6_40_7_new_day_renames_the_next_backup() {
+    run_isolated_test(
+        "ac_m6_40_7_new_day_renames_the_next_backup",
+        "KESTIC_M6_40_7_MIDNIGHT_INNER",
+        |root| {
+            common::po_translator::set_daemon_language("en");
+            let fakes = StdFakes::start();
+            let variant = latest_variant();
+            let sub = variant.sub("TrayTimesMidnight");
+            let bus_name = variant.bus_name("TrayTimesMidnight");
+            let before_midnight = datetime!(2026-12-01 22:59:00 UTC);
+            let slot_utc = datetime!(2026-12-02 11:00:00 UTC);
+            let tz = TimezoneSpec::Named("Europe/Zurich".to_string());
+            let rig = DaemonRig::start_on(root, &variant, &sub, &bus_name, before_midnight, |_| {});
+            let dest = rig.add_destination("NAS", |_| {});
+            rig.add_backup_to(&dest, "Home", |_| {});
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let tray_lists = |expected: &str| {
+                let mut labels = Vec::new();
+                let found = try_poll_within(Duration::from_secs(10), || {
+                    labels = fetch_dbusmenu_items(&fakes.sni_conn, &sni_service)
+                        .into_iter()
+                        .map(|e| e.label)
+                        .collect::<Vec<_>>();
+                    labels.iter().any(|l| l == expected).then_some(())
+                })
+                .is_some();
+                (found, labels)
+            };
+            let expected_before = "Next backup: tomorrow 12:00";
+            let (before, labels) = tray_lists(expected_before);
+            assert!(before, "(a) tray before midnight: {labels:?}");
+            assert_eq!(
+                expected_before,
+                next_backup_text(slot_utc, before_midnight, &tz, &DaemonTimeFormat),
+                "(b) tray and card text before midnight"
+            );
+
+            let signals =
+                KesticSignalCollector::start(&bus_name, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
+            let midnight = datetime!(2026-12-01 23:00:30 UTC);
+            rig.clock.set(midnight);
+            let new_day_state = |sigs: &[CapturedKesticSignal]| {
+                sigs.iter().any(|s| match s {
+                    CapturedKesticSignal::StatusChanged(json) => {
+                        serde_json::from_str::<OverallStatusDto>(json)
+                            .is_ok_and(|st| st.now_unix >= midnight.unix_timestamp())
+                    }
+                    _ => false,
+                })
+            };
+            let captured = signals.wait_until(Duration::from_secs(10), new_day_state);
+            assert!(
+                new_day_state(&captured),
+                "(a) the GUI gets the state of the new day: {captured:?}"
+            );
+            let expected_after = "Next backup: today 12:00";
+            let (after, labels) = tray_lists(expected_after);
+            assert!(after, "(a) tray after midnight: {labels:?}");
+            assert_eq!(
+                expected_after,
+                next_backup_text(slot_utc, midnight, &tz, &DaemonTimeFormat),
+                "(b) tray and card text after midnight"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// A running maintenance shows maintenance wording («Maintaining ‹Dest›»)
+/// in the overall headline and the tray menu instead of «‹Dest›: backing up · 0%».
+#[test]
+fn m3_running_maintenance_shows_maintenance_wording() {
+    run_isolated_test(
+        "m3_running_maintenance_shows_maintenance_wording",
+        "KESTIC_M3_REG_MAINTTEXT_INNER",
+        |root| {
+            let fakes = DesktopFakes::start();
+            let rig = DaemonRig::start(
+                root,
+                &latest_variant(),
+                "M3RegMaintText",
+                datetime!(2026-12-01 11:59:55 UTC),
+                |o| {
+                    o.enable_monitors = false;
+                },
+            );
+            let client = &rig.daemon.client;
+            let clock = &rig.clock;
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let dest = rig.add_destination("MaintZiel", |d| {
+                d.maintenance.prune = MaintenanceEntrySchedule::Daily {
+                    time: TimeOfDay::new(13, 0).expect("valid time"),
+                };
+            });
+
+            rig.wrapper.hold("prune");
+            clock.set(datetime!(2026-12-01 12:00:05 UTC));
+            let running = wait_for_state(client, Duration::from_secs(15), "maintenance", |s| {
+                dest_summary(s, &dest.id).maintenance_running
+            });
+            let active = running.overall.active_run_info();
+            assert_eq!(
+                kestic_i18n::messages::overall_headline(
+                    &running.overall.counts(running.backups.len()),
+                    active.as_ref(),
+                    None,
+                )
+                .english(),
+                "Maintaining MaintZiel",
+                "C3: overall headline uses maintenance wording"
+            );
+            let items = fetch_dbusmenu_items(client.connection(), &sni_service);
+            let labels: Vec<&str> = items.iter().map(|m| m.label.as_str()).collect();
+            assert!(
+                labels.contains(&"Maintaining MaintZiel"),
+                "C3: tray menu shows maintenance wording: {labels:?}"
+            );
+            assert!(
+                labels.iter().all(|l| !l.contains("backing up")),
+                "C3: no backup wording for a maintenance run: {labels:?}"
+            );
+
+            rig.wrapper.release("prune");
+            rig.daemon.stop();
         },
     );
 }

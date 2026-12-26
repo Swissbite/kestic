@@ -1,28 +1,43 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M3-S08 monitoring: notifications per event, tray status and progress without GUI, and
-//! "Back up all" with skipped backups (`AC-M3-08-1`, `-2`, `-4`, `-6`).
+//! Desktop notifications per event (`AC-M1-11-4`, `AC-M3-08-1`, `-2`, `-4`, `-6`), tray status
+//! without GUI, and "Back up all" skipped reporting.
 
 use crate::common;
 
-use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for,
-    restic_variants_latest, settle, wait_for_notifications, wait_for_state,
-};
-use common::{
-    click_dbusmenu_item, fetch_dbusmenu_items, read_sni_string_prop, read_sni_tooltip,
+use common::daemon_rig::DaemonRig;
+use common::fakes::{StdFakes, notifications_for, wait_for_notifications};
+use common::fixtures::{LocalBackupFixture, connect_local_repo};
+use common::isolation::{
+    isolated_secret_store, latest_variant, restic_binaries_latest, restic_variants_latest,
     run_isolated_test,
 };
-use kestic_core::model::{NotificationSettings, RunStatus, Schedule};
+use common::state_wait::{backup_summary, wait_for_state};
+use common::{
+    CapturedKesticSignal, DAEMON_READY_TIMEOUT, KesticSignalCollector, click_dbusmenu_item,
+    connect_default_client, fetch_dbusmenu_items, read_sni_string_prop, read_sni_tooltip,
+    sandbox_run_config, start_fake_notifications, stop_daemon, wait_for_file, wait_for_sni_service,
+    wait_for_sni_service_at,
+};
+use kestic_core::model::{
+    Backup, Destination, DestinationKind, NotificationSettings, ResticProvider, Run, RunStatus,
+    Schedule, Source,
+};
 use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
+use kestic_daemon::dbus_api::{
+    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
+};
+use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
+use kestic_daemon::service::run_daemon;
 use kestic_i18n::messages::UiText;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::wait::wait_for_value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -30,36 +45,230 @@ use time::macros::datetime;
 /// 2026-12-01 11:59:30 Europe/Zurich.
 const BEFORE_SLOT: OffsetDateTime = datetime!(2026-12-01 10:59:30 UTC);
 
-impl M3Rig {
-    /// Manual-only backup without run conditions (so it starts regardless of power/network).
-    fn add_manual(&self, name: &str) -> LocalBackupFixture {
-        self.add_backup(name, |b| {
-            b.schedule = Schedule::ManualOnly;
-            b.run_conditions.require_ac_power = false;
-            b.run_conditions.require_network = false;
+fn wait_run_finish(signals: &KesticSignalCollector, run_id: &str) -> Run {
+    let sigs = signals.wait_until(Duration::from_secs(20), |sigs| {
+        sigs.iter().any(|s| {
+            if let CapturedKesticSignal::RunUpdated(json) = s
+                && let Ok(run) = serde_json::from_str::<Run>(json)
+            {
+                return run.id().as_str() == run_id && run.status() != RunStatus::Running;
+            }
+            false
         })
-    }
+    });
+    sigs.into_iter()
+        .rev()
+        .find_map(|s| {
+            if let CapturedKesticSignal::RunUpdated(json) = s
+                && let Ok(run) = serde_json::from_str::<Run>(&json)
+                && run.id().as_str() == run_id
+                && run.status() != RunStatus::Running
+            {
+                return Some(run);
+            }
+            None
+        })
+        .expect("final run")
+}
 
-    fn run_to(&self, fx: &LocalBackupFixture, status: RunStatus) {
-        self.daemon
-            .client
-            .start_backup(&fx.backup_id_str)
-            .expect("manual start");
-        wait_for_state(
-            &self.daemon.client,
-            Duration::from_secs(30),
-            "run end",
-            |s| {
-                let b = backup_summary(s, &fx.backup.id);
-                b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
-            },
-        );
-    }
+fn with_notif_daemon(
+    root: &Path,
+    body: impl FnOnce(&Path, &KesticClient, &KesticSignalCollector, &common::NotificationCapture),
+) {
+    let (_notif_conn, notif_capture) = start_fake_notifications();
+    let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
+
+    let ready_file = root.join("daemon.ready");
+    let run_cfg = sandbox_run_config(root);
+    let handle = thread::spawn(move || run_daemon(&run_cfg));
+    wait_for_file(&ready_file, DAEMON_READY_TIMEOUT);
+
+    let client = connect_default_client().expect("connect client");
+    client
+        .set_restic_provider(&ResticProvider::Custom {
+            path: restic_bin.clone(),
+        })
+        .expect("set provider");
+
+    let signals =
+        KesticSignalCollector::start(KESTIC_BUS_NAME, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
+    body(&restic_bin, &client, &signals, &notif_capture);
+    stop_daemon(&client, handle);
+}
+
+/// AC-M1-11-4 (a): a `RunStatus::Ok` run emits zero desktop notifications.
+#[test]
+fn ac_m1_11_4_a_ok_run_emits_no_notification() {
+    run_isolated_test(
+        "ac_m1_11_4_a_ok_run_emits_no_notification",
+        "KESTIC_M1_S11_NOTIFY_OK",
+        |root| {
+            with_notif_daemon(root, |restic_bin, client, signals, notif_capture| {
+                let ok_repo = root.join("repo-ok");
+                let ok_src = root.join("src-ok");
+                fs::create_dir_all(&ok_repo).expect("mkdir ok repo");
+                fs::create_dir_all(&ok_src).expect("mkdir ok src");
+                fs::write(ok_src.join("clean.txt"), b"clean\n").expect("write clean");
+
+                let ok_dest = Destination::new("OK Repo", DestinationKind::Local { path: ok_repo })
+                    .expect("dest");
+                connect_local_repo(client, restic_bin, &ok_dest);
+                let ok_backup =
+                    Backup::new("OK Backup", Source::folder(&ok_src), ok_dest.id).expect("backup");
+                let ok_bid = client.add_backup(&ok_backup).expect("add ok backup");
+
+                notif_capture.clear();
+                signals.clear();
+                let ok_rid = client.start_backup(&ok_bid).expect("start ok backup");
+                let ok_run = wait_run_finish(signals, &ok_rid);
+                assert_eq!(ok_run.status(), RunStatus::Ok);
+                thread::sleep(Duration::from_millis(80));
+                assert!(
+                    notif_capture.snapshot().is_empty(),
+                    "RunStatus::Ok must emit NO notification"
+                );
+            });
+        },
+    );
+}
+
+/// AC-M1-11-4 (b): a `RunStatus::Warning` run emits `BackupWarning` with desktop-entry and
+/// normal urgency.
+#[test]
+fn ac_m1_11_4_b_warning_run_emits_backup_warning() {
+    run_isolated_test(
+        "ac_m1_11_4_b_warning_run_emits_backup_warning",
+        "KESTIC_M1_S11_NOTIFY_WARN",
+        |root| {
+            with_notif_daemon(root, |restic_bin, client, signals, notif_capture| {
+                let repo = root.join("repo-warn");
+                let warn_src = root.join("src-warn");
+                fs::create_dir_all(&repo).expect("mkdir warn repo");
+                fs::create_dir_all(&warn_src).expect("mkdir warn src");
+                fs::write(warn_src.join("readable.txt"), b"ok\n").expect("write readable");
+                let secret_unreadable = warn_src.join("unreadable.txt");
+                fs::write(&secret_unreadable, b"locked\n").expect("write unreadable");
+                fs::set_permissions(&secret_unreadable, fs::Permissions::from_mode(0o000))
+                    .expect("chmod 000");
+
+                let dest = Destination::new("Warn Repo", DestinationKind::Local { path: repo })
+                    .expect("dest");
+                connect_local_repo(client, restic_bin, &dest);
+                let warn_backup = Backup::new("Warn Backup", Source::folder(&warn_src), dest.id)
+                    .expect("warn backup");
+                let warn_bid = client.add_backup(&warn_backup).expect("add warn backup");
+
+                notif_capture.clear();
+                signals.clear();
+                let warn_rid = client.start_backup(&warn_bid).expect("start warn backup");
+                let warn_run = wait_run_finish(signals, &warn_rid);
+                assert_eq!(warn_run.status(), RunStatus::Warning);
+
+                let warn_notifs = notif_capture.snapshot();
+                assert_eq!(
+                    warn_notifs.len(),
+                    1,
+                    "expected 1 BackupWarning notification"
+                );
+                assert_eq!(
+                    warn_notifs[0].desktop_entry.as_deref(),
+                    Some(KESTIC_DESKTOP_ENTRY)
+                );
+                assert_eq!(warn_notifs[0].event_id.as_deref(), Some("BackupWarning"));
+                assert_eq!(warn_notifs[0].app_name, "Kestic");
+                assert_eq!(warn_notifs[0].urgency, Some(1), "normal urgency");
+                assert!(
+                    !warn_notifs[0].summary.is_empty(),
+                    "BackupWarning notification needs a summary"
+                );
+                let _ = fs::set_permissions(&secret_unreadable, fs::Permissions::from_mode(0o600));
+            });
+        },
+    );
+}
+
+/// AC-M1-11-4 (c): a `RunStatus::Error` run emits `BackupFailed` with desktop-entry and normal
+/// urgency.
+#[test]
+fn ac_m1_11_4_c_error_run_emits_backup_failed() {
+    run_isolated_test(
+        "ac_m1_11_4_c_error_run_emits_backup_failed",
+        "KESTIC_M1_S11_NOTIFY_ERR",
+        |root| {
+            with_notif_daemon(root, |restic_bin, client, signals, notif_capture| {
+                let err_repo = root.join("repo-err");
+                let err_src = root.join("src-err");
+                fs::create_dir_all(&err_repo).expect("mkdir err repo");
+                fs::create_dir_all(&err_src).expect("mkdir err src");
+                fs::write(err_src.join("clean.txt"), b"clean\n").expect("write clean");
+
+                let err_dest = Destination::new(
+                    "Broken Repo",
+                    DestinationKind::Local {
+                        path: err_repo.clone(),
+                    },
+                )
+                .expect("err dest");
+                connect_local_repo(client, restic_bin, &err_dest);
+                // Delete repo `config` file after connecting so directory exists (preflight
+                // passes) while `restic backup` fails with exit 10 (`RepositoryMissing`).
+                fs::remove_file(err_repo.join("config")).expect("remove repo config");
+
+                let err_backup = Backup::new("Error Backup", Source::folder(&err_src), err_dest.id)
+                    .expect("err backup");
+                let err_bid = client.add_backup(&err_backup).expect("add err backup");
+
+                notif_capture.clear();
+                signals.clear();
+                let err_rid = client.start_backup(&err_bid).expect("start err backup");
+                let err_run = wait_run_finish(signals, &err_rid);
+                assert_eq!(err_run.status(), RunStatus::Error);
+
+                let err_notifs = notif_capture.snapshot();
+                assert_eq!(err_notifs.len(), 1, "expected 1 BackupFailed notification");
+                assert_eq!(
+                    err_notifs[0].desktop_entry.as_deref(),
+                    Some(KESTIC_DESKTOP_ENTRY)
+                );
+                assert_eq!(err_notifs[0].event_id.as_deref(), Some("BackupFailed"));
+                assert_eq!(err_notifs[0].app_name, "Kestic");
+                assert_eq!(err_notifs[0].urgency, Some(1), "normal urgency");
+                assert!(
+                    !err_notifs[0].summary.is_empty(),
+                    "BackupFailed notification needs a summary"
+                );
+            });
+        },
+    );
+}
+
+fn add_manual(rig: &DaemonRig, name: &str) -> LocalBackupFixture {
+    rig.add_backup(name, |b| {
+        b.schedule = Schedule::ManualOnly;
+        b.run_conditions.require_ac_power = false;
+        b.run_conditions.require_network = false;
+    })
+}
+
+fn run_to(rig: &DaemonRig, fx: &LocalBackupFixture, status: RunStatus) {
+    rig.daemon
+        .client
+        .start_backup(&fx.backup_id_str)
+        .expect("manual start");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(30),
+        "run end",
+        |s| {
+            let b = backup_summary(s, &fx.backup.id);
+            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
+        },
+    );
 }
 
 /// Quiet window before asserting an exact count: ten scheduler ticks (~1 s) plus the
 /// notifications they dispatched.
-fn short_settle(rig: &M3Rig) {
+fn short_settle(rig: &DaemonRig) {
     rig.clock.wait_ticks(10);
 }
 
@@ -96,16 +305,16 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
             let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
             for variant in restic_variants_latest() {
                 notif.clear();
-                let rig = M3Rig::start(root, &variant, "M3M1", BEFORE_SLOT, |opts| {
+                let rig = DaemonRig::start(root, &variant, "M3M1", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
-                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+                    wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
 
                 // (b) ok: no notification, but tray state and history entry.
-                let ok_fx = rig.add_manual("OkBk");
-                rig.run_to(&ok_fx, RunStatus::Ok);
+                let ok_fx = add_manual(&rig, "OkBk");
+                run_to(&rig, &ok_fx, RunStatus::Ok);
                 short_settle(&rig);
                 assert_eq!(
                     notif.snapshot().len(),
@@ -127,9 +336,9 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 );
 
                 // (a) Warning (Exit 3, unreadable file) -> exactly one notification.
-                let warn_fx = rig.add_manual("WarnBk");
+                let warn_fx = add_manual(&rig, "WarnBk");
                 let bad = make_unreadable_file(&warn_fx.src_dir);
-                rig.run_to(&warn_fx, RunStatus::Warning);
+                run_to(&rig, &warn_fx, RunStatus::Warning);
                 wait_for_notifications(notif, "BackupWarning", 1, Duration::from_secs(5));
                 short_settle(&rig);
                 assert_eq!(
@@ -141,15 +350,15 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 let _ = fs::set_permissions(&bad, fs::Permissions::from_mode(0o644));
 
                 // (a) Error (Exit 12, wrong password) -> exactly one notification.
-                let err_fx = rig.add_manual("ErrBk");
-                common::isolated_secret_store()
+                let err_fx = add_manual(&rig, "ErrBk");
+                isolated_secret_store()
                     .set_secret(
                         &err_fx.dest.id,
                         &SecretKind::Repo,
                         &SecretValue::from_str_secret(strong_password()),
                     )
                     .expect("wrong password");
-                rig.run_to(&err_fx, RunStatus::Error);
+                run_to(&rig, &err_fx, RunStatus::Error);
                 wait_for_notifications(notif, "BackupFailed", 1, Duration::from_secs(5));
                 short_settle(&rig);
                 assert_eq!(
@@ -170,7 +379,7 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 });
                 rig.clock.set(datetime!(2026-12-02 11:00:05 UTC));
                 wait_for_notifications(notif, "BackupOverdue", 1, Duration::from_secs(10));
-                settle();
+                rig.clock.wait_ticks(2);
                 assert_eq!(
                     notifications_for(notif, "BackupOverdue").len(),
                     1,
@@ -202,12 +411,12 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
             let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
             for variant in restic_variants_latest() {
                 notif.clear();
-                let rig = M3Rig::start(root, &variant, "M3M2", BEFORE_SLOT, |opts| {
+                let rig = DaemonRig::start(root, &variant, "M3M2", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
-                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+                    wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
                 client
                     .update_settings(
                         2,
@@ -218,10 +427,10 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                         },
                     )
                     .expect("UpdateSettings");
-                let fx = rig.add_manual("WarnBk");
+                let fx = add_manual(&rig, "WarnBk");
                 let bad = make_unreadable_file(&fx.src_dir);
-                rig.run_to(&fx, RunStatus::Warning);
-                settle();
+                run_to(&rig, &fx, RunStatus::Warning);
+                rig.clock.wait_ticks(2);
                 let _ = fs::set_permissions(&bad, fs::Permissions::from_mode(0o644));
 
                 let last = backup_summary(&client.get_state().expect("GetState"), &fx.backup.id)
@@ -234,7 +443,6 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                     "{}: run ended with Exit 3",
                     variant.label
                 );
-                // (a) no notification at all.
                 assert_eq!(
                     notif.snapshot().len(),
                     0,
@@ -242,7 +450,6 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                     variant.label,
                     notif.snapshot()
                 );
-                // (b) history and tray still show the warning.
                 let state = client.get_state().expect("GetState");
                 assert!(
                     state
@@ -278,16 +485,15 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
             let fakes = StdFakes::start_with_power(false, 70.0);
             let (_notif, sni) = (&fakes.notif, &fakes.sni_conn);
             for variant in restic_variants_latest() {
-                let rig = M3Rig::start(root, &variant, "M3M4", BEFORE_SLOT, |opts| {
+                let rig = DaemonRig::start(root, &variant, "M3M4", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
-                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+                    wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
                 let fx = rig.add_backup("Docs", |_| {});
                 rig.wrapper.hold("backup");
 
-                // No GUI is registered and no window is active; the scheduler starts the run.
                 rig.clock.set(datetime!(2026-12-01 11:00:05 UTC));
                 let running = wait_for_state(client, Duration::from_secs(15), "running", |s| {
                     backup_summary(s, &fx.backup.id).active_run.is_some()
@@ -297,7 +503,6 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
                     .as_ref()
                     .map(|r| r.id().clone())
                     .expect("active run");
-                // (a) tray status and progress while the run is active.
                 let tooltip = wait_tooltip(client.connection(), &sni_service, "progress", |d| {
                     d.contains("backing up") && d.contains("25%")
                 });
@@ -320,7 +525,6 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
                     variant.label
                 );
 
-                // (b) after the run it is in the history (D-Bus and persisted).
                 rig.wrapper.release("backup");
                 wait_for_state(client, Duration::from_secs(30), "run Ok", |s| {
                     backup_summary(s, &fx.backup.id)
@@ -361,29 +565,27 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
             let fakes = StdFakes::start_with_power(false, 70.0);
             let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
             let variant = latest_variant();
-            // Scheduler on: the skipped entries of "Back up all" must survive scheduler ticks.
-            let rig = M3Rig::start(root, &variant, "M3M6", BEFORE_SLOT, |opts| {
+            let rig = DaemonRig::start(root, &variant, "M3M6", BEFORE_SLOT, |opts| {
                 opts.enable_scheduler = true;
             });
             let client = &rig.daemon.client;
-            let sni_service = common::wait_for_sni_service(sni, Duration::from_secs(5));
+            let sni_service = wait_for_sni_service(sni, Duration::from_secs(5));
 
-            let ok_fx = rig.add_manual("GoodBk");
-            let missing_fx = rig.add_manual("MissingSrc");
-            let err_fx = rig.add_manual("ErrBk");
+            let ok_fx = add_manual(&rig, "GoodBk");
+            let missing_fx = add_manual(&rig, "MissingSrc");
+            let err_fx = add_manual(&rig, "ErrBk");
             fs::remove_dir_all(&missing_fx.src_dir).expect("remove source");
-            common::isolated_secret_store()
+            isolated_secret_store()
                 .set_secret(
                     &err_fx.dest.id,
                     &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("wrong password");
-            rig.run_to(&err_fx, RunStatus::Error);
+            run_to(&rig, &err_fx, RunStatus::Error);
             notif.clear();
 
             let res = client.start_all_backups().expect("StartAllBackups");
-            // (a) only the valid backup starts.
             assert_eq!(
                 res.started_run_ids.len(),
                 1,
@@ -395,7 +597,6 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                     .as_ref()
                     .is_some_and(|r| r.status() == RunStatus::Ok)
             });
-            // (b) the two skipped backups are named with their reason.
             let skipped_ids: Vec<&str> = res.skipped.iter().map(|s| s.backup_id.as_str()).collect();
             assert_eq!(res.skipped.len(), 2, "(b) two skipped: {res:?}");
             assert!(
@@ -429,7 +630,6 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 "permanent_error",
                 "(b) reason of the permanent error"
             );
-            // (b) "also in the history": still listed after more than one scheduler tick.
             rig.clock.wait_ticks(3);
             let history = client.get_state().expect("GetState").recent_runs;
             assert!(
@@ -446,7 +646,6 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 "(b) history lists the skipped backup with the permanent error: {history:?}"
             );
 
-            // The tray entry "Back up all" produces the same message as a notification.
             let items = fetch_dbusmenu_items(client.connection(), &sni_service);
             let start_all = items
                 .iter()
@@ -455,7 +654,6 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 })
                 .unwrap_or_else(|| panic!("tray has a 'Back up all' entry: {items:?}"));
             click_dbusmenu_item(client.connection(), &sni_service, start_all.id);
-            // (b) tray 'Back up all' notifies the skipped backups
             wait_for_value(
                 Duration::from_secs(5),
                 "(b) a notification of the skipped backups after tray 'Back up all'",

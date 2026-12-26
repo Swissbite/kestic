@@ -22,10 +22,9 @@ pub use fakes::{
 };
 pub use isolation::{
     ResticRig, SYSTEM_PROGRAMS_DIR, TempResticEnv, TestSecretStore, VersionDependent,
-    execute_backup, find_kestic_binary, isolated_kestic_helper, isolated_secret_store,
-    latest_restic, output_within, restic_binaries_all, restic_binaries_latest, restic_cache_dir,
-    run_isolated_test, run_isolated_test_planted, run_isolated_test_with_keyring,
-    run_isolated_test_with_system_programs,
+    execute_backup, find_kestic_binary, isolated_secret_store, latest_restic, restic_binaries_all,
+    restic_binaries_latest, restic_cache_dir, run_isolated_test, run_isolated_test_planted,
+    run_isolated_test_with_keyring, run_isolated_test_with_system_programs,
 };
 pub use state_wait::{
     CapturedKesticSignal, KesticSignalCollector, wait_for_bus_name_released, wait_for_file,
@@ -38,24 +37,17 @@ pub mod m3 {
         settle, spawn_test_daemon as spawn_m3_daemon,
     };
     pub use super::fakes::{
-        DesktopFakes, FakeSetup, LockableSecretStore, StdFakes, notifications_for,
-        wait_for_notifications,
+        FakeSetup, LockableSecretStore, StdFakes, notifications_for, wait_for_notifications,
     };
     pub use super::fixtures::{
         LocalBackupFixture, add_folder_backup, add_local_backup, add_local_destination,
-        connect_local_repo, connect_rest_repo, seed_local_destination,
-        write_incompressible_dataset,
+        connect_local_repo, connect_rest_repo, write_incompressible_dataset,
     };
     pub use super::isolation::{
         ResticVariant, latest_variant, restic_variants_all, restic_variants_latest,
     };
-    pub use super::restic_spy::{
-        KillOnDrop, ResticWrapper, hold_repo_lock, restic_cmd, restic_repo_cmd, send_signal,
-    };
-    pub use super::state_wait::{
-        assert_dbus_error_name, backup_summary, count_runs, dest_summary, executed_runs,
-        no_run_conditions, runtime_state, wait_for_backoff_attempt, wait_for_state,
-    };
+    pub use super::restic_spy::{hold_repo_lock, restic_cmd, restic_repo_cmd, send_signal};
+    pub use super::state_wait::{backup_summary, dest_summary, no_run_conditions, wait_for_state};
 }
 
 pub mod m4 {
@@ -63,10 +55,6 @@ pub mod m4 {
         RawSnapshot, backup_dir, backup_stdin, small_tree, snapshot_username, write_file,
         write_snapshot,
     };
-}
-
-pub mod m4_restore {
-    pub use super::restore_fixture::RestoreFixture;
 }
 
 pub mod rigs {
