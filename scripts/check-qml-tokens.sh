@@ -152,6 +152,7 @@ def strip_comments_and_collect_allows(text: str):
                 out_chars.append("{")
                 masked_chars.extend([" ", "{"])
                 tmpl_brace_depth[-1] = 1
+                brace_is_expr.append(False)
                 regex_allowed = True
                 last_ident = ""
                 last_was_dot = False
@@ -240,9 +241,9 @@ def strip_comments_and_collect_allows(text: str):
             i += 1
             continue
 
-        if ch.isalpha() or ch == "_":
+        if ch.isalpha() or ch in ("_", "$"):
             j = i + 1
-            while j < n and (text[j].isalnum() or text[j] == "_"):
+            while j < n and (text[j].isalnum() or text[j] in ("_", "$")):
                 j += 1
             ident = text[i:j]
             out_chars.extend(ident)
@@ -282,6 +283,16 @@ def strip_comments_and_collect_allows(text: str):
             out_chars.extend([ch, ch])
             masked_chars.extend([ch, ch])
             regex_allowed = False
+            last_ident = ""
+            last_was_dot = False
+            i += 2
+            continue
+
+        if ch == "=" and nxt == ">":
+            out_chars.extend(["=", ">"])
+            masked_chars.extend(["=", ">"])
+            regex_allowed = True
+            last_was_stmt_hdr = True
             last_ident = ""
             last_was_dot = False
             i += 2
