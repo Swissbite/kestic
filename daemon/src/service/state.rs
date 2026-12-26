@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -158,6 +158,10 @@ pub struct DaemonRunConfig {
     pub enable_meta_snapshots: bool,
     /// Injectable journal reader for diagnostic exports (`None` uses `SystemJournalReader`).
     pub journal_reader: Option<Arc<dyn JournalReader>>,
+    /// Interval between scheduler ticks in the daemon event loop (defaults to 1 s).
+    pub scheduler_tick_interval: Duration,
+    /// Optional counter incremented once after each scheduler tick completes.
+    pub scheduler_tick_counter: Option<Arc<AtomicU64>>,
 }
 
 impl Default for DaemonRunConfig {
@@ -195,6 +199,8 @@ impl Default for DaemonRunConfig {
             ssh_config: None,
             enable_meta_snapshots: true,
             journal_reader: None,
+            scheduler_tick_interval: Duration::from_secs(1),
+            scheduler_tick_counter: None,
         }
     }
 }

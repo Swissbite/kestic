@@ -459,6 +459,7 @@ fn verify_no_kit_and_deleted_kit(root: &Path, variant: &common::m3::ResticVarian
         .change_repository_password(nokit.id(), &delkit_new)
         .expect("succeeds when recorded kit was externally deleted");
     assert_eq!(nokit.opens(&delkit_new), Some(0));
+    nokit.daemon.stop();
 }
 
 /// AC-M7-386-1 (a)-(f) against real restic **0.18.0 and latest**: happy path with recovery kit +
@@ -744,7 +745,7 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
                 adds_before_refused,
                 "(c) removal_refused runs no key add"
             );
-            drop(rig_kit_eq);
+            rig_kit_eq.stop();
 
             // Restore kit id; verify `stored_password_wrong` before `key add`.
             let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
@@ -756,6 +757,7 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
             save_config(&rig.daemon.config_path, &cfg).expect("save cfg");
 
             verify_runtime_dir_and_stored_wrong(&rig);
+            rig.daemon.stop();
             verify_cmdline_flow_and_history_no_secret(root, &variant);
         },
     );
@@ -877,6 +879,7 @@ fn verify_cmdline_flow_and_history_no_secret(root: &Path, variant: &common::m3::
         assert_no_secret(&flow_text, secret, "mid-flow key-flow-*.json");
         assert_no_secret(&history_text, secret, "history.db");
     }
+    daemon.stop();
 }
 
 /// AC-M7-386-3 (a)-(c) against real restic **0.18.0 and latest**: refuses `read_only = true`
@@ -1003,6 +1006,7 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 );
 
                 verify_read_only_refusals(root, &variant, &sub, &rig);
+                rig.daemon.stop();
             }
         },
     );
@@ -1106,6 +1110,7 @@ fn verify_read_only_refusals(
             ro_secret_before.as_slice(),
             "{label}/{ro_case}: (c) SecretStore unchanged"
         );
+        ro_daemon.stop();
     }
 }
 
@@ -1211,9 +1216,10 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                     "{label}: (c1) SecretStoreLocked"
                 );
                 assert_eq!(rig.opens(&rig.password), Some(0), "{label}: (c1) old valid");
-                drop(locked_daemon);
+                locked_daemon.stop();
 
                 verify_mid_flow_lock_and_post_store_refusal(root, &variant, &rig, &sub, &old_id);
+                rig.daemon.stop();
             }
         },
     );
@@ -1254,7 +1260,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         1,
         "{label}: (c2) new key withdrawn when store locks on set_secret"
     );
-    drop(d_withdraw);
+    d_withdraw.stop();
 
     // (c3) SecretStore locks during `set_secret` AND withdrawal also fails (`fail-remove`) ->
     // `new_id` is persisted in `daily_key_pending_removal`, old key stays active.
@@ -1287,7 +1293,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         .expect("(c3) unwithdrawn new key recorded in daily_key_pending_removal");
     assert_ne!(recorded.key_id.as_str(), old_id);
     assert_eq!(rig.opens(&rig.password), Some(0), "{label}: (c3) old valid");
-    drop(d_record);
+    d_record.stop();
 
     // Unlock (original daemon uses normal store) -> remove recorded unwithdrawn key cleanly.
     let d_clean = spawn_m3_daemon(
@@ -1347,6 +1353,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         "{label}: (d) daily_key_pending_removal retained"
     );
     let _ = fs::remove_file(&pw_file);
+    d_clean.stop();
 }
 
 /// AC-M7-386-5 (a)-(d) against real restic **0.18.0 and latest** + `rest-server --append-only`:
@@ -1450,7 +1457,7 @@ fn verify_append_only_rest_change(root: &Path, variant: &common::m3::ResticVaria
         "old_daily_key_pending",
         "{label}: (c) old_daily_key_pending"
     );
-    drop(daemon);
+    daemon.stop();
     drop(server);
 }
 
@@ -1957,6 +1964,7 @@ fn verify_parallel_kit_protection_and_offer_clear(
         "{label}: (d) daily_key_pending_removal not cleared on staying_key_lost"
     );
     let _ = fs::remove_file(&pw_file);
+    rig.daemon.stop();
 }
 
 #[test]
@@ -2541,7 +2549,7 @@ fn verify_restart_orphan_cleanup(root: &Path, dest: &Destination, bin: &Path, da
         serde_json::to_vec(&rec).expect("json"),
     )
     .expect("write record");
-    drop(daemon);
+    daemon.stop();
 
     let restarted = spawn_m3_daemon(
         root,
@@ -2552,4 +2560,5 @@ fn verify_restart_orphan_cleanup(root: &Path, dest: &Destination, bin: &Path, da
         "Row 10: orphaned pw-* file cleaned at daemon start"
     );
     assert!(restarted.client.get_state().is_ok());
+    restarted.stop();
 }

@@ -259,6 +259,7 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
                     .any(|e| e.detail.contains("--unsafe-allow-remove-all")),
                 "--unsafe-allow-remove-all must never be passed"
             );
+            r.daemon.stop();
         },
     );
 }
@@ -391,6 +392,7 @@ fn ac_m7_385_2_preview_estimates_space_warns_last_and_cancels() {
                 r.wrapper.release("forget");
                 let st_cancel = wait_for_preview_done(client, &p_cancel);
                 assert_eq!(st_cancel.state, "cancelled");
+                r.daemon.stop();
             }
         },
     );
@@ -489,6 +491,7 @@ fn ac_m7_385_3_delete_requires_fresh_matching_preview() {
             assert_eq!(run.status(), RunStatus::Ok, "delete run failed: {run:?}");
             let err_reuse = client.delete_snapshots(dest_id, &[id0], &p2).unwrap_err();
             assert_dbus_error_name(&err_reuse, "net.daester.Kestic.Error.PreviewRequired");
+            r.daemon.stop();
         },
     );
 }
@@ -603,6 +606,7 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                     run_vanished.commands().is_empty(),
                     "must not call forget or prune"
                 );
+                r.daemon.stop();
             }
         },
     );
@@ -651,6 +655,7 @@ fn ac_m7_385_4_cancel_run_skips_prune() {
                     "prune must not run after cancelled forget"
                 );
                 assert!(run.commands()[0].args.iter().any(|a| a == "forget"));
+                r.daemon.stop();
             }
         },
     );
@@ -745,6 +750,7 @@ fn ac_m7_385_5_a_destination_claims_and_queueing() {
                 wait_for_run_finished(client, &rest_queued).status(),
                 RunStatus::Ok
             );
+            r.daemon.stop();
         },
     );
 }
@@ -818,6 +824,7 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                 wait_for_run_finished(client, &follow_up_maint).status(),
                 RunStatus::Ok
             );
+            r.daemon.stop();
         },
     );
 }
@@ -913,6 +920,7 @@ fn ac_m7_385_5_append_only_refusal_018_and_latest() {
                     .unwrap()
                     .current_snapshots;
                 assert_eq!(snaps_after.len(), 1);
+                r.daemon.stop();
             }
         },
     );

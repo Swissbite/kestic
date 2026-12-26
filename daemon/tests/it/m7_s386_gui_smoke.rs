@@ -104,7 +104,7 @@ fn verify_blocked_restic_unavailable_reason(
             ("KESTIC_SMOKE_BLOCKED_ONLY", "1"),
         ],
     );
-    drop(d_blk);
+    d_blk.stop();
 }
 
 /// AC-M7-386-7 (a)-(d): Wide EN + Narrow DE offscreen smoke test covering disabled hints
@@ -293,7 +293,7 @@ fn ac_m7_386_7_gui_change_repo_password_dialog_and_screenshots() {
                 Some(0),
                 "DE smoke: recovery kit stayed valid"
             );
-            drop(daemon);
+            daemon.stop();
 
             // Run 3: `blocking_kind === "restic_unavailable"` with 0 backups still shows visible reason.
             verify_blocked_restic_unavailable_reason(root, &variant.bin, &smoke);

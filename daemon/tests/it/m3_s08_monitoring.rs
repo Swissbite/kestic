@@ -57,10 +57,10 @@ impl M3Rig {
     }
 }
 
-/// Quiet window before asserting an exact count: one whole scheduler tick plus the
-/// notifications it dispatched.
+/// Quiet window before asserting an exact count: ten scheduler ticks (~1 s) plus the
+/// notifications they dispatched.
 fn short_settle(rig: &M3Rig) {
-    rig.clock.wait_ticks(2);
+    rig.clock.wait_ticks(10);
 }
 
 fn make_unreadable_file(src_dir: &Path) -> std::path::PathBuf {

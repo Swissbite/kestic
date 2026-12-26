@@ -450,7 +450,9 @@ fn ac_m4_07_2_foreign_snapshot_is_browsed_and_restored_like_any_other() {
                 check_browse(fx, label);
                 let detail = check_new_folder(fx, label);
                 check_preview_first(fx, label);
-                fx.cancelled_confirmation_leaves_the_target_as_it_was(label);
+                crate::m4_s05_restore::assert_cancelled_confirmation_leaves_target_unchanged(
+                    fx, label,
+                );
                 check_kept_by_default(fx, label);
                 check_modes(fx, label);
                 check_overwrite_args(fx, label);

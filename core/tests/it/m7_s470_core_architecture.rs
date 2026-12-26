@@ -56,7 +56,9 @@ fn ac_m7_470_3_core_area_roots_thin_and_backup_retention_extracted() {
     let area_roots = [
         "core/src/backup.rs",
         "core/src/destination.rs",
+        "core/src/excludes.rs",
         "core/src/keys.rs",
+        "core/src/model.rs",
         "core/src/process.rs",
         "core/src/restic.rs",
         "core/src/restore.rs",
@@ -74,19 +76,75 @@ fn ac_m7_470_3_core_area_roots_thin_and_backup_retention_extracted() {
     }
 }
 
-/// AC-M7-470-4 (a): `core/src/model.rs` performs no `std::fs` canonicalization.
+/// Issue #804 (1), (2): split submodules under `core/src/excludes/`, `core/src/model/`, and
+/// `i18n/src/messages/` each stay `<= 1,000` lines for headroom below the 1,500-line ceiling.
+#[test]
+fn issue_804_split_submodules_stay_below_1000_lines() {
+    let root = workspace_root();
+    for (dir, min_files) in [
+        ("core/src/excludes", 7usize),
+        ("core/src/model", 4usize),
+        ("i18n/src/messages", 6usize),
+    ] {
+        let mut files: Vec<_> = fs::read_dir(root.join(dir))
+            .unwrap_or_else(|e| panic!("read {dir}: {e}"))
+            .map(|e| e.expect("entry").path())
+            .filter(|p| {
+                p.extension().is_some_and(|ext| ext == "rs")
+                    && p.file_name().and_then(|n| n.to_str()) != Some("tests.rs")
+            })
+            .collect();
+        files.sort();
+        assert!(
+            files.len() >= min_files,
+            "expected >= {min_files} submodules in {dir}, found {}",
+            files.len()
+        );
+        for file in files {
+            let lines = fs::read_to_string(&file)
+                .expect("read submodule")
+                .lines()
+                .count();
+            assert!(
+                lines <= 1000,
+                "{} has {lines} lines (expected <= 1000 for headroom)",
+                file.display()
+            );
+        }
+    }
+}
+
+/// AC-M7-470-4 (a): `core/src/model.rs` and `core/src/model/` perform no `std::fs` canonicalization.
 #[test]
 fn ac_m7_470_4_model_has_no_fs_canonicalize() {
-    let src =
-        fs::read_to_string(workspace_root().join("core/src/model.rs")).expect("read model.rs");
+    let root = workspace_root();
+    let mut files = vec![root.join("core/src/model.rs")];
+    for entry in fs::read_dir(root.join("core/src/model")).expect("read core/src/model") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs")
+            && path.file_name().and_then(|n| n.to_str()) != Some("tests.rs")
+        {
+            files.push(path);
+        }
+    }
     assert!(
-        !src.contains("std::fs::canonicalize"),
-        "model.rs must not call std::fs::canonicalize"
+        files.len() >= 5,
+        "expected model.rs plus >= 4 submodules, got {}",
+        files.len()
     );
-    assert!(
-        !src.contains("std::fs::"),
-        "model.rs must not perform direct std::fs calls"
-    );
+    for file in files {
+        let src = fs::read_to_string(&file).expect("read model source");
+        assert!(
+            !src.contains("std::fs::canonicalize"),
+            "{} must not call std::fs::canonicalize",
+            file.display()
+        );
+        assert!(
+            !src.contains("std::fs"),
+            "{} must not perform direct std::fs calls or imports",
+            file.display()
+        );
+    }
 }
 
 /// AC-M7-470-4 (a), (b): `DestinationKind::same_location` is pure lexical (ignores symlinks on disk

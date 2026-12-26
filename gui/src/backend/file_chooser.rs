@@ -8,8 +8,8 @@ use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
 #[cfg(test)]
-use kestic_core::exclude_form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
-use kestic_core::exclude_form::{
+use kestic_core::excludes::form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
+use kestic_core::excludes::form::{
     FolderListingError, FolderPickerEntry, classify_exclude_status_with_pending,
     dir_escapes_via_symlink, is_within_picker_root as core_is_within_picker_root,
     list_subfolders_one_level as core_list_subfolders_one_level, resolve_picker_root,

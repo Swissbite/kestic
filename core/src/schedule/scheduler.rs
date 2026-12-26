@@ -458,15 +458,50 @@ pub fn compute_backoff_until(
 /// after `last_failure_at`"; see [`evaluate_backup_schedule`].
 pub const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
 
+fn record_backoff_failure_fields(
+    attempt: &mut u32,
+    until: &mut Option<OffsetDateTime>,
+    last_failure_at: &mut Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) {
+    *attempt = attempt.saturating_add(1);
+    *last_failure_at = Some(now);
+    *until = compute_backoff_until(*attempt, now);
+}
+
+fn clear_backoff_fields(
+    attempt: &mut u32,
+    until: &mut Option<OffsetDateTime>,
+    last_failure_at: &mut Option<OffsetDateTime>,
+) {
+    *attempt = 0;
+    *until = None;
+    *last_failure_at = None;
+}
+
+fn mark_slot_handled_fields(
+    attempt: &mut u32,
+    until: &mut Option<OffsetDateTime>,
+    last_failure_at: &mut Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) {
+    *attempt = BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
+    *until = None;
+    *last_failure_at = Some(now);
+}
+
 /// Records a transient failure finished at `now` on a backup's backoff state (5/15/60 min).
 pub fn record_backup_backoff_failure(
     rs: &mut BackupRuntimeState,
     now: OffsetDateTime,
     kind: Option<BackoffKind>,
 ) {
-    rs.backoff_attempt = rs.backoff_attempt.saturating_add(1);
-    rs.last_failure_at = Some(now);
-    rs.backoff_until = compute_backoff_until(rs.backoff_attempt, now);
+    record_backoff_failure_fields(
+        &mut rs.backoff_attempt,
+        &mut rs.backoff_until,
+        &mut rs.last_failure_at,
+        now,
+    );
     rs.backoff_kind = kind;
 }
 
@@ -553,19 +588,24 @@ pub fn anchor_changed_maintenance_schedules(
 
 /// Forgets a backup's failures: no retry pending, the next regular slot starts normally.
 pub fn clear_backup_backoff(rs: &mut BackupRuntimeState) {
-    rs.backoff_attempt = 0;
-    rs.backoff_until = None;
+    clear_backoff_fields(
+        &mut rs.backoff_attempt,
+        &mut rs.backoff_until,
+        &mut rs.last_failure_at,
+    );
     rs.backoff_kind = None;
-    rs.last_failure_at = None;
 }
 
 /// Marks the currently due slot of a backup as handled at `now` (e.g. the user cancelled the
 /// run): no retry until the next regular slot strictly after `now`.
 pub fn mark_backup_slot_handled(rs: &mut BackupRuntimeState, now: OffsetDateTime) {
-    rs.backoff_attempt = BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
-    rs.backoff_until = None;
+    mark_slot_handled_fields(
+        &mut rs.backoff_attempt,
+        &mut rs.backoff_until,
+        &mut rs.last_failure_at,
+        now,
+    );
     rs.backoff_kind = None;
-    rs.last_failure_at = Some(now);
 }
 
 /// Records a failed maintenance attempt finished at `now` (backoff 5/15/60 min).
@@ -573,24 +613,32 @@ pub fn record_maintenance_backoff_failure(
     ds: &mut DestinationMaintenanceState,
     now: OffsetDateTime,
 ) {
-    ds.maintenance_backoff_attempt = ds.maintenance_backoff_attempt.saturating_add(1);
-    ds.last_maintenance_failure_at = Some(now);
-    ds.maintenance_backoff_until = compute_backoff_until(ds.maintenance_backoff_attempt, now);
+    record_backoff_failure_fields(
+        &mut ds.maintenance_backoff_attempt,
+        &mut ds.maintenance_backoff_until,
+        &mut ds.last_maintenance_failure_at,
+        now,
+    );
 }
 
 /// Forgets a destination's maintenance failures: no retry pending.
 pub fn clear_maintenance_backoff(ds: &mut DestinationMaintenanceState) {
-    ds.maintenance_backoff_attempt = 0;
-    ds.maintenance_backoff_until = None;
-    ds.last_maintenance_failure_at = None;
+    clear_backoff_fields(
+        &mut ds.maintenance_backoff_attempt,
+        &mut ds.maintenance_backoff_until,
+        &mut ds.last_maintenance_failure_at,
+    );
 }
 
 /// Marks the currently due maintenance work of a destination as handled at `now` (e.g. the user
 /// cancelled the run): no retry until the next regular prune/check slot strictly after `now`.
 pub fn mark_maintenance_slot_handled(ds: &mut DestinationMaintenanceState, now: OffsetDateTime) {
-    ds.maintenance_backoff_attempt = BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
-    ds.maintenance_backoff_until = None;
-    ds.last_maintenance_failure_at = Some(now);
+    mark_slot_handled_fields(
+        &mut ds.maintenance_backoff_attempt,
+        &mut ds.maintenance_backoff_until,
+        &mut ds.last_maintenance_failure_at,
+        now,
+    );
 }
 
 /// Live system condition snapshot from UPower / NetworkManager.
@@ -777,6 +825,76 @@ pub struct BackupScheduleEvaluation {
     pub should_start_now: bool,
 }
 
+fn active_pause_window(
+    backup_pause: Option<&PauseState>,
+    global_pause: Option<&PauseState>,
+    now: OffsetDateTime,
+) -> (bool, Option<OffsetDateTime>, Option<OffsetDateTime>) {
+    let backup_paused = is_pause_active(backup_pause, now);
+    let global_paused = is_pause_active(global_pause, now);
+    let window = match (backup_paused, global_paused) {
+        (true, _) => (
+            backup_pause.map(|p| p.paused_since),
+            backup_pause.and_then(|p| p.paused_until),
+        ),
+        (false, true) => (
+            global_pause.map(|p| p.paused_since),
+            global_pause.and_then(|p| p.paused_until),
+        ),
+        (false, false) => (None, None),
+    };
+    (backup_paused || global_paused, window.0, window.1)
+}
+
+fn compute_overdue_anchor(
+    catchup_anchor: OffsetDateTime,
+    rs: &BackupRuntimeState,
+    input: &BackupScheduleEvalInput<'_>,
+    now: OffsetDateTime,
+) -> OffsetDateTime {
+    let mut anchor = catchup_anchor;
+    if let Some(oa) = rs.overdue_anchor_at {
+        anchor = anchor.max(oa);
+    }
+    if let Some(oa) = input.overdue_anchor_at {
+        anchor = anchor.max(oa);
+    }
+    for pause in [rs.pause.as_ref(), input.global_pause]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(until) = pause.paused_until
+            && now >= until
+        {
+            anchor = anchor.max(until);
+        }
+    }
+    anchor
+}
+
+fn evaluate_backoff_state(
+    latest_slot: Option<OffsetDateTime>,
+    last_failure_at: Option<OffsetDateTime>,
+    backoff_until: Option<OffsetDateTime>,
+    backoff_attempt: u32,
+    has_work: bool,
+    require_work_for_backoff: bool,
+    now: OffsetDateTime,
+) -> (bool, bool) {
+    let newer_slot_arrived = match (latest_slot, last_failure_at) {
+        (Some(slot), Some(failed_at)) => slot > failed_at,
+        _ => false,
+    };
+    if newer_slot_arrived || (require_work_for_backoff && !has_work) {
+        return (false, false);
+    }
+    if let Some(until) = backoff_until {
+        return (now < until, false);
+    }
+    let exhausted = has_work && backoff_attempt >= BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT;
+    (false, exhausted)
+}
+
 /// Evaluates due state, overdue status, pause status, backoff, and unmet preconditions for a backup.
 pub fn evaluate_backup_schedule(
     input: &BackupScheduleEvalInput<'_>,
@@ -787,21 +905,8 @@ pub fn evaluate_backup_schedule(
     let backup = input.backup;
     let rs = input.runtime_state;
 
-    let backup_paused = is_pause_active(rs.pause.as_ref(), now);
-    let global_paused = is_pause_active(input.global_pause, now);
-    let is_paused = backup_paused || global_paused;
-
-    let (paused_since, paused_until) = match (backup_paused, global_paused) {
-        (true, _) => (
-            rs.pause.as_ref().map(|p| p.paused_since),
-            rs.pause.as_ref().and_then(|p| p.paused_until),
-        ),
-        (false, true) => (
-            input.global_pause.map(|p| p.paused_since),
-            input.global_pause.and_then(|p| p.paused_until),
-        ),
-        (false, false) => (None, None),
-    };
+    let (is_paused, paused_since, paused_until) =
+        active_pause_window(rs.pause.as_ref(), input.global_pause, now);
 
     let next_scheduled_at = next_backup_slots(&backup.schedule, now, 1, tz_spec)
         .into_iter()
@@ -822,27 +927,7 @@ pub fn evaluate_backup_schedule(
         )
     };
 
-    // Overdue anchor resets after an expired or resumed pause and after success.
-    let mut overdue_anchor = catchup_anchor;
-    if let Some(oa) = rs.overdue_anchor_at {
-        overdue_anchor = overdue_anchor.max(oa);
-    }
-    if let Some(oa) = input.overdue_anchor_at {
-        overdue_anchor = overdue_anchor.max(oa);
-    }
-    if let Some(ref p) = rs.pause
-        && let Some(until) = p.paused_until
-        && now >= until
-    {
-        overdue_anchor = overdue_anchor.max(until);
-    }
-    if let Some(gp) = input.global_pause
-        && let Some(until) = gp.paused_until
-        && now >= until
-    {
-        overdue_anchor = overdue_anchor.max(until);
-    }
-
+    let overdue_anchor = compute_overdue_anchor(catchup_anchor, rs, input, now);
     let calm_unplugged = input.destination_is_removable && !input.destination_reachable;
     let non_calendar = matches!(
         backup.schedule,
@@ -858,23 +943,15 @@ pub fn evaluate_backup_schedule(
     let is_overdue =
         !is_paused && !non_calendar && !calm_unplugged && missed_slots_for_overdue >= threshold;
 
-    // Backoff check: after 3 exhausted retries (`backoff_attempt >= 4`), wait until a newer
-    // regular slot strictly after `last_failure_at`.
-    let mut in_backoff = false;
-    let mut backoff_exhausted = false;
-    let newer_slot_arrived = match (due_slot, rs.last_failure_at) {
-        (Some(slot), Some(failed_at)) => slot > failed_at,
-        _ => false,
-    };
-    if !newer_slot_arrived {
-        if let Some(backoff_until) = rs.backoff_until {
-            if now < backoff_until {
-                in_backoff = true;
-            }
-        } else if rs.backoff_attempt >= BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT && due_slot.is_some() {
-            backoff_exhausted = true;
-        }
-    }
+    let (in_backoff, backoff_exhausted) = evaluate_backoff_state(
+        due_slot,
+        rs.last_failure_at,
+        rs.backoff_until,
+        rs.backoff_attempt,
+        due_slot.is_some(),
+        false,
+        now,
+    );
 
     let unmet = if due_slot.is_some() && !is_paused && !input.has_permanent_error {
         collect_pending_preconditions(
@@ -971,22 +1048,15 @@ pub fn evaluate_destination_maintenance(
         .into_iter()
         .chain(check_slots.last().copied())
         .max();
-    let newer_slot_arrived = match (latest_due_slot, state.last_maintenance_failure_at) {
-        (Some(slot), Some(failed_at)) => slot > failed_at,
-        _ => false,
-    };
-
-    let mut in_backoff = false;
-    let mut backoff_exhausted = false;
-    if any_work && !newer_slot_arrived {
-        if let Some(backoff_until) = state.maintenance_backoff_until {
-            if now < backoff_until {
-                in_backoff = true;
-            }
-        } else if state.maintenance_backoff_attempt >= BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT {
-            backoff_exhausted = true;
-        }
-    }
+    let (in_backoff, backoff_exhausted) = evaluate_backoff_state(
+        latest_due_slot,
+        state.last_maintenance_failure_at,
+        state.maintenance_backoff_until,
+        state.maintenance_backoff_attempt,
+        any_work,
+        true,
+        now,
+    );
 
     let due_now = any_work
         && !paused
