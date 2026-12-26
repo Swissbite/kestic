@@ -246,11 +246,11 @@ fn raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
     let prev = i.checked_sub(1).map(|p| bytes[p]);
     let ok_prefix = match prev {
         None => true,
-        Some(b) if !is_ident_continue_byte(b) && b != b'\'' && b != b'#' => true,
+        Some(b) if !is_ident_continue_byte(b) && b != b'\'' => true,
         Some(b'b' | b'c') => i
             .checked_sub(2)
             .map(|p| bytes[p])
-            .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\'' && b != b'#'),
+            .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\''),
         _ => false,
     };
     if !ok_prefix {
@@ -339,7 +339,7 @@ pub fn mask_rust_and_collect_line_comments(src: &str) -> (String, Vec<String>) {
             && bytes.get(i + 1) == Some(&b'#')
             && i.checked_sub(1)
                 .map(|p| bytes[p])
-                .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\'' && b != b'#')
+                .is_none_or(|b| !is_ident_continue_byte(b) && b != b'\'')
             && bytes.get(i + 2).is_some_and(|&b| is_ident_start_byte(b))
         {
             // Skip raw identifier (`r#r`, `r#br`, `r#cr`, ...) without blanking so its tail

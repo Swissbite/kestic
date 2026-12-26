@@ -303,12 +303,57 @@ fn ac_m1_18_2_clock_scanner_detects_direct_reads() {
             "::now();\nlet _ = \"end\";"
         ),
         concat!(
-            "m!('r#\"\\\"#\");\nlet _ = std::time::",
+            "m!('cr\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!('r#r\"\\\"\");\nlet _ = std::time::",
             "SystemTime",
             "::now();\nlet _ = \"end\";"
         ),
         concat!(
             "m!(r#r\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(r#br\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(r#cr\"\\\"\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(#r\"\\\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(#br\"\\\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(#r#\"\\\"#);\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(r#r#r\"\\\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!('r#r#r\"\\\");\nlet _ = std::time::",
+            "SystemTime",
+            "::now();\nlet _ = \"end\";"
+        ),
+        concat!(
+            "m!(#r#br\"\\\"\");\nlet _ = std::time::",
             "SystemTime",
             "::now();\nlet _ = \"end\";"
         ),
