@@ -291,28 +291,39 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
 /// `removable_reprobe_pending` (spawning a background refresh unless `stopping()` is true).
 #[test]
 fn release_claim_and_drain_triggers_pending_removable_reprobe() {
-    use kestic_core::clock::FakeClock;
+    use kestic_core::clock::{Clock, FakeClock};
+    use kestic_core::model::ResticProvider;
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+    use kestic_core::secrets::InMemorySecretStore;
     use kestic_test_support::wait::wait_until_within;
     use std::time::Duration;
     use time::macros::datetime;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let repo_dir = dir.path().join("media/USB/repo");
+    let empty_bin = dir.path().join("empty-bin");
     std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    std::fs::create_dir_all(&empty_bin).expect("mkdir empty-bin");
     let t0 = datetime!(2026-12-26 09:00:00 UTC);
     let clock = Arc::new(FakeClock::new(t0));
     let cfg = DaemonRunConfig {
         config_path: Some(dir.path().join("config.toml")),
         state_dir: Some(dir.path().join("state")),
-        clock: Arc::clone(&clock) as Arc<dyn kestic_core::clock::Clock>,
+        clock: Arc::clone(&clock) as Arc<dyn Clock>,
+        secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState::default()))),
+        program_search_path: Some(empty_bin.into_os_string()),
+        enable_system_monitors: false,
         enable_scheduler: false,
         ..Default::default()
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    core.config.restic_provider = ResticProvider::Custom {
+        path: dir.path().join("no-restic"),
+    };
     let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("usb");
     usb.is_removable = true;
     usb.fs_uuid = Some("uuid-reprobe-drain".to_owned());
-    core.config.destinations.push(usb.clone());
     let shared = Arc::new(Mutex::new(core));
 
     // (a) Active claim + removable_reprobe_pending (not stopping) drains and triggers refresh.

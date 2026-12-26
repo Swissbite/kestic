@@ -250,6 +250,24 @@ printf 'src/smoke/smoke_x.cpp\nsmoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/ma
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt entry without src/smoke/ prefix passes"
 fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/../qt_bridge.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt path-traversal entry passes"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/./smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt non-canonical ./ entry passes"
+fi
+ln -s ../smoke_a.h "$ws/gui/src/smoke/link.h"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted symlink gui/src/smoke/link.h passes"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/link.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "listed symlink gui/src/smoke/link.h passes"
+fi
+rm "$ws/gui/src/smoke/link.h"
 printf 'src/smoke/smoke_missing.cpp\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt entry missing from compilation database passes"
@@ -263,12 +281,18 @@ if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "unknown extension in manifest.txt passes"
 fi
 
-# Header-only smoke directory without manifest.txt must fail.
+# Header-only smoke directory without manifest.txt must fail (including .hpp).
 new_workspace
 mkdir -p "$ws/gui/src/smoke"
 printf '#pragma once\n' > "$ws/gui/src/smoke/only.h"
 if run; then
     fail "smoke/*.h without manifest.txt passes"
+fi
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '#pragma once\n' > "$ws/gui/src/smoke/only.hpp"
+if run; then
+    fail "smoke/*.hpp without manifest.txt passes"
 fi
 
 # Workspace with zero header files passes cleanly under set -euo pipefail.

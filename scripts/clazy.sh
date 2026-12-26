@@ -91,6 +91,14 @@ fi
 mapfile -d '' headers < <(cd "$src" && find . -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.hh' \
     -o -name '*.hxx' \) -printf '%P\0' | sort -z)
 
+if [[ -d "$src/smoke" ]]; then
+    mapfile -d '' smoke_links < <(cd "$src" && find smoke -type l -printf 'smoke/%P\0' | sort -z)
+    if [[ ${#smoke_links[@]} -gt 0 ]]; then
+        echo "clazy: symlinks are not allowed under gui/src/smoke/: ${smoke_links[*]}" >&2
+        exit 1
+    fi
+fi
+
 manifest="$src/smoke/manifest.txt"
 if [[ -f "$manifest" ]]; then
     mapfile -t manifest_entries < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$manifest" | grep -vE '^(#|$)')
@@ -100,8 +108,8 @@ if [[ -f "$manifest" ]]; then
         exit 1
     fi
     for entry in "${manifest_entries[@]}"; do
-        if [[ "$entry" != src/smoke/*.cpp && "$entry" != src/smoke/*.h ]]; then
-            echo "clazy: invalid path or extension in gui/src/smoke/manifest.txt: $entry (expected src/smoke/*.cpp or src/smoke/*.h)" >&2
+        if [[ ! "$entry" =~ ^src/smoke/([A-Za-z0-9_-]+\.)+(cpp|h)$ ]]; then
+            echo "clazy: invalid path or extension in gui/src/smoke/manifest.txt: $entry (expected src/smoke/<file>.cpp or src/smoke/<file>.h)" >&2
             exit 1
         fi
     done
@@ -131,9 +139,13 @@ if [[ -f "$manifest" ]]; then
             exit 1
         fi
     done
-elif compgen -G "$src/smoke/*.cpp" > /dev/null || compgen -G "$src/smoke/*.h" > /dev/null; then
-    echo "clazy: gui/src/smoke/ files exist but gui/src/smoke/manifest.txt is missing" >&2
-    exit 1
+else
+    for f in "${sources[@]}" "${headers[@]}"; do
+        if [[ "$f" == smoke/* ]]; then
+            echo "clazy: gui/src/$f exists but gui/src/smoke/manifest.txt is missing" >&2
+            exit 1
+        fi
+    done
 fi
 
 # Diagnostics in headers count for the headers below gui/src/, also through the copies cxx-qt

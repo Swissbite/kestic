@@ -45,8 +45,33 @@ fn bus_name_owned(conn: &Connection, bus_name: &str) -> bool {
     })
 }
 
+fn strip_line_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else if b == b'"' {
+            in_string = true;
+        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
 fn is_forbidden_daemon_drop(line: &str) -> bool {
-    let code = line.split("//").next().unwrap_or("").trim();
+    let code = strip_line_comment(line).trim();
     code.contains("drop(daemon")
         || code.contains("drop(rig")
         || code.contains("drop(smoke_rig")
@@ -133,13 +158,18 @@ fn check_no_forbidden_drops_scans_nested_subdirectories() {
     )
     .expect("write sub/daemon_harness.rs");
     fs::write(
+        root.join("keys/url.rs"),
+        "fn u() { let _ = (\"http://127.0.0.1\", drop(daemon)); }\n",
+    )
+    .expect("write keys/url.rs");
+    fs::write(
         root.join("keys/clean.rs"),
         "// drop(daemon);\nfn ok() { rig.daemon.stop(); // replaces drop(daemon)\n}\n",
     )
     .expect("write keys/clean.rs");
 
     let hits = check_no_forbidden_drops(root);
-    assert_eq!(hits.len(), 2, "expected 2 hits, got: {hits:?}");
+    assert_eq!(hits.len(), 3, "expected 3 hits, got: {hits:?}");
     assert!(
         hits.iter()
             .any(|h| h.contains("keys/sample.rs") && h.contains("drop(daemon);")),
@@ -149,6 +179,11 @@ fn check_no_forbidden_drops_scans_nested_subdirectories() {
         hits.iter()
             .any(|h| h.contains("sub/daemon_harness.rs") && h.contains("drop(smoke_rig);")),
         "missing sub/daemon_harness.rs hit in {hits:?}"
+    );
+    assert!(
+        hits.iter()
+            .any(|h| h.contains("keys/url.rs") && h.contains("drop(daemon)")),
+        "missing keys/url.rs hit in {hits:?}"
     );
     assert!(
         !hits.iter().any(|h| h.contains("keys/clean.rs")),
