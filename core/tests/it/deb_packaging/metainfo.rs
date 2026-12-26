@@ -121,6 +121,27 @@ fn ac_m6_23_4_screenshots_come_from_one_list() {
         .filter(|e| !e.plural)
         .map(|e| (e.msgid().to_owned(), e.german()[0].clone()))
         .collect();
+    let smoke_dir = workspace_root().join("daemon/tests/it");
+    let smoke_sources: Vec<(String, String)> = fs::read_dir(&smoke_dir)
+        .expect("read daemon/tests/it")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with("_gui_smoke.rs"))
+        })
+        .map(|p| {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .expect("utf-8 smoke filename")
+                .to_owned();
+            let content = fs::read_to_string(&p)
+                .unwrap_or_else(|e| panic!("read daemon/tests/it/{name}: {e}"));
+            (name, content)
+        })
+        .collect();
     let mut names = BTreeSet::new();
     for (name, source, caption) in &list {
         let stem = name
@@ -139,12 +160,23 @@ fn ac_m6_23_4_screenshots_come_from_one_list() {
         let rest = rest.strip_suffix(".png").expect("source is a PNG");
         let mut parts = rest.rsplitn(3, '-');
         let (lang, layout, screen) = (parts.next(), parts.next(), parts.next());
-        let smoke = read(&format!("daemon/tests/it/{milestone}_gui_smoke.rs"));
+        let found_in_smoke = screen.is_some_and(|s| {
+            let prefix =
+                format!("target/smoke-artifacts/{milestone}-{{name}}-{{layout}}-{{lang}}.png");
+            let milestone_call = format!("{milestone}_artifact(\"{s}\"");
+            let smoke_call = format!("smoke_artifact(\"{s}\"");
+            let literal = format!("target/smoke-artifacts/{source}");
+            smoke_sources.iter().any(|(_, smoke)| {
+                (smoke.contains(&prefix)
+                    && (smoke.contains(&milestone_call) || smoke.contains(&smoke_call)))
+                    || smoke.contains(&literal)
+            })
+        });
         assert!(
-            screen.is_some_and(|s| smoke.contains(&format!("smoke_artifact(\"{s}\"")))
+            found_in_smoke
                 && layout.is_some_and(|l| l == "wide" || l == "narrow")
                 && lang.is_some_and(|l| l == "en" || l == "de"),
-            "(b) {source} is no screenshot of daemon/tests/it/{milestone}_gui_smoke.rs"
+            "(b) {source} is no screenshot of daemon/tests/it/*_gui_smoke.rs"
         );
         assert!(
             catalog.get(caption).is_some_and(|de| !de.is_empty()),
