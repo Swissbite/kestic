@@ -212,8 +212,7 @@ fn tg05_on_connect_plus_maintenance_batches_single_safe_notice() {
                             r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Ok
                         })
                         && s.recent_runs.iter().any(|r| {
-                            matches!(r.kind(), RunKind::Maintenance { .. })
-                                && r.status() == RunStatus::Ok
+                            matches!(r.kind(), RunKind::Maintenance) && r.status() == RunStatus::Ok
                         })
                 },
             );

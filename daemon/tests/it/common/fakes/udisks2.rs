@@ -500,7 +500,7 @@ impl FakeUDisks2Handle {
     }
 
     /// Updates `MountPoints` for `device_name` and emits `org.freedesktop.DBus.Properties.PropertiesChanged`.
-    pub fn emit_properties_changed(&self, device_name: &str, mount_points: Vec<String>) {
+    pub fn emit_properties_changed(&self, device_name: &str, mount_points: &[String]) {
         {
             let mut state = self.state.lock().expect("udisks2 state");
             if let Some(fs) = state
@@ -508,7 +508,7 @@ impl FakeUDisks2Handle {
                 .iter_mut()
                 .find(|fs| fs.device_name == device_name)
             {
-                fs.mount_points = mount_points.clone();
+                fs.mount_points = mount_points.to_owned();
             }
         }
         let conn = self.conn.clone();

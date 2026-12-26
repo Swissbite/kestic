@@ -1100,7 +1100,7 @@ fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
                 let runs = history_runs(&state_dir);
                 let maint_run = runs
                     .iter()
-                    .find(|r| matches!(r.kind(), RunKind::Maintenance { .. }))
+                    .find(|r| matches!(r.kind(), RunKind::Maintenance))
                     .expect("maintenance run in history");
                 assert_eq!(
                     maint_run.status(),
@@ -1137,9 +1137,7 @@ fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
                         },
                     );
                     let mut cfg2 = AppConfig {
-                        restic_provider: ResticProvider::Custom {
-                            path: variant.bin.clone(),
-                        },
+                        restic_provider: ResticProvider::Custom { path: variant.bin },
                         ..Default::default()
                     };
                     cfg2.destinations.push(dest_mnt.clone());

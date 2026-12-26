@@ -270,6 +270,181 @@ fn ac_m9_707_1_restore_and_meta_strict_fd_timing() {
     );
 }
 
+fn seed_foreign_adopt_and_cleanup_snapshots(
+    restic_bin: &Path,
+    repo_dir: &Path,
+    pw: &str,
+    dest_id: &DestinationId,
+    foreign_src: &Path,
+) {
+    fs::create_dir_all(foreign_src).expect("mkdir foreign");
+    fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
+    for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
+        let out = Command::new(restic_bin)
+            .env("RESTIC_REPOSITORY", repo_dir)
+            .env("RESTIC_PASSWORD", pw)
+            .args([
+                "backup",
+                &foreign_src.to_string_lossy(),
+                "--tag",
+                tag,
+                "--no-cache",
+            ])
+            .output()
+            .expect("seed foreign snapshot");
+        assert!(out.status.success(), "seed foreign snapshot {tag}");
+    }
+    let mut foreign_backup =
+        Backup::new("ForeignAdopt", Source::folder(foreign_src), dest_id.clone())
+            .expect("foreign backup");
+    foreign_backup.id = BackupId::parse("aaaa2222").expect("foreign backup id");
+    let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
+        &foreign_backup,
+        kestic_core::meta_snapshot::MetaKeys::default(),
+    );
+    let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
+    let mut meta_child = Command::new(restic_bin)
+        .env("RESTIC_REPOSITORY", repo_dir)
+        .env("RESTIC_PASSWORD", pw)
+        .args([
+            "backup",
+            "--stdin",
+            "--stdin-filename",
+            "kestic-meta.json",
+            "--tag",
+            "kestic-meta:aaaa2222",
+            "--no-cache",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn meta backup");
+    {
+        use std::io::Write;
+        meta_child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&meta_json)
+            .expect("write meta json");
+    }
+    assert!(
+        meta_child.wait().expect("wait meta").success(),
+        "seed foreign meta"
+    );
+}
+
+fn verify_mount_and_adopt_fd_guards(
+    rig: &DaemonRig,
+    probe: &StatusChangedFdProbe,
+    dest_id: &DestinationId,
+    repo_dir: &Path,
+) {
+    probe.clear();
+    let _mount_info = rig
+        .daemon
+        .client
+        .mount_destination(dest_id.as_str(), "")
+        .expect("MountDestination");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(15),
+        "mounted with FD",
+        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
+    );
+    rig.daemon
+        .client
+        .unmount_destination(dest_id.as_str())
+        .expect("UnmountDestination");
+    probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "MountDestination");
+
+    probe.clear();
+    rig.wrapper.hold("tag");
+    let adopt_run = rig
+        .daemon
+        .client
+        .adopt_backups(dest_id.as_str(), &["aaaa2222"])
+        .expect("AdoptBackups");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(15),
+        "adopt active with FD",
+        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
+    );
+    rig.wrapper.release("tag");
+    assert_eq!(
+        wait_for_run_finished(&rig.daemon.client, &adopt_run, Duration::from_secs(20)).status(),
+        RunStatus::Ok
+    );
+    probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt");
+}
+
+fn verify_delete_and_foreign_cleanup_fd_guards(
+    rig: &DaemonRig,
+    probe: &StatusChangedFdProbe,
+    dest_id: &DestinationId,
+    repo_dir: &Path,
+    delete_snap_id: &str,
+) {
+    let del_preview_id = rig
+        .daemon
+        .client
+        .start_delete_snapshots_preview(dest_id.as_str(), &[delete_snap_id.to_string()])
+        .expect("start delete preview");
+    let _ = wait_for_delete_preview(rig, &del_preview_id);
+    probe.clear();
+    rig.wrapper.hold("forget");
+    let del_run = rig
+        .daemon
+        .client
+        .delete_snapshots(
+            dest_id.as_str(),
+            &[delete_snap_id.to_string()],
+            &del_preview_id,
+        )
+        .expect("DeleteSnapshots");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(15),
+        "delete snapshots active with FD",
+        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
+    );
+    rig.wrapper.release("forget");
+    assert_eq!(
+        wait_for_run_finished(&rig.daemon.client, &del_run, Duration::from_secs(20)).status(),
+        RunStatus::Ok
+    );
+    probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "DeleteSnapshots");
+
+    let foreign_ids = vec!["bbbb3333".to_string()];
+    let fc_preview_id = rig
+        .daemon
+        .client
+        .start_foreign_cleanup_preview(dest_id.as_str(), &foreign_ids, &[])
+        .expect("start foreign preview");
+    let _ = wait_for_foreign_preview(rig, &fc_preview_id);
+    probe.clear();
+    rig.wrapper.hold("forget");
+    let fc_run = rig
+        .daemon
+        .client
+        .execute_foreign_cleanup(dest_id.as_str(), &foreign_ids, &[], &fc_preview_id)
+        .expect("ExecuteForeignCleanup");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(15),
+        "foreign cleanup active with FD",
+        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
+    );
+    rig.wrapper.release("forget");
+    assert_eq!(
+        wait_for_run_finished(&rig.daemon.client, &fc_run, Duration::from_secs(20)).status(),
+        RunStatus::Ok
+    );
+    probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "ForeignCleanup");
+}
+
 /// AC-M9-707-1 (TG-03): `MountDestination`, `Adopt`, `DeleteSnapshots`, and `ForeignCleanup`
 /// hold `RemovableDirGuard` while active and drop it strictly before the first
 /// `StatusChanged(busy == false)`.
@@ -303,7 +478,6 @@ fn ac_m9_707_1_mount_adopt_delete_and_foreign_cleanup_fd_guards() {
                 repo_dir.clone(),
             );
 
-            // Create two own snapshots (one to delete later, one to keep).
             for _ in 0..2 {
                 let r = rig
                     .daemon
@@ -323,172 +497,22 @@ fn ac_m9_707_1_mount_adopt_delete_and_foreign_cleanup_fd_guards() {
                 .current_snapshots;
             let delete_snap_id = own_snaps[0].id.clone();
 
-            // Seed a foreign backup (data + kestic-meta) for Adopt, and another foreign snapshot for ForeignCleanup.
-            let foreign_src = root.join(&rig.sub).join("foreign-src");
-            fs::create_dir_all(&foreign_src).expect("mkdir foreign");
-            fs::write(foreign_src.join("f.txt"), b"foreign").expect("write foreign");
-            for tag in ["kestic:aaaa2222", "kestic:bbbb3333"] {
-                let out = Command::new(&variant.bin)
-                    .env("RESTIC_REPOSITORY", &repo_dir)
-                    .env("RESTIC_PASSWORD", &pw)
-                    .args([
-                        "backup",
-                        &foreign_src.to_string_lossy(),
-                        "--tag",
-                        tag,
-                        "--no-cache",
-                    ])
-                    .output()
-                    .expect("seed foreign snapshot");
-                assert!(out.status.success(), "seed foreign snapshot {tag}");
-            }
-            let mut foreign_backup = Backup::new(
-                "ForeignAdopt",
-                Source::folder(&foreign_src),
-                dest_id.clone(),
-            )
-            .expect("foreign backup");
-            foreign_backup.id = BackupId::parse("aaaa2222").expect("foreign backup id");
-            let meta_doc = kestic_core::meta_snapshot::MetaDocument::new(
-                &foreign_backup,
-                kestic_core::meta_snapshot::MetaKeys::default(),
-            );
-            let meta_json = serde_json::to_vec(&meta_doc).expect("meta json");
-            let mut meta_child = Command::new(&variant.bin)
-                .env("RESTIC_REPOSITORY", &repo_dir)
-                .env("RESTIC_PASSWORD", &pw)
-                .args([
-                    "backup",
-                    "--stdin",
-                    "--stdin-filename",
-                    "kestic-meta.json",
-                    "--tag",
-                    "kestic-meta:aaaa2222",
-                    "--no-cache",
-                ])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .expect("spawn meta backup");
-            {
-                use std::io::Write;
-                meta_child
-                    .stdin
-                    .take()
-                    .expect("stdin")
-                    .write_all(&meta_json)
-                    .expect("write meta json");
-            }
-            assert!(
-                meta_child.wait().expect("wait meta").success(),
-                "seed foreign meta"
+            seed_foreign_adopt_and_cleanup_snapshots(
+                &variant.bin,
+                &repo_dir,
+                &pw,
+                &dest_id,
+                &root.join(&rig.sub).join("foreign-src"),
             );
 
-            // 1. MountDestination: hold mount active, verify FD held, unmount, verify first idle.
-            probe.clear();
-            let _mount_info = rig
-                .daemon
-                .client
-                .mount_destination(dest_id.as_str(), "")
-                .expect("MountDestination");
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(15),
-                "mounted with FD",
-                |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
+            verify_mount_and_adopt_fd_guards(&rig, &probe, &dest_id, &repo_dir);
+            verify_delete_and_foreign_cleanup_fd_guards(
+                &rig,
+                &probe,
+                &dest_id,
+                &repo_dir,
+                &delete_snap_id,
             );
-            rig.daemon
-                .client
-                .unmount_destination(dest_id.as_str())
-                .expect("UnmountDestination");
-            probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "MountDestination");
-
-            // 2. Adopt: hold `tag`, verify FD held, release, verify first idle.
-            probe.clear();
-            rig.wrapper.hold("tag");
-            let adopt_run = rig
-                .daemon
-                .client
-                .adopt_backups(dest_id.as_str(), &["aaaa2222"])
-                .expect("AdoptBackups");
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(15),
-                "adopt active with FD",
-                |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
-            );
-            rig.wrapper.release("tag");
-            assert_eq!(
-                wait_for_run_finished(&rig.daemon.client, &adopt_run, Duration::from_secs(20))
-                    .status(),
-                RunStatus::Ok
-            );
-            probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt");
-
-            // 3. DeleteSnapshots: preview, then hold `forget`, verify FD held, release, verify first idle.
-            let del_preview_id = rig
-                .daemon
-                .client
-                .start_delete_snapshots_preview(
-                    dest_id.as_str(),
-                    std::slice::from_ref(&delete_snap_id),
-                )
-                .expect("start delete preview");
-            let _ = wait_for_delete_preview(&rig, &del_preview_id);
-            probe.clear();
-            rig.wrapper.hold("forget");
-            let del_run = rig
-                .daemon
-                .client
-                .delete_snapshots(
-                    dest_id.as_str(),
-                    std::slice::from_ref(&delete_snap_id),
-                    &del_preview_id,
-                )
-                .expect("DeleteSnapshots");
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(15),
-                "delete snapshots active with FD",
-                |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
-            );
-            rig.wrapper.release("forget");
-            assert_eq!(
-                wait_for_run_finished(&rig.daemon.client, &del_run, Duration::from_secs(20))
-                    .status(),
-                RunStatus::Ok
-            );
-            probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "DeleteSnapshots");
-
-            // 4. ForeignCleanup: preview, then hold `forget`, verify FD held, release, verify first idle.
-            let foreign_ids = vec!["bbbb3333".to_string()];
-            let fc_preview_id = rig
-                .daemon
-                .client
-                .start_foreign_cleanup_preview(dest_id.as_str(), &foreign_ids, &[])
-                .expect("start foreign preview");
-            let _ = wait_for_foreign_preview(&rig, &fc_preview_id);
-            probe.clear();
-            rig.wrapper.hold("forget");
-            let fc_run = rig
-                .daemon
-                .client
-                .execute_foreign_cleanup(dest_id.as_str(), &foreign_ids, &[], &fc_preview_id)
-                .expect("ExecuteForeignCleanup");
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(15),
-                "foreign cleanup active with FD",
-                |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
-            );
-            rig.wrapper.release("forget");
-            assert_eq!(
-                wait_for_run_finished(&rig.daemon.client, &fc_run, Duration::from_secs(20))
-                    .status(),
-                RunStatus::Ok
-            );
-            probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "ForeignCleanup");
 
             rig.daemon.stop();
         },

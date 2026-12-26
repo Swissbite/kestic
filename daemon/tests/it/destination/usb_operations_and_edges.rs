@@ -1340,7 +1340,7 @@ fn ac_m9_706_properties_changed_and_delay_injection() {
             );
 
             // Transition to unmounted via PropertiesChanged, then back to mounted via PropertiesChanged.
-            udisks.emit_properties_changed("sdb1", Vec::new());
+            udisks.emit_properties_changed("sdb1", &[]);
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(10),
@@ -1348,7 +1348,7 @@ fn ac_m9_706_properties_changed_and_delay_injection() {
                 |s| !dest_summary(s, &dest_id).availability.reachable,
             );
 
-            udisks.emit_properties_changed("sdb1", vec![mount_dir.to_string_lossy().into_owned()]);
+            udisks.emit_properties_changed("sdb1", &[mount_dir.to_string_lossy().into_owned()]);
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(20),
