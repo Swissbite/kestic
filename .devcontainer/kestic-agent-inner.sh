@@ -10,6 +10,8 @@
 #   kestic-agent run <issue> [<base>]  setup, then run the agent in tmux session `agent` on the
 #                                   issue, branching from and opening the pull request against
 #                                   <base> (default main)
+#   kestic-agent review <pr> [<base>]  setup, then run a read-only 4-stage review on pull request
+#                                   <pr> against <base> (default main; KESTIC_AGENT_READONLY=1)
 #   kestic-agent resume <issue>     the agent continues its last session (after a stop)
 #   kestic-agent thread <issue> [<pr>]  the issue and its pull requests as GitHub text
 #                                   of the maintainer and the App only, framed and
@@ -152,6 +154,23 @@ Rules: never merge into main (the maintainer does that), never push to main, nev
 EOF
 }
 
+review_prompt() {
+    local pr="$1" base="$2"
+    cat <<EOF
+You are the Kestic read-only review agent (\`KESTIC_AGENT_READONLY=1\`). Your assignment is a full 2-cycle 4-stage review of pull request #$pr against base branch \`$base\` in $REPO_SLUG.
+
+1. Verify PR #$pr is not from a fork via \`gh pr view $pr --json number,baseRefName,headRefName,headRefOid,isCrossRepository\`. If \`isCrossRepository\` is true, stop and report it.
+2. Never edit the main checkout, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
+3. Fetch \`origin/$base\` and the PR head commit into a detached disposable worktree under \`/tmp\` (\`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; rm -rf "\$WT_TARGET"' EXIT\`). Run \`scripts/review-dossier.sh origin/$base...\$HEAD_OID\` and \`--json\`.
+4. Execute the 4-stage fresh sub-session pipeline from \`.agents/skills/kestic-milestone-autonomy/prompts/README.md\`:
+   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion).
+   - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (\`PASS=2\`).
+   - Pass 3 (Targeted Re-Review): \`review-re-review.md\` (Blind-Spot Map + concurrency/locking races, deleted assertions, mutation checks / repro tests).
+   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (\`PASS=4\`) checking the PR body from \`kestic-agent thread\` sentence by sentence against the dossier and repository facts.
+5. Note that \`KESTIC_AGENT_READONLY=1\` + \`pre-push\` is a guardrail against mistakes while the RW token is mounted. Print your final triaged report and verbatim JSON verdicts.
+EOF
+}
+
 resume_prompt() {
     local issue="$1"
     cat <<EOF
@@ -191,7 +210,11 @@ start_session() {
     AGENT_CMD=()
     agent_launch_cmd "$mode" "$issue" "$prompt"
     [[ ${#AGENT_CMD[@]} -gt 0 ]] || die "agent driver did not populate AGENT_CMD"
-    tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO_DIR" "${AGENT_CMD[@]}"
+    local tmux_env=()
+    if [[ "$mode" == review ]]; then
+        tmux_env=(-e KESTIC_AGENT_READONLY=1)
+    fi
+    tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO_DIR" "${tmux_env[@]}" "${AGENT_CMD[@]}"
     if declare -F agent_post_start >/dev/null; then
         agent_post_start "$mode" "$issue" "$prompt"
     fi
@@ -221,6 +244,12 @@ case "${1:-}" in
         printf '%s\n' "$issue" > "$STATE_DIR/issue"
         gh api --silent -X PATCH "repos/$REPO_SLUG/issues/$issue" -f status="In progress" >/dev/null 2>&1 || true
         start_session start "$issue" "$(start_prompt "$issue" "$base")"
+        ;;
+    review)
+        pr="$(issue_number "${2:-}" review)"
+        base="$(base_branch "${3:-}")"
+        setup
+        KESTIC_AGENT_READONLY=1 start_session review "$pr" "$(review_prompt "$pr" "$base")"
         ;;
     resume)
         issue="$(issue_number "${2:-}" resume)"

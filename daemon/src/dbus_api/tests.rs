@@ -108,3 +108,46 @@ fn manual_run_blocked_carries_the_reason_code() {
         None
     );
 }
+
+/// #847 (WP1a): `.config/nextest.toml` isolates all workspace unit tests (`kind(lib) | kind(bin)`)
+/// from host session and system D-Bus buses without wrapping integration tests (`kind(test)`).
+#[test]
+fn unit_tests_run_with_isolated_dbus_addresses_under_nextest() {
+    let config_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.config/nextest.toml");
+    let config = std::fs::read_to_string(&config_path).expect("read .config/nextest.toml");
+    assert!(
+        config.contains("[scripts.wrapper.isolate-dbus]"),
+        ".config/nextest.toml must define [scripts.wrapper.isolate-dbus]"
+    );
+    assert!(
+        config.contains("DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"),
+        ".config/nextest.toml must override DBUS_SESSION_BUS_ADDRESS to unix:path=/nonexistent"
+    );
+    assert!(
+        config.contains("DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent"),
+        ".config/nextest.toml must override DBUS_SYSTEM_BUS_ADDRESS to unix:path=/nonexistent"
+    );
+    assert!(
+        config.contains("filter = \"kind(lib) | kind(bin)\""),
+        ".config/nextest.toml must scope isolate-dbus to kind(lib) | kind(bin)"
+    );
+    assert!(
+        config.contains("run-wrapper = \"isolate-dbus\""),
+        ".config/nextest.toml must apply run-wrapper = \"isolate-dbus\""
+    );
+    assert!(
+        std::env::var_os("NEXTEST").is_some(),
+        "run this test via cargo nextest to verify D-Bus wrapper injection"
+    );
+    assert_eq!(
+        std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+        Ok("unix:path=/nonexistent"),
+        "unit tests under nextest must receive isolated DBUS_SESSION_BUS_ADDRESS"
+    );
+    assert_eq!(
+        std::env::var("DBUS_SYSTEM_BUS_ADDRESS").as_deref(),
+        Ok("unix:path=/nonexistent"),
+        "unit tests under nextest must receive isolated DBUS_SYSTEM_BUS_ADDRESS"
+    );
+}

@@ -41,6 +41,7 @@ _static-checks:
     scripts/test-check-guardrails.sh
     scripts/test-smoke-gallery.sh
     scripts/test-verify-parallel.sh
+    scripts/test-review-dossier.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
     scripts/test-build-apt-repo.sh
@@ -291,3 +292,7 @@ site-preview:
 # Generate the static HTML screenshot gallery (and optional advisory diff against `baseline`)
 gallery baseline="":
     python3 scripts/smoke-gallery.py target/smoke-artifacts {{ if baseline == "" { "" } else { "--baseline " + quote(baseline) } }}
+
+# Generate the mechanical review dossier for `<base>...HEAD`
+review-dossier base="origin/next-release":
+    scripts/review-dossier.sh {{quote(base)}}

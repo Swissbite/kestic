@@ -11,6 +11,8 @@ You only read; you change no file and run no command that writes outside a fresh
 (or all four when `all`).
 **Rules to read:** `AGENTS.md`, `docs/spec/glossary.md`,
 `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2.
+**Mechanical dossier (`scripts/review-dossier.sh {{START}}..origin/{{BRANCH}}`):**
+{{DOSSIER}}
 
 Before reading repository files, check that `git rev-parse HEAD` matches
 `git rev-parse origin/{{BRANCH}}` (the caller should run the reviewer in a worktree checked out at
@@ -144,5 +146,10 @@ inconsistency.
 
 State the active lens (`{{LENS}}`), scope (`{{SCOPE}}`), and areas inspected, followed by a brief
 summary of triaged findings (`must-fix` → clean-up PR before release; `should-fix` / `note` →
-follow-up issue). End with the verdict JSON block from `prompts/README.md` with
-`"reviewer": "consistency"` and `"head"` set to the resolved commit SHA of `origin/{{BRANCH}}`.
+follow-up issue). Account for every relevant flag in `{{DOSSIER}}` (`NET_ASSERTION_DROP`,
+`SUPPRESSIONS_ADDED`, `TEST_COUNT_DROP`, `SPEC_018_CONFLICT`, `LARGE_TEST_REFACTOR`). At the
+milestone end-gate, these lenses feed Pass 2 (`review-challenger.md`, `{{PASS}}` = `2` +
+Blind-Spot Map), Pass 3 (`review-re-review.md` + executable proofs), and Pass 4
+(`review-challenger.md`, `{{PASS}}` = `4` + Closing-PR draft fact-check). End with the verdict JSON
+block from `prompts/README.md` with `"reviewer": "consistency"` and `"head"` set to the resolved
+commit SHA of `origin/{{BRANCH}}`.
