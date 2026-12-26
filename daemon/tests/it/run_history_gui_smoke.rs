@@ -6,11 +6,10 @@
 //! maintenance run detail, and diagnostic export.
 
 use crate::common;
-use common::daemon_rig::DaemonRig;
+use common::daemon_rig::{DaemonRig, GuiSmokeRig as Rig};
 use common::fakes::{FakeSetup, StdFakes};
 use common::fixtures::connect_local_repo;
 use common::isolation::latest_variant;
-use common::rigs::GuiSmokeRig as Rig;
 use common::state_wait::wait_for_state;
 use common::{find_kestic_binary, isolated_secret_store, run_isolated_test};
 use kestic_core::clock::FakeClock;

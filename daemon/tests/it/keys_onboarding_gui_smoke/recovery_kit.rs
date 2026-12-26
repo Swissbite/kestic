@@ -550,9 +550,9 @@ fn s10_smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&st
     );
 }
 
-/// Shared `GuiSmokeRig` suite (contract review order: `ac_m6_10_1` runs first on an empty
-/// daemon with no snooze file so `lookup(w, "kitHint")` matches `"<i>NAS & Co"`; `ac_m6_38_2`
-/// then captures `config_before` immediately before `m6-forms-password-rule`):
+/// Shared `GuiSmokeRig` suite (`ac_m6_10_1` runs first on an empty daemon with no snooze file
+/// so `lookup(w, "kitHint")` matches `"<i>NAS & Co"`; `ac_m6_38_2` then captures
+/// `config_before` immediately before `m6-forms-password-rule`):
 /// - AC-M6-10-1: overview warns about a destination without a recovery kit, «Create Kit…» opens
 ///   its kit page, and «Later» snoozes the warning.
 /// - AC-M6-38-2: password fields warn about edge whitespace and control characters on new-repo

@@ -733,7 +733,12 @@ fn setup_backup_with_snapshot(fx: &SmokeFixture, client: &KesticClient, lang: &s
     let dest =
         Destination::new("USB-Disk", DestinationKind::Local { path: repo_dir }).expect("dest");
     client
-        .add_destination(&dest, "init", "pw-701-smoke!", &BackendSecrets::default())
+        .add_destination(
+            &dest,
+            "init",
+            &strong_password(),
+            &BackendSecrets::default(),
+        )
         .expect("add dest");
     let mut backup = Backup::new("Documents", Source::folder(&src_dir), dest.id).expect("backup");
     backup.run_conditions = Default::default();
@@ -777,7 +782,12 @@ fn m7_701_stale_state_on_unreachable_daemon() {
         let dest =
             Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
         client
-            .add_destination(&dest, "init", "pw-701-stale!", &BackendSecrets::default())
+            .add_destination(
+                &dest,
+                "init",
+                &strong_password(),
+                &BackendSecrets::default(),
+            )
             .expect("add dest");
         let backup = Backup::new("Docs", Source::folder(&src_dir), dest.id).expect("backup");
         client.add_backup(&backup).expect("add backup");

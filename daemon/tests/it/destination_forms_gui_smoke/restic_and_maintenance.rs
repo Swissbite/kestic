@@ -5,7 +5,7 @@
 //! cleanup, permanent Run Maintenance button, and USB plug-in scheduling & eject smoke tests.
 
 use crate::common;
-use common::daemon_rig::DaemonRig;
+use common::daemon_rig::{DaemonRig, GuiSmokeRig};
 use common::fakes::{FakeSetup, FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
 use common::isolation::latest_variant;
 use common::release::{serve, trust};
@@ -826,11 +826,10 @@ fn m8_s547_destination_untagged_and_foreign_cleanup() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
-                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
-                    &sub_root,
-                    datetime!(2026-12-14 10:00:00 UTC),
-                    |o| o.enable_scheduler = false,
-                );
+                let smoke_rig =
+                    GuiSmokeRig::start_with(&sub_root, datetime!(2026-12-14 10:00:00 UTC), |o| {
+                        o.enable_scheduler = false;
+                    });
                 let rig = smoke_rig.rig;
                 let fx = rig.add_backup("Home", |_| {});
 
@@ -913,7 +912,7 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                 let backup_id;
                 let dest_id;
                 {
-                    let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+                    let smoke_rig = GuiSmokeRig::start_with(
                         &sub_root,
                         datetime!(2026-12-22 10:00:00 UTC),
                         |o| o.enable_scheduler = false,
@@ -930,11 +929,10 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                     .expect("set pending_forget");
                 drop(hist);
 
-                let smoke_rig2 = common::rigs::GuiSmokeRig::start_with(
-                    &sub_root,
-                    datetime!(2026-12-22 10:00:00 UTC),
-                    |o| o.enable_scheduler = false,
-                );
+                let smoke_rig2 =
+                    GuiSmokeRig::start_with(&sub_root, datetime!(2026-12-22 10:00:00 UTC), |o| {
+                        o.enable_scheduler = false;
+                    });
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m15-747-run-maintenance";
                 SmokeContext {
@@ -1059,11 +1057,10 @@ fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
 
                 udisks.add_filesystem(usb_fs("sdb1", "uuid-usb-708", "USB-Disk", &mount_dir));
 
-                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
-                    &sub_root,
-                    datetime!(2026-12-22 10:00:00 UTC),
-                    |o| o.enable_scheduler = false,
-                );
+                let smoke_rig =
+                    GuiSmokeRig::start_with(&sub_root, datetime!(2026-12-22 10:00:00 UTC), |o| {
+                        o.enable_scheduler = false;
+                    });
 
                 // Standard non-removable backup ("Home").
                 let _nas_fx = smoke_rig.rig.add_backup("Home", |_| {});
