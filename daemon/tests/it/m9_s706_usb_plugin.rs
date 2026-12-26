@@ -1381,8 +1381,21 @@ fn ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run() {
 
             // Unplug USB drive while asleep, then wake up.
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unplugged while asleep");
+            let unplug_checked_at = dest_summary(
+                &rig.daemon.client.get_state().expect("GetState before wake"),
+                &dest_id,
+            )
+            .availability
+            .checked_at_unix;
+            rig.clock.advance(Duration::from_secs(1));
             logind.emit_prepare_for_sleep(false);
-            rig.clock.wait_ticks(4);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "wake availability refresh completed",
+                |s| dest_summary(s, &dest_id).availability.checked_at_unix > unplug_checked_at,
+            );
+            rig.clock.wait_ticks(10);
 
             let state = rig.daemon.client.get_state().expect("GetState after wake");
             assert!(

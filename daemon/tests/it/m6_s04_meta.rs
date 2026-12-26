@@ -699,7 +699,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
                     .pause_global(&PauseDuration::Indefinite)
                     .expect("PauseGlobal");
                 change_backup(client, &fx.backup, |b| b.name = "b1 paused".to_string());
-                rig.clock.wait_ticks(3);
+                rig.clock.wait_ticks(10);
                 assert_eq!(
                     meta_backup_starts(&rig.wrapper).len(),
                     writes_before,
@@ -709,7 +709,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
 
                 client.resume_global().expect("ResumeGlobal");
                 wait_meta_written(client, &fx.backup.id);
-                rig.clock.wait_ticks(3);
+                rig.clock.wait_ticks(10);
                 assert_eq!(
                     meta_backup_starts(&rig.wrapper).len(),
                     writes_before + 1,
@@ -728,7 +728,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
                 change_backup(client, &fx.backup, |b| {
                     b.name = "b1 paused alone".to_string();
                 });
-                rig.clock.wait_ticks(3);
+                rig.clock.wait_ticks(10);
                 assert_eq!(
                     meta_backup_starts(&rig.wrapper).len(),
                     writes_before,
@@ -739,7 +739,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
                     .resume_backup(fx.backup.id.as_str())
                     .expect("ResumeBackup");
                 wait_meta_written(client, &fx.backup.id);
-                rig.clock.wait_ticks(3);
+                rig.clock.wait_ticks(10);
                 assert_eq!(
                     meta_backup_starts(&rig.wrapper).len(),
                     writes_before + 1,

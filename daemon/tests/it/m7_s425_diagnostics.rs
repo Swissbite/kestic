@@ -540,7 +540,7 @@ fn ac_m7_425_3_locked_secret_store_and_unavailable_journal_still_export_safely()
             cfg.destinations.push(d1);
             cfg.destinations.push(d2);
             save_config(&config_path, &cfg).expect("save valid config");
-            drop(daemon);
+            daemon.stop();
 
             let sub2 = v.sub("M7D3b");
             let bus2 = v.bus_name("M7D3b");

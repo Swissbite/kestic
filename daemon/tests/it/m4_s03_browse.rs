@@ -11,14 +11,15 @@ use crate::common;
 use common::m3::{M3Rig, ResticVariant, add_local_destination};
 use common::m4::{
     BIG_TREE_MATCHES, BIG_TREE_OTHER_CASE, RawSnapshot, VariantFixture, backup_dir, big_page,
-    big_tree, for_each_variant_with, restic_ls_nodes, small_tree, wait_query,
+    for_each_variant_with, restic_ls_nodes, small_tree, wait_query,
 };
 use common::run_isolated_test;
-use kestic_core::model::Destination;
+use kestic_core::model::{Destination, DestinationKind};
 use kestic_daemon::dbus_api::{
-    LsEntryDto, LsResultDto, PageFilter, SnapshotQueryPage, SnapshotQueryRequest,
+    BackendSecrets, LsEntryDto, LsResultDto, PageFilter, SnapshotQueryPage, SnapshotQueryRequest,
     SnapshotQueryResultDto, SnapshotQueryStatusDto,
 };
+use kestic_test_support::repo_template::{copy_big_tree_template_repo, set_snapshot_tags};
 use kestic_test_support::wait::{try_poll_every, wait_until_within};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -79,9 +80,46 @@ impl Fixture {
         Self::start(root, variant, small_tree)
     }
 
-    /// A fixture whose snapshot holds the folder of [`big_tree`].
+    /// A fixture whose snapshot holds the cached folder of `big_tree`.
     fn start_big(root: &Path, variant: &ResticVariant) -> Self {
-        Self::start(root, variant, big_tree)
+        let rig = M3Rig::start(
+            root,
+            variant,
+            "M4S03",
+            datetime!(2026-11-15 14:32:00 UTC),
+            |o| o.enable_scheduler = false,
+        );
+        let work = root.join(&rig.sub);
+        let repo = work.join("repo");
+        let big = copy_big_tree_template_repo(&variant.bin, &repo);
+        let dest =
+            Destination::new("NAS", DestinationKind::Local { path: repo.clone() }).expect("dest");
+        rig.daemon
+            .client
+            .add_destination(
+                &dest,
+                "connect",
+                &big.repo.password,
+                &BackendSecrets::default(),
+            )
+            .expect("add big_tree destination");
+        let backup = rig.add_backup_to(&dest, "Home", |_| {});
+        let tag = format!("kestic:{}", backup.id);
+        let snapshot_id = set_snapshot_tags(
+            &variant.bin,
+            &repo,
+            &big.repo.password,
+            &big.snapshot_id,
+            &[&tag],
+        );
+        Self {
+            rig,
+            dest,
+            password: big.repo.password,
+            repo,
+            src: big.src_path,
+            snapshot_id,
+        }
     }
 
     fn src_dir(&self) -> String {
