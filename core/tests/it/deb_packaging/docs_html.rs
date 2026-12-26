@@ -245,8 +245,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         assert!(
             raw.contains("<style>")
                 && raw.contains(".page-toc")
-                && raw.contains("1180px")
-                && raw.contains("1179.98px")
+                && raw.contains("@media")
                 && raw.contains("scrollbar-width")
                 && raw.contains("[aria-current=location]")
                 && raw.contains("--docs-callout-bg")

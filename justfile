@@ -246,7 +246,7 @@ _spec-tests:
 _site-tests:
     KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site
     just site-offline
-    KESTIC_SITE_HTML_DIR=site/dist-offline cargo nextest run -p kestic-core --test it -E 'test(/^m6_s22_qt_requirement::/) | test(/^m6_s61_spec_sync::/) | test(/^m6_s65_pdeathsig::/) | test(/^spec_verhalten_sync::/) | test(/^m0_s05_deb_packaging::m7_s276_apt_repo::ac_m7_276_6_/) | test(/^m0_s05_deb_packaging::m7_docs_html::/)'
+    KESTIC_SITE_HTML_DIR=site/dist-offline cargo nextest run -p kestic-core --test it -E 'test(/^m6_s22_qt_requirement::/) | test(/^m6_s61_spec_sync::/) | test(/^m6_s65_pdeathsig::/) | test(/^spec_verhalten_sync::/) | test(/^deb_packaging::apt_keyrings_and_scripts::ac_m7_276_6_/) | test(/^deb_packaging::docs_html::/)'
 
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:

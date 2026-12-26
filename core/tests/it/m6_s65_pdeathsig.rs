@@ -104,7 +104,7 @@ fn ac_m6_65_3_crate_and_docs_checks() {
     for rel in [
         "scripts/check-file-sizes.sh",
         "scripts/test-check-file-sizes.sh",
-        "core/tests/it/m0_s05_deb_packaging.rs",
+        "core/tests/it/deb_packaging/binary_hardening.rs",
         "core/tests/it/spec_verhalten_sync.rs",
         "docs/spec/architecture.md",
     ] {
