@@ -40,26 +40,21 @@ pub mod m3 {
         FakeSetup, LockableSecretStore, StdFakes, notifications_for, wait_for_notifications,
     };
     pub use super::fixtures::{
-        LocalBackupFixture, add_folder_backup, add_local_backup, add_local_destination,
-        connect_local_repo, connect_rest_repo, write_incompressible_dataset,
+        LocalBackupFixture, add_local_backup, add_local_destination, connect_local_repo,
+        connect_rest_repo, write_incompressible_dataset,
     };
-    pub use super::isolation::{
-        ResticVariant, latest_variant, restic_variants_all, restic_variants_latest,
-    };
-    pub use super::restic_spy::{hold_repo_lock, restic_cmd, restic_repo_cmd, send_signal};
+    pub use super::isolation::{latest_variant, restic_variants_latest};
+    pub use super::restic_spy::{hold_repo_lock, restic_repo_cmd, send_signal};
     pub use super::state_wait::{backup_summary, dest_summary, no_run_conditions, wait_for_state};
 }
 
 pub mod m4 {
-    pub use super::fixtures::{
-        RawSnapshot, backup_dir, backup_stdin, small_tree, snapshot_username, write_file,
-        write_snapshot,
-    };
+    pub use super::fixtures::{RawSnapshot, small_tree, write_snapshot};
 }
 
 pub mod rigs {
     pub use super::daemon_rig::{
-        DEFAULT_RIG_TIME, GuiSmokeRig, start_gui_rig, start_gui_rig_with, start_on_request_rig,
+        GuiSmokeRig, start_gui_rig, start_gui_rig_with, start_on_request_rig,
     };
 }
 
