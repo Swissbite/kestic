@@ -261,8 +261,7 @@ fn ac_m6_35_2_guards_and_listed_tests_use_kill_on_drop() {
     for rel in [
         "daemon/tests/it/m1_s12_autostart.rs",
         "daemon/tests/it/m1_s11_tray_notify.rs",
-        "core/tests/it/m3_s04_s05_s06_restic.rs",
-        "core/tests/it/m1_s10_stale_lock.rs",
+        "core/tests/it/restic/errors_and_locks_restic.rs",
     ] {
         let text = fs::read_to_string(workspace_root().join(rel)).expect("read test");
         assert!(text.contains("KillOnDrop"), "{rel} uses KillOnDrop");

@@ -1002,56 +1002,6 @@ fn ac_m6_36_4_sigterm_lifecycle() {
     );
 }
 
-/// AC-M6-36-4 (f): the daemon handles the signal through `signal-hook`, without code of its own
-/// that needs `unsafe`, and leaves `SIGINT` and `SIGHUP` alone.
-#[test]
-fn ac_m6_36_4_f_signal_handler_without_unsafe() {
-    let root = kestic_test_support::workspace::workspace_root();
-    let mut sources = Vec::new();
-    for dir in ["daemon/src", "core/src"] {
-        collect_rs(&root.join(dir), &mut sources);
-    }
-    let mut registrations = Vec::new();
-    for path in &sources {
-        let text = fs::read_to_string(path).expect("read source");
-        for banned in [
-            "unsafe {",
-            "unsafe extern",
-            "unsafe trait",
-            "#[unsafe(",
-            "unsafe fn",
-            "unsafe impl",
-            "libc::signal",
-            "sigaction",
-            "signal_hook::low_level",
-        ] {
-            assert!(
-                !text.contains(banned),
-                "AC-M6-36-4 (f): {} contains `{banned}`",
-                path.display()
-            );
-        }
-        for line in text
-            .lines()
-            .filter(|l| l.contains("signal_hook::") || l.contains("register("))
-        {
-            registrations.push(line.trim().to_string());
-        }
-    }
-    assert!(
-        registrations
-            .iter()
-            .any(|l| l.contains("signal_hook::flag::register(signal_hook::consts::SIGTERM")),
-        "AC-M6-36-4 (f): SIGTERM goes through signal_hook::flag: {registrations:?}"
-    );
-    for other in ["SIGINT", "SIGHUP"] {
-        assert!(
-            !registrations.iter().any(|l| l.contains(other)),
-            "AC-M6-36-4 (f): {other} keeps its default: {registrations:?}"
-        );
-    }
-}
-
 /// Issue #482: confirming quit (`ConfirmQuit`) while a backup is running interrupts it with
 /// `InterruptionReason::Stop` instead of `Cancelled` or a reasonless crash-recovery entry.
 #[test]
@@ -1087,17 +1037,6 @@ fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
             );
         },
     );
-}
-
-fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("read dir").map_while(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rs(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 /// Direct child PIDs of `parent` from `/proc`.

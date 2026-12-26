@@ -296,3 +296,12 @@ fn every_code_maps_to_a_translated_msgid() {
         assert_eq!(filled, wanted, "{label}: arguments must fill {:?}", m.msgid);
     }
 }
+
+/// Every `messages::Label` variant round-trips through `parse` and unknown codes are rejected.
+#[test]
+fn label_parse_round_trips_and_rejects_unknown() {
+    for v in kestic_i18n::messages::Label::ALL {
+        assert_eq!(kestic_i18n::messages::Label::parse(v.as_str()), Some(v));
+    }
+    assert_eq!(kestic_i18n::messages::Label::parse("nope"), None);
+}

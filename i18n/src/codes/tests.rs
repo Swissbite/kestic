@@ -36,93 +36,85 @@ fn codes_serialize_as_the_former_snake_case_strings() {
 /// `parse` finds every variant by its code string and rejects unknown codes.
 #[test]
 fn parse_finds_every_code() {
-    for v in BlockedReason::ALL {
-        assert_eq!(BlockedReason::parse(v.as_str()), Some(v));
-        assert_eq!(BlockedReason::parse("nope"), None);
+    macro_rules! check_code_enum {
+        ($ty:ty) => {
+            for v in <$ty>::ALL {
+                assert_eq!(<$ty>::parse(v.as_str()), Some(v));
+            }
+            assert_eq!(<$ty>::parse("nope"), None);
+        };
     }
-    for v in SkipReason::ALL {
-        assert_eq!(SkipReason::parse(v.as_str()), Some(v));
-        assert_eq!(SkipReason::parse("nope"), None);
+
+    check_code_enum!(RecoveryAction);
+    check_code_enum!(ErrorKind);
+    check_code_enum!(InterruptionReason);
+    check_code_enum!(PendingReasonCode);
+    check_code_enum!(RunProgressPhase);
+    check_code_enum!(SourceStatus);
+    check_code_enum!(BlockedReason);
+    check_code_enum!(SkipReason);
+    check_code_enum!(ResticStatusCode);
+    check_code_enum!(ResticPathProblem);
+    check_code_enum!(ResticSourceCode);
+    check_code_enum!(BlockingKind);
+    check_code_enum!(ConnectionTestCode);
+    check_code_enum!(DestinationUpdateOutcome);
+    check_code_enum!(KeyRole);
+    check_code_enum!(TestRecoveryKitStatus);
+    check_code_enum!(ConnectionNoteCode);
+    check_code_enum!(DestinationTypeCode);
+    check_code_enum!(KeyFlowCode);
+    check_code_enum!(ServiceErrorCode);
+    check_code_enum!(ResticInstallCode);
+    check_code_enum!(ResticInstallPhase);
+    check_code_enum!(ResticInstallOutcome);
+    check_code_enum!(OverallStatusKind);
+    check_code_enum!(SnapshotQueryKind);
+    check_code_enum!(SnapshotChange);
+    check_code_enum!(RunKindCode);
+    check_code_enum!(EjectOutcome);
+    check_code_enum!(RestoreOverwrite);
+    check_code_enum!(RestoreOutcome);
+    check_code_enum!(RestoreTargetCode);
+    check_code_enum!(RestoreNoteCode);
+}
+
+/// Every `code_enum!` declared in `i18n/src/codes.rs` is covered by `parse_finds_every_code`.
+#[test]
+fn parse_test_covers_every_declared_code_enum() {
+    let codes_src = include_str!("../codes.rs");
+    let tests_src = include_str!("tests.rs");
+    let mut declared = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = codes_src[pos..].find("code_enum!") {
+        let after = pos + rel + "code_enum!".len();
+        let Some(open_rel) = codes_src[after..].find('{') else {
+            break;
+        };
+        let start = after + open_rel + 1;
+        let Some(inner_rel) = codes_src[start..].find('{') else {
+            break;
+        };
+        let name = codes_src[start..start + inner_rel]
+            .split_whitespace()
+            .next_back()
+            .expect("code_enum name");
+        declared.push(name);
+        pos = start + inner_rel + 1;
     }
-    for v in ResticStatusCode::ALL {
-        assert_eq!(ResticStatusCode::parse(v.as_str()), Some(v));
-        assert_eq!(ResticStatusCode::parse("nope"), None);
-    }
-    for v in OverallStatusKind::ALL {
-        assert_eq!(OverallStatusKind::parse(v.as_str()), Some(v));
-        assert_eq!(OverallStatusKind::parse("nope"), None);
-    }
-    for v in ErrorKind::ALL {
-        assert_eq!(ErrorKind::parse(v.as_str()), Some(v));
-        assert_eq!(ErrorKind::parse("nope"), None);
-    }
-    for v in SourceStatus::ALL {
-        assert_eq!(SourceStatus::parse(v.as_str()), Some(v));
-        assert_eq!(SourceStatus::parse("nope"), None);
-    }
-    for v in BlockingKind::ALL {
-        assert_eq!(BlockingKind::parse(v.as_str()), Some(v));
-        assert_eq!(BlockingKind::parse("nope"), None);
-    }
-    for v in PendingReasonCode::ALL {
-        assert_eq!(PendingReasonCode::parse(v.as_str()), Some(v));
-        assert_eq!(PendingReasonCode::parse("nope"), None);
-    }
-    for v in RecoveryAction::ALL {
-        assert_eq!(RecoveryAction::parse(v.as_str()), Some(v));
-        assert_eq!(RecoveryAction::parse("nope"), None);
-    }
-    for v in ConnectionTestCode::ALL {
-        assert_eq!(ConnectionTestCode::parse(v.as_str()), Some(v));
-        assert_eq!(ConnectionTestCode::parse("nope"), None);
-    }
-    for v in ConnectionNoteCode::ALL {
-        assert_eq!(ConnectionNoteCode::parse(v.as_str()), Some(v));
-        assert_eq!(ConnectionNoteCode::parse("nope"), None);
-    }
-    for v in DestinationTypeCode::ALL {
-        assert_eq!(DestinationTypeCode::parse(v.as_str()), Some(v));
-        assert_eq!(DestinationTypeCode::parse("nope"), None);
-    }
-    for v in SnapshotQueryKind::ALL {
-        assert_eq!(SnapshotQueryKind::parse(v.as_str()), Some(v));
-        assert_eq!(SnapshotQueryKind::parse("nope"), None);
-    }
-    for v in SnapshotChange::ALL {
-        assert_eq!(SnapshotChange::parse(v.as_str()), Some(v));
-        assert_eq!(SnapshotChange::parse("nope"), None);
-    }
-    for v in RunProgressPhase::ALL {
-        assert_eq!(RunProgressPhase::parse(v.as_str()), Some(v));
-        assert_eq!(RunProgressPhase::parse("nope"), None);
-    }
-    for v in RunKindCode::ALL {
-        assert_eq!(RunKindCode::parse(v.as_str()), Some(v));
-    }
-    for v in RestoreOverwrite::ALL {
-        assert_eq!(RestoreOverwrite::parse(v.as_str()), Some(v));
-    }
-    for v in RestoreOutcome::ALL {
-        assert_eq!(RestoreOutcome::parse(v.as_str()), Some(v));
-    }
-    for v in RestoreTargetCode::ALL {
-        assert_eq!(RestoreTargetCode::parse(v.as_str()), Some(v));
-    }
-    for v in RestoreNoteCode::ALL {
-        assert_eq!(RestoreNoteCode::parse(v.as_str()), Some(v));
-    }
-    for v in KeyRole::ALL {
-        assert_eq!(KeyRole::parse(v.as_str()), Some(v));
-        assert_eq!(KeyRole::parse("nope"), None);
-    }
-    for v in InterruptionReason::ALL {
-        assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
-        assert_eq!(InterruptionReason::parse("nope"), None);
-    }
-    for v in EjectOutcome::ALL {
-        assert_eq!(EjectOutcome::parse(v.as_str()), Some(v));
-        assert_eq!(EjectOutcome::parse("nope"), None);
-    }
+    assert!(
+        declared.len() >= 30,
+        "expected >= 30 code_enum! declarations, found {}",
+        declared.len()
+    );
+    let missing: Vec<&str> = declared
+        .into_iter()
+        .filter(|name| !tests_src.contains(&format!("check_code_enum!({name});")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "code_enum! declarations missing from parse_finds_every_code: {missing:?}"
+    );
 }
 
 #[test]
