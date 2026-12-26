@@ -20,6 +20,7 @@ pub(in crate::service) struct DestinationClaims {
     pub(in crate::service) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(in crate::service) claiming_destinations: HashSet<DestinationId>,
     pub(in crate::service) exclusive_claiming_destinations: HashSet<DestinationId>,
+    pub(in crate::service) verify_in_flight: usize,
     pub(in crate::service) key_flow_destinations: HashSet<DestinationId>,
     pub(in crate::service) kit_testing_destinations: HashSet<DestinationId>,
     pub(in crate::service) connecting_dest_ids: HashSet<DestinationId>,
@@ -166,6 +167,7 @@ impl DestinationClaims {
             .any(|(id, e)| id != run_id && e.run.destination_id() == dest_id);
         if others
             || self.claiming_destinations.contains(dest_id)
+            || self.exclusive_claiming_destinations.contains(dest_id)
             || self.scheduled_dispatch.contains_key(dest_id)
             || self.key_flow_destinations.contains(dest_id)
             || self.kit_testing_destinations.contains(dest_id)
@@ -223,11 +225,23 @@ impl DestinationClaims {
         any
     }
 
+    /// Records the start of a read-only connection verification.
+    pub(in crate::service) fn begin_verify(&mut self) {
+        self.verify_in_flight += 1;
+    }
+
+    /// Records the end of a read-only connection verification.
+    pub(in crate::service) fn end_verify(&mut self) {
+        debug_assert!(self.verify_in_flight > 0);
+        self.verify_in_flight = self.verify_in_flight.saturating_sub(1);
+    }
+
     /// Whether any active run or destination claim is still in flight (shutdown wait check).
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
             || !self.exclusive_claiming_destinations.is_empty()
+            || self.verify_in_flight > 0
             || !self.mounting_destinations.is_empty()
             || !self.sftp_setups.is_empty()
     }
@@ -238,6 +252,7 @@ impl DestinationClaims {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
             || !self.exclusive_claiming_destinations.is_empty()
+            || self.verify_in_flight > 0
             || !self.key_flow_destinations.is_empty()
             || !self.kit_testing_destinations.is_empty()
             || !self.meta_dispatching.is_empty()

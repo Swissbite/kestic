@@ -201,7 +201,7 @@ struct PreparedUpdate<'a> {
     monitor_bus: crate::monitors::MonitorBusConfig,
     changed: bool,
     setup: Option<SftpSetupGuard<'a>>,
-    update_claim: Option<DestinationUpdateClaim>,
+    update_claim: Option<DestinationUpdateGuard>,
 }
 
 fn prepare_destination_update<'a>(
@@ -237,8 +237,17 @@ fn prepare_destination_update<'a>(
     // A new server's host key checked below stays in Kestic's `known_hosts` until the change is
     // saved, even when another destination on that server is removed meanwhile.
     let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, updated));
-    let update_claim = (edits_connection || verify_connection)
-        .then(|| DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()));
+    let update_claim = if edits_connection {
+        Some(DestinationUpdateGuard::Exclusive(
+            DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()),
+        ))
+    } else if verify_connection {
+        Some(DestinationUpdateGuard::Verify(
+            DestinationVerifyGuard::acquire(&mut guard, shared),
+        ))
+    } else {
+        None
+    };
     Ok(PreparedUpdate {
         saved,
         stored_id,
@@ -385,8 +394,10 @@ pub(crate) fn update_destination_unlocked(
         let with_saved = entered
             .clone()
             .or_stored(&updated, deps.secret_store.as_ref())
-            .map_err(map_secret_err)?;
-        destination::refuse_missing_credentials(&updated, &with_saved)?;
+            .map_err(map_secret_err)
+            .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?;
+        destination::refuse_missing_credentials(&updated, &with_saved)
+            .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?;
     }
 
     let Some(accepted) = verify_edited_connection(EditedConnectionCheck {
@@ -400,7 +411,8 @@ pub(crate) fn update_destination_unlocked(
         deps: &deps,
         changed,
         verify_connection,
-    })?
+    })
+    .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?
     else {
         return other_repository(shared, &updated.id, revision);
     };
@@ -583,6 +595,70 @@ fn init_in_place(
     })
 }
 
+/// `Conflict` or `NotFound` when the destination changed or was removed while an unlocked
+/// check ran; otherwise returns `err`.
+fn map_unlocked_check_err(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+    revision: &str,
+    err: KesticServiceErr,
+) -> KesticServiceErr {
+    let guard = shared.lock_unpoisoned();
+    let Some(current) = guard.config.destination(dest_id) else {
+        return KesticServiceErr::NotFound(dest_id.as_str().to_string());
+    };
+    match refuse_stale_revision(current, revision) {
+        Err(conflict) => conflict,
+        Ok(()) => err,
+    }
+}
+
+enum DestinationUpdateGuard {
+    Exclusive(DestinationUpdateClaim),
+    Verify(DestinationVerifyGuard),
+}
+
+impl DestinationUpdateGuard {
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        match self {
+            Self::Exclusive(claim) => claim.release_locked(guard),
+            Self::Verify(verify) => verify.release_locked(guard),
+        }
+    }
+}
+
+struct DestinationVerifyGuard {
+    shared: Arc<Mutex<DaemonCore>>,
+    released: bool,
+}
+
+impl DestinationVerifyGuard {
+    fn acquire(guard: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>) -> Self {
+        guard.claims.begin_verify();
+        Self {
+            shared: Arc::clone(shared),
+            released: false,
+        }
+    }
+
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        if !self.released {
+            guard.claims.end_verify();
+            self.released = true;
+        }
+    }
+}
+
+impl Drop for DestinationVerifyGuard {
+    fn drop(&mut self) {
+        if !self.released {
+            let shared = Arc::clone(&self.shared);
+            let mut guard = shared.lock_unpoisoned();
+            self.release_locked(&mut guard);
+        }
+    }
+}
+
 struct DestinationUpdateClaim {
     shared: Arc<Mutex<DaemonCore>>,
     id: DestinationId,
@@ -757,8 +833,16 @@ fn save_update(
         );
     }
     match accepted.repository_id {
-        // The ID of the checked repository: the stored one, or the first one known.
-        Some(id) => store_repository_id(guard, &updated, &id),
+        // The ID of a newly created repository replaces any previous ID.
+        Some(id) if accepted.new_repository => store_repository_id(guard, &updated, &id),
+        // Avoid overwriting a newer ID or format version recorded concurrently during an unlocked check.
+        Some(id) => {
+            if let Ok(stored) = guard.history.repository_id(&updated.id)
+                && should_remember_repository_id(stored.as_ref(), &id)
+            {
+                store_repository_id(guard, &updated, &id);
+            }
+        }
         // A repository created in place whose ID restic did not print: the old ID is void.
         None if accepted.new_repository => {
             if let Err(err) = guard.history.forget_repository_id(&updated.id) {
