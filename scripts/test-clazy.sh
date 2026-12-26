@@ -249,15 +249,29 @@ fi
 printf 'src/smoke/smoke_x.cpp\nsmoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt entry without src/smoke/ prefix passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing src/smoke/ prefix not rejected by path check: $(cat "$tmp/out")"
 fi
-printf 'src/smoke/smoke_x.cpp\nsrc/smoke/../qt_bridge.h\n' > "$ws/gui/src/smoke/manifest.txt"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/../smoke_a.h\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt path-traversal entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "path-traversal entry not rejected by path check: $(cat "$tmp/out")"
 fi
-printf 'src/smoke/smoke_x.cpp\nsrc/smoke/./smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/./smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt non-canonical ./ entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "non-canonical ./ entry not rejected by path check: $(cat "$tmp/out")"
 fi
+printf '#pragma once\n' > "$ws/gui/src/smoke/.hidden.h"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/.hidden.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt dotfile entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "dotfile entry not rejected by path check: $(cat "$tmp/out")"
+fi
+rm "$ws/gui/src/smoke/.hidden.h"
 ln -s ../smoke_a.h "$ws/gui/src/smoke/link.h"
 printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
