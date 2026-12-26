@@ -977,7 +977,8 @@ fn m6_04_check_after_a_backup_holds_the_destination() {
                 assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
 
                 run_backup(client, &fx.backup.id);
-                rig.clock.wait_ticks(3);
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async recheck dispatch.
+                rig.clock.wait_ticks(25);
                 assert_eq!(
                     listings_of(&b1_tag),
                     0,
@@ -1074,7 +1075,8 @@ fn m6_04_skipped_forget_runs_once_the_destination_is_free() {
                             && !backup_summary(s, &fx.backup.id).meta_pending
                     },
                 );
-                fx.rig.clock.wait_ticks(3);
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async forget dispatch.
+                fx.rig.clock.wait_ticks(25);
                 assert_eq!(
                     meta_forgets(),
                     before + 1,

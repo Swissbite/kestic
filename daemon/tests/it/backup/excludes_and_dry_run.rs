@@ -836,7 +836,8 @@ fn ac_m3_14_7_saved_schedule_updates_config_schedule_and_next_slot() {
             );
             // The old 12:00 slot no longer fires.
             clock.set(datetime!(2026-12-01 11:00:05 UTC));
-            clock.wait_ticks(3);
+            // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async scheduler dispatch.
+            clock.wait_ticks(25);
             let after_old_slot = client.get_state().expect("GetState");
             let summary = backup_summary(&after_old_slot, &bid);
             assert!(

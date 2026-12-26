@@ -44,8 +44,9 @@ fn m4_s05_shared_new_folder_and_preview() {
                 check_m4_s05_preview_walks_only_the_selected_entries(fx);
                 check_m4_s05_selection_across_folders_previews_its_folders_as_folders(fx, v);
                 check_m4_s05_new_folder_is_left_only_with_restored_files(fx);
+                four_outcomes(fx);
                 assert_cancelled_confirmation_leaves_target_unchanged(fx, v.label);
-                // Edits `fx.src/a.txt`, so it runs last.
+                // Restores `a.txt` with `RestoreOverwrite::Always`.
                 check_m4_s05_preview_counts_for_one_restore(fx);
             });
         },

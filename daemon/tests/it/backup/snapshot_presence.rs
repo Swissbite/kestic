@@ -43,7 +43,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -61,7 +61,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// Without the scheduler, the daemon's clock follows the real time at each backup.
+    /// Without the scheduler, the daemon's clock starts at `2020-01-05` and advances per backup
+    /// (syncing to `restic`'s snapshot time only where rewrite time-window matching needs it).
     fn start(root: &Path, variant: &ResticVariant) -> Self {
         Self::start_with_opts(root, variant, false, false, false)
     }
@@ -390,6 +391,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
             for_variants_with(variants_issue_404(), root, Fixture::start, |fx, v| {
                 let first = fx.back_up("first backup");
                 let first_restic_time = fx.snapshot_time(&first);
+                let first_taken = Instant::now();
                 let listed = fx.list_backup();
                 assert_eq!(
                     listed.current_snapshots.len(),
@@ -434,7 +436,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     "{}: (d) `StatusChanged` announces the changed overall status",
                     v.label
                 );
-                // D-Bus round-trip on the session bus ensures any queued notification would have arrived.
+                // `record_listed_snapshots` emits no notification; read summary before checking.
                 let summary = fx.summary();
                 assert_eq!(
                     fakes.notif.snapshot().len(),
@@ -483,8 +485,12 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     v.label
                 );
 
-                // Sync fake clock to restic's real snapshot timestamp so double-rewrites stay in ±2 min.
-                fx.rig.clock.set(first_restic_time);
+                // Advance the fake clock from the first snapshot's timestamp by monotonic elapsed
+                // time so double-rewrites stay inside `RUN_TIME_TOLERANCE` (±2 min) without reading
+                // the system wall clock directly.
+                let elapsed = TimeDuration::try_from(first_taken.elapsed())
+                    .expect("elapsed fits time::Duration");
+                fx.rig.clock.set(first_restic_time + elapsed);
                 fx.back_up("second backup");
                 assert!(
                     !fx.summary().last_snapshot_missing,

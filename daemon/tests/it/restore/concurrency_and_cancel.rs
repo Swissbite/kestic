@@ -134,7 +134,7 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
                         None,
                     )
                     .expect("StartRestore");
-                let waiting = wait_for_value(
+                let _initial_waiting = wait_for_value(
                     Duration::from_secs(15),
                     "restore queued behind maintenance",
                     || {
@@ -146,7 +146,14 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
                     },
                     |d| d.run.status() == RunStatus::Pending,
                 );
-                fx.rig.clock.wait_ticks(2);
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async worker dispatch.
+                fx.rig.clock.wait_ticks(25);
+                let waiting = fx
+                    .rig
+                    .daemon
+                    .client
+                    .get_run_detail(&run_id)
+                    .expect("detail after quiet window");
                 assert_eq!(waiting.run.status(), RunStatus::Pending, "(a) {}", v.label);
                 assert_eq!(
                     waiting.run.pending_reason(),
@@ -226,7 +233,8 @@ fn ac_m4_05_20_maintenance_waits_for_running_restore() {
                     "(a) {}: maintenance waits",
                     v.label
                 );
-                fx.rig.clock.wait_ticks(2);
+                // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async worker dispatch.
+                fx.rig.clock.wait_ticks(25);
                 assert!(
                     fx.rig.wrapper.of('S', "prune").is_empty(),
                     "(b) {}: no prune while the restore runs",
@@ -298,7 +306,8 @@ fn m4_s05_waiting_restore_can_be_cancelled() {
                 "maintenance finished after cancel",
                 |s| !dest_summary(s, &fx.dest.id).maintenance_running,
             );
-            fx.rig.clock.wait_ticks(2);
+            // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async worker dispatch.
+            fx.rig.clock.wait_ticks(25);
             assert!(
                 fx.restore_calls().is_empty(),
                 "the cancelled restore never starts"
@@ -628,7 +637,8 @@ fn m4_s05_waiting_restore_starts_after_waking_up() {
                 "maintenance stopped for sleep",
                 |s| !dest_summary(s, &fx.dest.id).maintenance_running,
             );
-            fx.rig.clock.wait_ticks(2);
+            // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async worker dispatch.
+            fx.rig.clock.wait_ticks(25);
             assert!(
                 fx.restore_calls().is_empty(),
                 "no restore while the system goes to sleep"
@@ -811,7 +821,8 @@ fn m4_s05_waiting_restore_can_be_cancelled_while_it_starts() {
                 "destination idle after cancel while starting",
                 |s| !dest_summary(s, &fx.dest.id).busy,
             );
-            fx.rig.clock.wait_ticks(2);
+            // 25 × 100 ms ticks ≈ 2.5 s quiet window covering async worker dispatch.
+            fx.rig.clock.wait_ticks(25);
             assert_eq!(
                 real_restores(&fx),
                 0,

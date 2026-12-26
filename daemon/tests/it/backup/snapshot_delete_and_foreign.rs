@@ -419,12 +419,13 @@ fn ac_m7_385_3_delete_requires_fresh_matching_preview() {
             let client = &r.daemon.client;
             let dest_id = fx.dest.id.as_str();
 
-            let _ = run_backup_and_list_ids(
+            let ids1 = run_backup_and_list_ids(
                 client,
                 &fx.backup_id_str,
                 &fx.src_dir.join("a.bin"),
                 b"AAA",
             );
+            assert_eq!(ids1.len(), 1);
             let all = run_backup_and_list_ids(
                 client,
                 &fx.backup_id_str,
@@ -517,12 +518,13 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                 let client = &r.daemon.client;
                 let dest_id = fx.dest.id.as_str();
 
-                let _ = run_backup_and_list_ids(
+                let ids1 = run_backup_and_list_ids(
                     client,
                     &fx.backup_id_str,
                     &fx.src_dir.join("a.bin"),
                     &vec![0x11u8; 32 * 1024],
                 );
+                assert_eq!(ids1.len(), 1);
                 let ids = run_backup_and_list_ids(
                     client,
                     &fx.backup_id_str,
@@ -678,12 +680,13 @@ fn ac_m7_385_5_a_destination_claims_and_queueing() {
             let client = &r.daemon.client;
             let dest_id = fx.dest.id.as_str();
 
-            let _ = run_backup_and_list_ids(
+            let ids1 = run_backup_and_list_ids(
                 client,
                 &fx.backup_id_str,
                 &fx.src_dir.join("a.bin"),
                 b"AAA",
             );
+            assert_eq!(ids1.len(), 1);
             let ids = run_backup_and_list_ids(
                 client,
                 &fx.backup_id_str,
