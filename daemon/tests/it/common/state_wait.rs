@@ -572,7 +572,6 @@ impl StatusChangedFdProbe {
                     if header.member().map_or("", |m| m.as_str()) != "StatusChanged" {
                         continue;
                     }
-                    let has_fd = has_open_fd_for(&watch_dir);
                     let busy = proxy
                         .call::<_, _, String>("GetState", &())
                         .await
@@ -584,6 +583,7 @@ impl StatusChangedFdProbe {
                                 .find(|d| d.destination.id == dest_id)
                                 .map(|d| d.busy)
                         });
+                    let has_fd = has_open_fd_for(&watch_dir);
                     if let Some(busy) = busy {
                         events_bg
                             .lock()
@@ -607,6 +607,18 @@ impl StatusChangedFdProbe {
 
     pub fn clear(&self) {
         self.events.lock().expect("lock fd events").clear();
+    }
+
+    /// Waits until `StatusChanged` has been observed with `busy == true`.
+    pub fn wait_for_busy(&self, timeout: Duration, label: &str) {
+        try_poll_within(timeout, || {
+            let guard = self.events.lock().expect("lock fd events");
+            guard.iter().any(|(busy, _)| *busy).then_some(())
+        })
+        .unwrap_or_else(|| {
+            let ev = self.events.lock().expect("lock fd events").clone();
+            panic!("[{label}] timed out waiting for busy StatusChanged; events: {ev:?}");
+        });
     }
 
     /// Waits for `busy == true` followed by `busy == false` and asserts that the first

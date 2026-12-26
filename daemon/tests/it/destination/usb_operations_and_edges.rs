@@ -30,7 +30,7 @@ use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::{
-    DaemonStateDto, KesticClient, RestoreOverwrite, RestoreRequest, RunDetailDto,
+    DaemonStateDto, KesticClient, KesticDbusError, RestoreOverwrite, RestoreRequest, RunDetailDto,
 };
 use kestic_i18n::codes::{EjectOutcome, ErrorKind, PendingReasonCode, TestRecoveryKitStatus};
 use kestic_test_support::wait::try_poll_every;
@@ -1189,7 +1189,15 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .client
                 .eject_destination(dest_b.as_str())
                 .expect_err("Eject error must surface");
-            assert!(!err_eject.to_string().is_empty());
+            assert!(
+                matches!(err_eject, KesticDbusError::Internal(_)),
+                "expected Internal on Eject failure, got {err_eject:?}"
+            );
+            assert!(
+                udisks
+                    .recorded_calls()
+                    .contains(&"Eject:drive_sdc1".to_string())
+            );
 
             udisks.set_eject_error("drive_sdc1", None);
             udisks.set_power_off_error("drive_sdd1", Some("org.freedesktop.UDisks2.Error.Failed"));
@@ -1202,7 +1210,15 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .client
                 .eject_destination(dest_c.as_str())
                 .expect_err("PowerOff error must surface");
-            assert!(!err_pwr.to_string().is_empty());
+            assert!(
+                matches!(err_pwr, KesticDbusError::Internal(_)),
+                "expected Internal on PowerOff failure, got {err_pwr:?}"
+            );
+            assert!(
+                udisks
+                    .recorded_calls()
+                    .contains(&"PowerOff:drive_sdd1".to_string())
+            );
 
             udisks.set_lock_error("sde1", Some("org.freedesktop.UDisks2.Error.DeviceBusy"));
             let mount_d = root.join(&rig.sub).join("media").join("ErrLock");
@@ -1221,7 +1237,16 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .client
                 .eject_destination(dest_d.as_str())
                 .expect_err("Lock error must surface");
-            assert!(!err_lock.to_string().is_empty());
+            assert!(
+                matches!(err_lock, KesticDbusError::DriveBusy(_)),
+                "expected DriveBusy on Lock DeviceBusy, got {err_lock:?}"
+            );
+            let lock_calls = udisks.recorded_calls();
+            assert!(lock_calls.contains(&"Lock:sde1".to_string()));
+            assert!(
+                !lock_calls.contains(&"PowerOff:drive_sde1".to_string()),
+                "must not PowerOff after Lock failure: {lock_calls:?}"
+            );
 
             rig.daemon.stop();
         },
@@ -1303,6 +1328,14 @@ fn ac_m9_707_3_nested_luks_and_unmounted_unlocked_sibling() {
             let calls = udisks.recorded_calls();
             assert!(calls.contains(&"Unmount:sdc1".to_string()));
             assert!(
+                !calls.contains(&"Lock:sdc2".to_string()),
+                "must not Lock unmounted unlocked LUKS sibling: {calls:?}"
+            );
+            assert!(
+                !calls.contains(&"Eject:drive_sib".to_string()),
+                "must not Eject drive when unmounted unlocked LUKS sibling remains: {calls:?}"
+            );
+            assert!(
                 !calls.contains(&"PowerOff:drive_sib".to_string()),
                 "must not PowerOff when unmounted unlocked LUKS sibling remains: {calls:?}"
             );
@@ -1366,12 +1399,36 @@ fn ac_m9_706_properties_changed_and_delay_injection() {
                 Duration::from_secs(10),
             );
 
-            udisks.set_method_delay("Unmount:sdb1", Some(Duration::from_millis(50)));
-            let eject = rig
+            udisks.set_method_delay("Unmount:sdb1", Some(Duration::from_millis(300)));
+            let client_bg = rig.daemon.client.clone();
+            let dest_id_bg = dest_id.clone();
+            let t_start = std::time::Instant::now();
+            let eject_handle = std::thread::spawn(move || {
+                client_bg
+                    .eject_destination(dest_id_bg.as_str())
+                    .expect("EjectDestination with Unmount delay")
+            });
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(5),
+                "eject busy during slow Unmount",
+                |s| dest_summary(s, &dest_id).busy,
+            );
+            let t_get = std::time::Instant::now();
+            let _ = rig
                 .daemon
                 .client
-                .eject_destination(dest_id.as_str())
-                .expect("EjectDestination with Unmount delay");
+                .get_state()
+                .expect("GetState non-blocking");
+            assert!(
+                t_get.elapsed() < Duration::from_millis(150),
+                "GetState must stay responsive while UDisks2 Unmount is delayed"
+            );
+            let eject = eject_handle.join().expect("eject thread");
+            assert!(
+                t_start.elapsed() >= Duration::from_millis(300),
+                "UDisks2 Unmount delay must have elapsed (>= 300ms)"
+            );
             assert_eq!(eject.outcome, EjectOutcome::Ejected);
 
             rig.daemon.stop();

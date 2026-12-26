@@ -199,6 +199,10 @@ fn tg05_on_connect_plus_maintenance_batches_single_safe_notice() {
             );
             rig.clock.set(T0 + time::Duration::hours(25));
             rig.clock.wait_ticks(2);
+            assert!(
+                notifications_for(&fakes.notif, "RemovableBackupFinished").is_empty(),
+                "must not emit RemovableBackupFinished before Maintenance finishes"
+            );
 
             rig.wrapper.release("backup");
             rig.clock.wait_ticks(2);
@@ -346,8 +350,12 @@ fn tg05_on_connect_interrupted_by_prepare_for_sleep_recovers() {
                 "OnConnect active",
                 |s| backup_summary(s, &backup_id).active_run.is_some(),
             );
+            rig.wrapper
+                .wait_for('S', "backup", 1, Duration::from_secs(10));
 
             logind.emit_prepare_for_sleep(true);
+            rig.wrapper
+                .wait_for('T', "backup", 1, Duration::from_secs(10));
             rig.wrapper.release("backup");
             wait_for_state(
                 &rig.daemon.client,
@@ -364,6 +372,17 @@ fn tg05_on_connect_interrupted_by_prepare_for_sleep_recovers() {
             );
 
             logind.emit_prepare_for_sleep(false);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "wake catch-up run finished",
+                |s| {
+                    !dest_summary(s, &dest_id).busy
+                        && s.recent_runs.iter().any(|r| {
+                            r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Ok
+                        })
+                },
+            );
             let manual_id = rig
                 .daemon
                 .client
@@ -483,6 +502,14 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                     .status(),
                 RunStatus::Ok
             );
+            let state_after_adopt = rig.daemon.client.get_state().expect("GetState after adopt");
+            assert!(
+                state_after_adopt
+                    .backups
+                    .iter()
+                    .any(|b| b.backup.name == "ShiftedAdopt"),
+                "adopted backup must appear in GetState after shift"
+            );
 
             // 2. ForeignCleanup after mountpoint shift.
             let foreign_ids = vec!["bbbb3333".to_string()];
@@ -508,6 +535,18 @@ fn tg05_adopt_and_foreign_cleanup_after_mountpoint_shift() {
                 wait_for_run_finished(&rig.daemon.client, &fc_run, Duration::from_secs(20))
                     .status(),
                 RunStatus::Ok
+            );
+            let snaps_after_fc = rig
+                .daemon
+                .client
+                .list_destination_snapshots(dest_id.as_str())
+                .expect("list snapshots after foreign cleanup");
+            assert!(
+                snaps_after_fc
+                    .unassigned
+                    .iter()
+                    .all(|s| !s.tags.iter().any(|t| t == "kestic:bbbb3333")),
+                "bbbb3333 snapshot must be removed after ForeignCleanup"
             );
 
             rig.daemon.stop();

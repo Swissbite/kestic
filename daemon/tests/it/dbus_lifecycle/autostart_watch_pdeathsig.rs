@@ -1125,7 +1125,7 @@ fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
                     let src_mnt = root.join(&sub_mnt).join("src");
                     fs::create_dir_all(&src_mnt).expect("mkdir src");
                     fs::write(src_mnt.join("file.txt"), b"mount").expect("write src");
-                    let _ = backup_dir(
+                    let snap_id = backup_dir(
                         &variant.bin,
                         &repo_mnt,
                         &password_mnt,
@@ -1136,6 +1136,7 @@ fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
                             host: "test-host",
                         },
                     );
+                    assert!(!snap_id.is_empty());
                     let mut cfg2 = AppConfig {
                         restic_provider: ResticProvider::Custom { path: variant.bin },
                         ..Default::default()
@@ -1169,6 +1170,8 @@ fn ac_m6_65_1_daemon_sigkill_stops_maintenance_and_mount() {
                     wait_until_within(Duration::from_secs(10), "restic mount exited", || {
                         processes_mentioning(&repo_text).is_empty()
                     });
+                } else {
+                    eprintln!("skipping real restic mount SIGKILL check: /dev/fuse unavailable");
                 }
             }
         },

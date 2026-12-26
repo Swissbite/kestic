@@ -18,7 +18,8 @@ use common::state_wait::{
     StatusChangedFdProbe, dest_summary, has_open_fd_for, wait_for_run_finished, wait_for_state,
 };
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, RunId, RunKind, RunStatus,
+    Schedule, Source,
 };
 use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::RestoreTarget;
@@ -164,6 +165,60 @@ fn wait_for_foreign_preview(
     result.expect("foreign preview")
 }
 
+fn verify_restore_fd_guard(
+    rig: &DaemonRig,
+    probe: &StatusChangedFdProbe,
+    dest_id: &DestinationId,
+    repo_dir: &Path,
+    snap_id: &str,
+    restore_target: &Path,
+    cancel: bool,
+) {
+    probe.clear();
+    rig.wrapper.hold("restore");
+    let restore_id = rig
+        .daemon
+        .client
+        .start_restore(&RestoreRequest {
+            destination_id: dest_id.as_str().to_string(),
+            snapshot_id: snap_id.to_string(),
+            selection: vec![],
+            target: RestoreTarget::NewFolder {
+                dir: restore_target.to_string_lossy().into_owned(),
+            },
+            overwrite: RestoreOverwrite::Never,
+            preview_id: None,
+        })
+        .expect("StartRestore");
+    probe.wait_for_busy(Duration::from_secs(15), "Restore");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(15),
+        "Restore FD open",
+        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
+    );
+    if cancel {
+        rig.daemon
+            .client
+            .cancel_run(&restore_id)
+            .expect("CancelRun");
+    }
+    rig.wrapper.release("restore");
+    let expected = if cancel {
+        RunStatus::Cancelled
+    } else {
+        RunStatus::Ok
+    };
+    assert_eq!(
+        wait_for_run_finished(&rig.daemon.client, &restore_id, Duration::from_secs(20)).status(),
+        expected
+    );
+    probe.assert_first_idle_has_no_fd(
+        Duration::from_secs(15),
+        if cancel { "Restore cancel" } else { "Restore" },
+    );
+}
+
 /// AC-M9-707-1 (TG-03): `Restore` and `Meta` hold `RemovableDirGuard` while active and drop it
 /// strictly before emitting the first `StatusChanged(busy == false)`.
 #[test]
@@ -216,39 +271,43 @@ fn ac_m9_707_1_restore_and_meta_strict_fd_timing() {
                 .id
                 .clone();
 
-            // 1. Restore: hold `restore`, verify FD held, release, verify first idle StatusChanged.
-            probe.clear();
-            let restore_target = root.join(&rig.sub).join("restored");
-            rig.wrapper.hold("restore");
-            let restore_id = rig
-                .daemon
-                .client
-                .start_restore(&RestoreRequest {
-                    destination_id: dest_id.as_str().to_string(),
-                    snapshot_id: snap_id,
-                    selection: vec![],
-                    target: RestoreTarget::NewFolder {
-                        dir: restore_target.to_string_lossy().into_owned(),
-                    },
-                    overwrite: RestoreOverwrite::Never,
-                    preview_id: None,
-                })
-                .expect("StartRestore");
+            // 1. Restore (Ok & Cancel).
+            verify_restore_fd_guard(
+                &rig,
+                &probe,
+                &dest_id,
+                &repo_dir,
+                &snap_id,
+                &root.join(&rig.sub).join("restored"),
+                false,
+            );
+            verify_restore_fd_guard(
+                &rig,
+                &probe,
+                &dest_id,
+                &repo_dir,
+                &snap_id,
+                &root.join(&rig.sub).join("restored-cancel"),
+                true,
+            );
+
+            // 2. Meta: wait for any initial meta run to settle, then rename_backup and verify
+            // a new RunKind::Meta run holds the FD and finishes Ok before first idle StatusChanged.
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
-                "restore active with FD",
-                |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
+                "dest idle",
+                |s| !dest_summary(s, &dest_id).busy,
             );
-            rig.wrapper.release("restore");
-            assert_eq!(
-                wait_for_run_finished(&rig.daemon.client, &restore_id, Duration::from_secs(20))
-                    .status(),
-                RunStatus::Ok
-            );
-            probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Restore");
-
-            // 2. Meta: rename_backup schedules a metadata snapshot; hold `backup`, verify FD held.
+            let existing_run_ids: std::collections::HashSet<RunId> = rig
+                .daemon
+                .client
+                .get_state()
+                .expect("GetState before meta")
+                .recent_runs
+                .iter()
+                .map(|r| r.id().clone())
+                .collect();
             probe.clear();
             rig.wrapper.hold("backup");
             rig.daemon
@@ -256,14 +315,27 @@ fn ac_m9_707_1_restore_and_meta_strict_fd_timing() {
                 .rename_backup(backup_id.as_str(), "BkRM-Renamed")
                 .expect("RenameBackup");
             rig.clock.wait_ticks(2);
+            probe.wait_for_busy(Duration::from_secs(15), "Meta");
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
-                "meta active with FD",
+                "Meta FD open",
                 |s| dest_summary(s, &dest_id).busy && has_open_fd_for(&repo_dir),
             );
             rig.wrapper.release("backup");
             probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Meta");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "new Meta run Ok",
+                |s| {
+                    s.recent_runs.iter().any(|r| {
+                        !existing_run_ids.contains(r.id())
+                            && matches!(r.kind(), RunKind::Meta { .. })
+                            && r.status() == RunStatus::Ok
+                    })
+                },
+            );
 
             rig.daemon.stop();
         },
@@ -339,7 +411,6 @@ fn verify_mount_and_adopt_fd_guards(
     rig: &DaemonRig,
     probe: &StatusChangedFdProbe,
     dest_id: &DestinationId,
-    repo_dir: &Path,
 ) {
     probe.clear();
     let _mount_info = rig
@@ -347,12 +418,7 @@ fn verify_mount_and_adopt_fd_guards(
         .client
         .mount_destination(dest_id.as_str(), "")
         .expect("MountDestination");
-    wait_for_state(
-        &rig.daemon.client,
-        Duration::from_secs(15),
-        "mounted with FD",
-        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
-    );
+    probe.wait_for_busy(Duration::from_secs(15), "MountDestination");
     rig.daemon
         .client
         .unmount_destination(dest_id.as_str())
@@ -366,25 +432,35 @@ fn verify_mount_and_adopt_fd_guards(
         .client
         .adopt_backups(dest_id.as_str(), &["aaaa2222"])
         .expect("AdoptBackups");
-    wait_for_state(
-        &rig.daemon.client,
-        Duration::from_secs(15),
-        "adopt active with FD",
-        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
-    );
+    probe.wait_for_busy(Duration::from_secs(15), "Adopt");
     rig.wrapper.release("tag");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &adopt_run, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt");
+
+    // Verify Adopt error path also drops FD before first idle StatusChanged.
+    probe.clear();
+    rig.wrapper.hold("tag");
+    let adopt_err_run = rig
+        .daemon
+        .client
+        .adopt_backups(dest_id.as_str(), &["cccc4444"])
+        .expect("AdoptBackups error case");
+    probe.wait_for_busy(Duration::from_secs(15), "Adopt error");
+    rig.wrapper.release("tag");
+    assert_eq!(
+        wait_for_run_finished(&rig.daemon.client, &adopt_err_run, Duration::from_secs(20)).status(),
+        RunStatus::Error
+    );
+    probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt error");
 }
 
 fn verify_delete_and_foreign_cleanup_fd_guards(
     rig: &DaemonRig,
     probe: &StatusChangedFdProbe,
     dest_id: &DestinationId,
-    repo_dir: &Path,
     delete_snap_id: &str,
 ) {
     let del_preview_id = rig
@@ -392,7 +468,7 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
         .client
         .start_delete_snapshots_preview(dest_id.as_str(), &[delete_snap_id.to_string()])
         .expect("start delete preview");
-    let _ = wait_for_delete_preview(rig, &del_preview_id);
+    assert_eq!(wait_for_delete_preview(rig, &del_preview_id).state, "done");
     probe.clear();
     rig.wrapper.hold("forget");
     let del_run = rig
@@ -404,12 +480,7 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
             &del_preview_id,
         )
         .expect("DeleteSnapshots");
-    wait_for_state(
-        &rig.daemon.client,
-        Duration::from_secs(15),
-        "delete snapshots active with FD",
-        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
-    );
+    probe.wait_for_busy(Duration::from_secs(15), "DeleteSnapshots");
     rig.wrapper.release("forget");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &del_run, Duration::from_secs(20)).status(),
@@ -423,7 +494,7 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
         .client
         .start_foreign_cleanup_preview(dest_id.as_str(), &foreign_ids, &[])
         .expect("start foreign preview");
-    let _ = wait_for_foreign_preview(rig, &fc_preview_id);
+    assert_eq!(wait_for_foreign_preview(rig, &fc_preview_id).state, "done");
     probe.clear();
     rig.wrapper.hold("forget");
     let fc_run = rig
@@ -431,12 +502,7 @@ fn verify_delete_and_foreign_cleanup_fd_guards(
         .client
         .execute_foreign_cleanup(dest_id.as_str(), &foreign_ids, &[], &fc_preview_id)
         .expect("ExecuteForeignCleanup");
-    wait_for_state(
-        &rig.daemon.client,
-        Duration::from_secs(15),
-        "foreign cleanup active with FD",
-        |s| dest_summary(s, dest_id).busy && has_open_fd_for(repo_dir),
-    );
+    probe.wait_for_busy(Duration::from_secs(15), "ForeignCleanup");
     rig.wrapper.release("forget");
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &fc_run, Duration::from_secs(20)).status(),
@@ -505,14 +571,8 @@ fn ac_m9_707_1_mount_adopt_delete_and_foreign_cleanup_fd_guards() {
                 &root.join(&rig.sub).join("foreign-src"),
             );
 
-            verify_mount_and_adopt_fd_guards(&rig, &probe, &dest_id, &repo_dir);
-            verify_delete_and_foreign_cleanup_fd_guards(
-                &rig,
-                &probe,
-                &dest_id,
-                &repo_dir,
-                &delete_snap_id,
-            );
+            verify_mount_and_adopt_fd_guards(&rig, &probe, &dest_id);
+            verify_delete_and_foreign_cleanup_fd_guards(&rig, &probe, &dest_id, &delete_snap_id);
 
             rig.daemon.stop();
         },

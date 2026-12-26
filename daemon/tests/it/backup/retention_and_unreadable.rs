@@ -1414,12 +1414,15 @@ fn ac_m9_155_2_real_restic_unreadable_file_live_errors_dual_restic() {
                     variant.label
                 );
 
-                let updates = job_view.recorder.updates.lock().expect("lock").clone();
-                assert!(
-                    updates.iter().any(|(_, msg)| msg.contains("2 errors")),
-                    "[{}] expected JobView update with '2 errors', got {updates:?}",
-                    variant.label
-                );
+                wait_until_within(Duration::from_secs(5), "JobView shows 2 errors", || {
+                    job_view
+                        .recorder
+                        .updates
+                        .lock()
+                        .expect("lock")
+                        .iter()
+                        .any(|(_, msg)| msg.contains("2 errors"))
+                });
 
                 let detail = client.get_run_detail(&run_id).expect("GetRunDetail");
                 assert!(

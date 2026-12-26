@@ -18,7 +18,7 @@ use common::fixtures::connect_local_repo;
 use common::isolation::latest_variant;
 use common::run_isolated_test;
 use common::state_wait::{
-    KesticSignalCollector, assert_dbus_error_name, backup_summary, dest_summary,
+    KesticSignalCollector, assert_dbus_error_name, backup_summary, dest_summary, has_open_fd_for,
     wait_for_backoff_attempt, wait_for_run_finished, wait_for_state,
 };
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
@@ -108,21 +108,6 @@ fn finished_ok_count(rig: &DaemonRig, backup_id: &BackupId) -> usize {
         .iter()
         .filter(|r| r.backup_id() == Some(backup_id) && r.status() == RunStatus::Ok)
         .count()
-}
-
-fn has_open_fd_for(dir: &Path) -> bool {
-    let Ok(canonical) = fs::canonicalize(dir) else {
-        return false;
-    };
-    let Ok(entries) = fs::read_dir("/proc/self/fd") else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        fs::read_link(entry.path())
-            .ok()
-            .and_then(|target| fs::canonicalize(target).ok())
-            .is_some_and(|target| target == canonical)
-    })
 }
 
 /// AC-M9-707-1: While a run on a removable destination is active, Plasma `JobView` and System
