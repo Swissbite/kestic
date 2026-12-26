@@ -415,7 +415,7 @@ pub(crate) fn update_destination_unlocked(
     })
     .map_err(|err| map_unlocked_check_err(shared, &updated.id, revision, err))?
     else {
-        return other_repository(shared, &updated.id, revision);
+        return other_repository(shared, &updated.id, revision, &mut update_claim);
     };
 
     let new_repository_id = accepted
@@ -449,6 +449,9 @@ pub(crate) fn update_destination_unlocked(
         host_keys::forget_unused_host(shared, &saved);
     }
     let guard = shared.lock_unpoisoned();
+    if let Some(claim) = update_claim.as_mut() {
+        claim.mark_state_published();
+    }
     Ok(reply(
         &guard,
         DestinationUpdateOutcome::Saved,
@@ -462,19 +465,27 @@ fn other_repository(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &DestinationId,
     revision: &str,
+    update_claim: &mut Option<DestinationUpdateGuard>,
 ) -> Result<UpdateReply, KesticServiceErr> {
-    let guard = shared.lock_unpoisoned();
+    let mut guard = shared.lock_unpoisoned();
+    if let Some(claim) = update_claim.as_mut() {
+        claim.release_locked(&mut guard);
+    }
     let current = guard
         .config
         .destination(dest_id)
         .ok_or_else(|| KesticServiceErr::NotFound(dest_id.as_str().to_string()))?;
     refuse_stale_revision(current, revision)?;
     let current_revision = revision_of(current);
-    Ok(reply(
+    let reply = reply(
         &guard,
         DestinationUpdateOutcome::OtherRepository,
         current_revision,
-    ))
+    );
+    if let Some(claim) = update_claim.as_mut() {
+        claim.mark_state_published();
+    }
+    Ok(reply)
 }
 
 /// After a refused save, the repository `init` already created at the unchanged address keeps
@@ -626,12 +637,20 @@ impl DestinationUpdateGuard {
             Self::Verify(verify) => verify.release_locked(guard),
         }
     }
+
+    fn mark_state_published(&mut self) {
+        match self {
+            Self::Exclusive(claim) => claim.mark_state_published(),
+            Self::Verify(verify) => verify.mark_state_published(),
+        }
+    }
 }
 
 struct DestinationVerifyGuard {
     shared: Arc<Mutex<DaemonCore>>,
     id: DestinationId,
     released: bool,
+    state_published: bool,
 }
 
 impl DestinationVerifyGuard {
@@ -641,6 +660,7 @@ impl DestinationVerifyGuard {
             shared: Arc::clone(shared),
             id,
             released: false,
+            state_published: false,
         }
     }
 
@@ -650,23 +670,33 @@ impl DestinationVerifyGuard {
             self.released = true;
         }
     }
+
+    fn mark_state_published(&mut self) {
+        self.state_published = true;
+    }
 }
 
 impl Drop for DestinationVerifyGuard {
     fn drop(&mut self) {
-        if !self.released {
-            let pending_safe_notice = {
-                let shared = Arc::clone(&self.shared);
-                let mut guard = shared.lock_unpoisoned();
+        let (pending_safe_notice, pub_state) = {
+            let shared = Arc::clone(&self.shared);
+            let mut guard = shared.lock_unpoisoned();
+            if !self.released {
                 self.release_locked(&mut guard);
-                guard
-                    .ephemeral
-                    .pending_removable_safe_notice
-                    .contains(&self.id)
-            };
-            if pending_safe_notice {
-                maybe_emit_removable_safe_notice(&self.shared, &self.id);
             }
+            let pending_safe_notice = guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .contains(&self.id);
+            let pub_state =
+                (!self.state_published && !guard.stopping()).then(|| guard.state_publication());
+            (pending_safe_notice, pub_state)
+        };
+        if let Some(pub_state) = pub_state {
+            pub_state.publish();
+        }
+        if pending_safe_notice {
+            maybe_emit_removable_safe_notice(&self.shared, &self.id);
         }
     }
 }
@@ -675,6 +705,7 @@ struct DestinationUpdateClaim {
     shared: Arc<Mutex<DaemonCore>>,
     id: DestinationId,
     released: bool,
+    state_published: bool,
 }
 
 impl DestinationUpdateClaim {
@@ -687,6 +718,7 @@ impl DestinationUpdateClaim {
             shared: Arc::clone(shared),
             id,
             released: false,
+            state_published: false,
         }
     }
 
@@ -699,6 +731,10 @@ impl DestinationUpdateClaim {
             self.released = true;
         }
     }
+
+    fn mark_state_published(&mut self) {
+        self.state_published = true;
+    }
 }
 
 impl Drop for DestinationUpdateClaim {
@@ -706,8 +742,7 @@ impl Drop for DestinationUpdateClaim {
         let shared = Arc::clone(&self.shared);
         let (has_pending_restore, has_queued_backups, has_pending_safe_notice, pub_state) = {
             let mut guard = shared.lock_unpoisoned();
-            let was_held = !self.released;
-            if was_held {
+            if !self.released {
                 self.release_locked(&mut guard);
             }
             let pending_restore = guard
@@ -720,7 +755,8 @@ impl Drop for DestinationUpdateClaim {
                 .ephemeral
                 .pending_removable_safe_notice
                 .contains(&self.id);
-            let pub_state = (was_held && !guard.stopping()).then(|| guard.state_publication());
+            let pub_state =
+                (!self.state_published && !guard.stopping()).then(|| guard.state_publication());
             (
                 pending_restore,
                 queued_backups,
@@ -781,7 +817,17 @@ fn save_update(
         accepted.new_repository,
     );
     let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
+    let connected_meanwhile = !path_changed
+        && matches!(updated.kind, DestinationKind::Local { .. })
+        && guard.probes.removable_connected.get(&updated.id) == Some(&true);
+    let skip_stale_non_removable = connected_meanwhile
+        && detected_removable
+            .as_ref()
+            .is_some_and(|meta| !meta.is_removable);
     match &detected_removable {
+        Some(_) if skip_stale_non_removable => {
+            updated.take_removable_metadata_from(&guard.config.destinations[idx]);
+        }
         Some(meta) => meta.apply_to(&mut updated),
         None if !path_changed && matches!(updated.kind, DestinationKind::Local { .. }) => {
             updated.take_removable_metadata_from(&guard.config.destinations[idx]);
@@ -836,7 +882,7 @@ fn save_update(
                     .insert(updated.id.clone(), true);
                 guard.probes.dest_uuid_mismatch.remove(&updated.id);
             }
-        } else {
+        } else if !skip_stale_non_removable {
             guard.probes.removable_connected.remove(&updated.id);
             guard.probes.dest_uuid_mismatch.remove(&updated.id);
         }

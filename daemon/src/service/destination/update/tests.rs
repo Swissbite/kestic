@@ -483,7 +483,7 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
 
     // (c) Concurrent disconnect before save_update preserves disconnected state and reminder time.
     let reminded_at = datetime!(2026-12-20 08:00 UTC);
-    {
+    let rev_after_rename = {
         let mut guard = shared.lock_unpoisoned();
         guard
             .probes
@@ -494,7 +494,7 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
         guard
             .store_destination_maintenance_state(&dest.id, &ds)
             .expect("store maintenance state");
-        save_update(
+        let new_rev = save_update(
             &mut guard,
             &dest,
             renamed,
@@ -524,10 +524,129 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
             Some(reminded_at),
             "stale pre-check removable metadata must not clear last_unplugged_reminded_at"
         );
+        new_rev
+    };
+
+    // (d) Symmetric concurrent mount before save_update preserves removable identity and probe.
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), true);
+        let current = guard.config.destination(&dest.id).cloned().expect("dest");
+        let mut renamed_again = current.clone();
+        renamed_again.name = "Vault renamed again".to_string();
+        save_update(
+            &mut guard,
+            &current,
+            renamed_again,
+            Accepted {
+                credentials: BackendCredentials::none(),
+                credentials_entered: false,
+                repository_id: None,
+                new_repository: false,
+            },
+            &rev_after_rename,
+            Some(DetectedRemovableMetadata::default()),
+        )
+        .expect("save rename with stale non-removable pre-check");
+        let saved = guard.config.destination(&dest.id).expect("saved dest");
+        assert!(saved.is_removable);
+        assert_eq!(saved.fs_uuid.as_deref(), Some("uuid-verify-eject"));
+        assert_eq!(
+            guard.probes.removable_connected.get(&dest.id),
+            Some(&true),
+            "stale pre-check non-removable metadata must not clear connected probe state"
+        );
     }
 
     drop(prepared);
     let mut guard = shared.lock_unpoisoned();
     assert!(!guard.claims.has_any_activity(&dest.id));
     assert!(guard.remove_destination(dest.id.as_str()).is_ok());
+}
+
+/// AC-M6-36-9: `DestinationVerifyGuard::drop` still emits a deferred `RemovableBackupFinished`
+/// notice even after `release_locked` ran before `save_update`.
+#[test]
+fn ac_m6_36_9_verify_guard_emits_deferred_safe_notice_after_release_locked() {
+    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
+    dest.is_removable = true;
+    dest.fs_uuid = Some("uuid-safe-notice".to_string());
+    let mut verify_guard = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut next = guard.config.clone();
+        next.destinations[0] = dest.clone();
+        guard.persist_config(next).expect("persist config");
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .insert(dest.id.clone());
+        DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone())
+    };
+
+    maybe_emit_removable_safe_notice(&shared, &dest.id);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
+        assert!(
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .contains(&dest.id),
+            "safe notice must stay pending while verify_in_flight is held"
+        );
+        verify_guard.release_locked(&mut guard);
+        assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 0);
+    }
+
+    drop(verify_guard);
+    let guard = shared.lock_unpoisoned();
+    assert!(
+        !guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .contains(&dest.id),
+        "safe notice must be drained on Drop even when release_locked ran first"
+    );
+}
+
+/// AC-M6-36-9: `other_repository` releases both verify and exclusive claims before snapshotting
+/// `StatePublication`, so `DestinationSummaryDto.busy` is `false` in the returned publication.
+#[test]
+fn ac_m6_36_9_other_repository_releases_claim_before_state_publication() {
+    let (_dir, shared, dest, rev) = core_with_local_dest();
+
+    for exclusive in [false, true] {
+        let mut update_claim = {
+            let mut guard = shared.lock_unpoisoned();
+            if exclusive {
+                Some(DestinationUpdateGuard::Exclusive(
+                    DestinationUpdateClaim::acquire(&mut guard, &shared, dest.id.clone()),
+                ))
+            } else {
+                Some(DestinationUpdateGuard::Verify(
+                    DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone()),
+                ))
+            }
+        };
+
+        let (dto, publication) =
+            other_repository(&shared, &dest.id, &rev, &mut update_claim).expect("other repository");
+        assert_eq!(dto.outcome, DestinationUpdateOutcome::OtherRepository);
+        let summary = publication
+            .state_dto()
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == dest.id)
+            .expect("destination summary");
+        assert!(
+            !summary.busy,
+            "StatePublication from other_repository must report busy == false (exclusive={exclusive})"
+        );
+        let guard = shared.lock_unpoisoned();
+        assert!(guard.claims.verify_in_flight.is_empty());
+        assert!(guard.claims.exclusive_claiming_destinations.is_empty());
+    }
 }
