@@ -32,42 +32,44 @@ BUTTON_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*(ToolButton|Button)(?=\s*(?:\{|$))"
 )
 RAW_TEXT_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Text(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*Text(?=\s*(?:\{|$))"
 )
-LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Label(?=\s*(?:\{|$))")
+LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*Label(?=\s*(?:\{|$))")
 SELECTABLE_LABEL_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?SelectableLabel(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*SelectableLabel(?=\s*(?:\{|$))"
 )
-HEADING_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Heading(?=\s*(?:\{|$))")
+HEADING_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*Heading(?=\s*(?:\{|$))")
 LIST_SECTION_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ListSectionHeader(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*ListSectionHeader(?=\s*(?:\{|$))"
 )
 PLACEHOLDER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PlaceholderMessage(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*PlaceholderMessage(?=\s*(?:\{|$))"
 )
 INLINE_MSG_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?InlineMessage(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*InlineMessage(?=\s*(?:\{|$))"
 )
 PROMPT_DIALOG_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PromptDialog(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*PromptDialog(?=\s*(?:\{|$))"
 )
 UNSAVED_DIALOG_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?UnsavedChangesDialog(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*UnsavedChangesDialog(?=\s*(?:\{|$))"
 )
 DIALOG_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Dialog(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*Dialog(?=\s*(?:\{|$))"
 )
 TOOLTIP_BLOCK_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip(?=\s*(?:\{|$))"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*ToolTip(?=\s*(?:\{|$))"
 )
 ATTACHED_TOOLTIP_TEXT_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip\.text\s*:\s*"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)*ToolTip\.text\s*:"
 )
 DEPTH1_PROP_RE = re.compile(r"^\s*(text|title|subtitle|explanation|textFormat|contentItem)\s*:\s*(.*)$")
 HEADER_OR_PROP_RE = re.compile(
     r"^\s*(?:readonly\s+property\b|default\s+property\b|required\s+property\b|"
+    r"required\s+[A-Za-z_][A-Za-z0-9_.]*\b|"
     r"async\s+function\b|"
     r"(?:property|signal|function|component)\b(?!\s*\.)|"
+    r"[A-Za-z_][A-Za-z0-9_.]*\s+on\s+[A-Za-z_][A-Za-z0-9_.]*\s*\{|"
     r"[A-Za-z_][A-Za-z0-9_.]*\s*:|"
     r"[A-Z][A-Za-z0-9_.]*\s*\{)"
 )
@@ -92,9 +94,9 @@ def strip_comments_and_collect_allows(text: str):
     last_ident = ""
     last_was_dot = False
     last_was_stmt_hdr = True
-    pending_fn: tuple[bool, int] | None = None
+    pending_fn_stack: list[tuple[bool, int]] = []
     label_or_case = False
-    in_case_expr = False
+    case_expr_stack: list[tuple[int, int]] = []
     stmt_ends_on_nl = False
     ternary_stack: list[int] = [0]
 
@@ -258,23 +260,24 @@ def strip_comments_and_collect_allows(text: str):
             ident = text[i:j]
             out_chars.extend(ident)
             masked_chars.extend(ident)
-            if not last_was_dot and ident in REGEX_KEYWORDS:
+            if not last_was_dot and (
+                ident in REGEX_KEYWORDS
+                or (ident == "of" and paren_is_cond and paren_is_cond[-1] == "for")
+            ):
                 regex_allowed = True
             else:
                 regex_allowed = False
             if not last_was_dot and ident in ("return", "throw", "break", "continue"):
                 stmt_ends_on_nl = True
-            else:
-                stmt_ends_on_nl = False
             if not last_was_dot and ident == "async":
                 label_or_case = False
             elif not last_was_dot and ident in ("function", "class"):
-                pending_fn = (not last_was_stmt_hdr, len(paren_is_cond))
+                pending_fn_stack.append((not last_was_stmt_hdr, len(paren_is_cond)))
                 last_was_stmt_hdr = True
                 label_or_case = False
             else:
                 if not last_was_dot and ident in ("case", "default"):
-                    in_case_expr = True
+                    case_expr_stack.append((len(paren_is_cond), len(brace_is_expr)))
                 label_or_case = not last_was_dot and last_was_stmt_hdr
                 last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
             last_ident = "" if last_was_dot else ident
@@ -298,10 +301,12 @@ def strip_comments_and_collect_allows(text: str):
         if ch in (" ", "\t", "\r", "\n"):
             if ch == "\n":
                 line += 1
-                if not regex_allowed or stmt_ends_on_nl:
+                if stmt_ends_on_nl:
                     regex_allowed = True
                     last_was_stmt_hdr = True
                     stmt_ends_on_nl = False
+                elif not regex_allowed:
+                    last_was_stmt_hdr = True
             out_chars.append(ch)
             masked_chars.append(ch)
             i += 1
@@ -327,24 +332,25 @@ def strip_comments_and_collect_allows(text: str):
             continue
 
         if ch == "(":
-            paren_is_cond.append(last_ident in COND_KEYWORDS)
+            cond_kind = "for" if last_ident == "for" else ("cond" if last_ident in COND_KEYWORDS else "")
+            paren_is_cond.append(cond_kind)
             ternary_stack.append(0)
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == ")":
-            is_cond = paren_is_cond.pop() if paren_is_cond else False
+            cond_kind = paren_is_cond.pop() if paren_is_cond else ""
+            is_cond = bool(cond_kind)
             if len(ternary_stack) > 1:
                 ternary_stack.pop()
-            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
+            if pending_fn_stack and len(paren_is_cond) == pending_fn_stack[-1][1]:
                 regex_allowed = False
                 last_was_stmt_hdr = True
             else:
                 regex_allowed = is_cond
                 last_was_stmt_hdr = is_cond
         elif ch == "{":
-            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
-                is_expr = pending_fn[0]
-                pending_fn = None
+            if pending_fn_stack and len(paren_is_cond) == pending_fn_stack[-1][1]:
+                is_expr, _ = pending_fn_stack.pop()
             else:
                 is_expr = regex_allowed and not last_was_stmt_hdr
             brace_is_expr.append(is_expr)
@@ -361,8 +367,8 @@ def strip_comments_and_collect_allows(text: str):
             regex_allowed = True
             last_was_stmt_hdr = True
             stmt_ends_on_nl = False
-            if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
-                pending_fn = None
+            if pending_fn_stack and len(paren_is_cond) == pending_fn_stack[-1][1]:
+                pending_fn_stack.pop()
         elif ch == "?":
             if nxt == "?":
                 out_chars.extend(["?", "?"])
@@ -382,9 +388,11 @@ def strip_comments_and_collect_allows(text: str):
             if ternary_stack[-1] > 0:
                 ternary_stack[-1] -= 1
                 last_was_stmt_hdr = False
+            elif case_expr_stack and case_expr_stack[-1] == (len(paren_is_cond), len(brace_is_expr)):
+                case_expr_stack.pop()
+                last_was_stmt_hdr = True
             else:
-                last_was_stmt_hdr = label_or_case or in_case_expr
-                in_case_expr = False
+                last_was_stmt_hdr = label_or_case
             label_or_case = False
         elif ch == "[":
             ternary_stack.append(0)
@@ -1032,22 +1040,25 @@ def extract_attached_rhs(
     paren = bracket = brace = 0
     s_state: str | None = None
 
-    def find_end_col(seg: str) -> tuple[int, bool]:
+    def find_end_col(scan_seg: str, orig_seg: str) -> tuple[int, bool]:
         nonlocal paren, bracket, brace, s_state
         i = 0
-        while i < len(seg):
-            ch = seg[i]
+        while i < len(scan_seg):
+            ch_o = orig_seg[i]
             if s_state is not None:
-                if ch == "\\" and i + 1 < len(seg):
+                if ch_o == "\\" and i + 1 < len(orig_seg):
                     i += 2
                     continue
-                if ch == s_state:
+                if ch_o == s_state:
                     s_state = None
                 i += 1
                 continue
-            if ch in STRING_QUOTES:
-                s_state = ch
-            elif ch == "(":
+            if ch_o in STRING_QUOTES:
+                s_state = ch_o
+                i += 1
+                continue
+            ch = scan_seg[i]
+            if ch == "(":
                 paren += 1
             elif ch == ")":
                 paren -= 1
@@ -1066,9 +1077,9 @@ def extract_attached_rhs(
             i += 1
         if s_state != "`":
             s_state = None
-        return len(seg), False
+        return len(scan_seg), False
 
-    end_col, ended = find_end_col(scan_initial if scan_initial is not None else initial_rhs)
+    end_col, ended = find_end_col(scan_initial if scan_initial is not None else initial_rhs, initial_rhs)
     parts.append(initial_rhs[:end_col])
     if ended:
         return "\n".join(parts).strip()
@@ -1083,17 +1094,17 @@ def extract_attached_rhs(
         )
         nxt = lines[idx]
         nxt_scan = scan_lines[idx]
-        nxt_stripped = nxt_scan.strip()
+        nxt_scan_stripped = nxt_scan.strip()
         if not needs_cont:
-            if not nxt_stripped or nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan):
+            if not nxt.strip() or nxt_scan_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan):
                 break
-            if not nxt_stripped.startswith(("?", ":", "+", "&&", "||")):
+            if not nxt_scan_stripped.startswith(("?", ":", "+", "&&", "||", ".")):
                 break
         if cur_text != "" and not expr_open and not cur_text.endswith(("?", ":", "+", "&&", "||")) and (
-            nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan)
+            nxt_scan_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan)
         ):
             break
-        end_col, ended = find_end_col(nxt_scan)
+        end_col, ended = find_end_col(nxt_scan, nxt)
         parts.append(nxt[:end_col])
         if ended:
             break

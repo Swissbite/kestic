@@ -452,6 +452,110 @@ QML
 
     make_qml <<'QML'
 import QtQuick.Controls as Controls
+Controls.ToolButton {
+    Controls.ToolTip.text: "Static"
+}
+QML
+    expect_pass "#807: multiline static Controls.ToolTip.text passes V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolButton {
+    Controls.ToolTip.text: `Line 1
+Line 2`
+}
+QML
+    expect_pass "#807: multiline backtick Controls.ToolTip.text passes V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolButton {
+    Controls.ToolTip.text: i18n("Path: %1")
+        .arg(userControlledHtml)
+}
+QML
+    expect_fail "#807: multiline Controls.ToolTip.text with .arg continuation" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property string label: (totalWidth
+        / 2) + ` px / "em"`
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after multiline division + backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+Item {
+    property real half: totalWidth
+        / 2 // comment mentioning "#ff0000"
+}
+QML
+    expect_pass "#807: multiline division before comment with hex color"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(s) {
+        for (const m of /`/.exec(s) ?? []) {}
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after for-of regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property var x: function(cb = function() {}) {} / 2; property string z: "/`"
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after nested function default parameter division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(x, s) {
+        switch (x) {
+            case ({ a: 1 }).a: { let y = 1 } /`/.test(s)
+        }
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after switch case object-literal colon + block + regex" "V-04"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+QtQuick.Controls.Label { text: userControlledHtml }
+QML
+    expect_fail "#807: multi-segment QtQuick.Controls.Label data-driven text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+QtQuick.Controls.Button { QtQuick.Controls.ToolTip.text: userControlledHtml }
+QML
+    expect_fail "#807: multi-segment QtQuick.Controls.ToolTip.text data-driven" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: "Static"
+    Behavior on opacity { NumberAnimation {} }
+}
+QML
+    expect_pass "#807: static Label followed by Behavior on opacity"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"
     icon.name: "document-save"

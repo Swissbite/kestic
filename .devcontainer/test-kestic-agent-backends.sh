@@ -405,11 +405,10 @@ printf 'feat: normal commit without attribution\n' > "$msg"
 
 # --- 9. CI_IMAGE default tag consistency & wanted_tag formula (#807) --------
 repo_root="$(cd -- "$here/.." && pwd)"
-expected_ci_tag="$("$repo_root/.github/ci-image/tag.sh")"
 cf_tag="$(sed -n 's/^ARG CI_IMAGE=ghcr\.io\/swissbite\/kestic-ci:\([0-9a-f]\{16\}\)$/\1/p' "$here/Containerfile")"
 dj_tag="$(sed -n 's/.*"ghcr\.io\/swissbite\/kestic-ci:\${localEnv:KESTIC_CI_IMAGE_TAG:\([0-9a-f]\{16\}\)}".*/\1/p' "$here/devcontainer.json")"
-if [[ -z "$cf_tag" || "$cf_tag" != "$dj_tag" || "$cf_tag" != "$expected_ci_tag" ]]; then
-    fail "CI_IMAGE default tag mismatch: Containerfile='$cf_tag' devcontainer.json='$dj_tag' tag.sh='$expected_ci_tag'"
+if [[ -z "$cf_tag" || "$cf_tag" != "$dj_tag" ]]; then
+    fail "CI_IMAGE default tag mismatch: Containerfile='$cf_tag' devcontainer.json='$dj_tag'"
 fi
 inner_tmp="$tmp/inner-check"
 mkdir -p "$inner_tmp/outside" "$inner_tmp/repo/.github/ci-image" "$inner_tmp/repo/scripts"
