@@ -61,12 +61,13 @@ TOOLTIP_BLOCK_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip(?=\s*(?:\{|$))"
 )
 ATTACHED_TOOLTIP_TEXT_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip\.text\s*:\s*(.*)$"
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip\.text\s*:\s*"
 )
 DEPTH1_PROP_RE = re.compile(r"^\s*(text|title|subtitle|explanation|textFormat|contentItem)\s*:\s*(.*)$")
 HEADER_OR_PROP_RE = re.compile(
     r"^\s*(?:readonly\s+property\b|default\s+property\b|required\s+property\b|"
-    r"property\b|signal\b|function\b|component\b|"
+    r"async\s+function\b|"
+    r"(?:property|signal|function|component)\b(?!\s*\.)|"
     r"[A-Za-z_][A-Za-z0-9_.]*\s*:|"
     r"[A-Z][A-Za-z0-9_.]*\s*\{)"
 )
@@ -94,7 +95,8 @@ def strip_comments_and_collect_allows(text: str):
     pending_fn: tuple[bool, int] | None = None
     label_or_case = False
     in_case_expr = False
-    ternary_depth = 0
+    stmt_ends_on_nl = False
+    ternary_stack: list[int] = [0]
 
     REGEX_KEYWORDS = frozenset(
         (
@@ -157,6 +159,7 @@ def strip_comments_and_collect_allows(text: str):
                 masked_chars.extend([" ", "{"])
                 tmpl_brace_depth[-1] = 1
                 brace_is_expr.append(False)
+                ternary_stack.append(0)
                 regex_allowed = True
                 last_was_stmt_hdr = False
                 last_ident = ""
@@ -259,6 +262,10 @@ def strip_comments_and_collect_allows(text: str):
                 regex_allowed = True
             else:
                 regex_allowed = False
+            if not last_was_dot and ident in ("return", "throw", "break", "continue"):
+                stmt_ends_on_nl = True
+            else:
+                stmt_ends_on_nl = False
             if not last_was_dot and ident == "async":
                 label_or_case = False
             elif not last_was_dot and ident in ("function", "class"):
@@ -291,8 +298,10 @@ def strip_comments_and_collect_allows(text: str):
         if ch in (" ", "\t", "\r", "\n"):
             if ch == "\n":
                 line += 1
-                if not regex_allowed:
+                if not regex_allowed or stmt_ends_on_nl:
+                    regex_allowed = True
                     last_was_stmt_hdr = True
+                    stmt_ends_on_nl = False
             out_chars.append(ch)
             masked_chars.append(ch)
             i += 1
@@ -319,10 +328,13 @@ def strip_comments_and_collect_allows(text: str):
 
         if ch == "(":
             paren_is_cond.append(last_ident in COND_KEYWORDS)
+            ternary_stack.append(0)
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == ")":
             is_cond = paren_is_cond.pop() if paren_is_cond else False
+            if len(ternary_stack) > 1:
+                ternary_stack.pop()
             if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
                 regex_allowed = False
                 last_was_stmt_hdr = True
@@ -336,15 +348,19 @@ def strip_comments_and_collect_allows(text: str):
             else:
                 is_expr = regex_allowed and not last_was_stmt_hdr
             brace_is_expr.append(is_expr)
+            ternary_stack.append(0)
             regex_allowed = True
             last_was_stmt_hdr = not is_expr
         elif ch == "}":
             is_expr = brace_is_expr.pop() if brace_is_expr else False
+            if len(ternary_stack) > 1:
+                ternary_stack.pop()
             regex_allowed = not is_expr
             last_was_stmt_hdr = not is_expr
         elif ch == ";":
             regex_allowed = True
             last_was_stmt_hdr = True
+            stmt_ends_on_nl = False
             if pending_fn is not None and len(paren_is_cond) == pending_fn[1]:
                 pending_fn = None
         elif ch == "?":
@@ -358,22 +374,28 @@ def strip_comments_and_collect_allows(text: str):
                 i += 2
                 continue
             if nxt != ".":
-                ternary_depth += 1
+                ternary_stack[-1] += 1
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == ":":
             regex_allowed = True
-            if ternary_depth > 0:
-                ternary_depth -= 1
+            if ternary_stack[-1] > 0:
+                ternary_stack[-1] -= 1
                 last_was_stmt_hdr = False
             else:
                 last_was_stmt_hdr = label_or_case or in_case_expr
                 in_case_expr = False
             label_or_case = False
-        elif ch in "=[,!|&~+-*%^<>":
+        elif ch == "[":
+            ternary_stack.append(0)
+            regex_allowed = True
+            last_was_stmt_hdr = False
+        elif ch in "=,!|&~+-*%^<>":
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == "]":
+            if len(ternary_stack) > 1:
+                ternary_stack.pop()
             regex_allowed = False
             last_was_stmt_hdr = False
         elif ch == "/":
@@ -679,9 +701,15 @@ def extract_depth1_props(
                 or cur_bracket > 0
                 or cur_brace > 0
             )
-            if in_str is None and not expr_open and (
+            cur_rhs = "\n".join(cur_parts).strip()
+            rhs_incomplete = cur_rhs == "" or cur_rhs.endswith(("?", ":", "+", "&&", "||"))
+            is_allman_block = (
+                re.match(r"^[A-Z][A-Za-z0-9_.]*$", stripped) is not None
+                and resolve_open_brace(scan_lines, idx, len(raw_seg)) is not None
+            )
+            if in_str is None and not expr_open and not rhs_incomplete and (
                 depth == 1
-                and (stripped.startswith("}") or HEADER_OR_PROP_RE.match(raw_seg))
+                and (stripped.startswith("}") or HEADER_OR_PROP_RE.match(raw_seg) or is_allman_block)
             ):
                 flush()
             else:
@@ -991,13 +1019,20 @@ def is_static_qml_expr(expr: str) -> bool:
     return False
 
 
-def extract_attached_rhs(lines: list[str], start_idx: int, initial_rhs: str) -> str:
+def extract_attached_rhs(
+    lines: list[str],
+    start_idx: int,
+    initial_rhs: str,
+    masked_lines: list[str] | None = None,
+    scan_initial: str | None = None,
+) -> str:
     """Collect a single- or multi-line RHS expression for an attached property like ToolTip.text."""
+    scan_lines = masked_lines if masked_lines is not None else lines
     parts: list[str] = []
     paren = bracket = brace = 0
     s_state: str | None = None
 
-    def scan_and_clip(seg: str) -> tuple[str, bool]:
+    def find_end_col(seg: str) -> tuple[int, bool]:
         nonlocal paren, bracket, brace, s_state
         i = 0
         while i < len(seg):
@@ -1024,17 +1059,17 @@ def extract_attached_rhs(lines: list[str], start_idx: int, initial_rhs: str) -> 
                 brace += 1
             elif ch == "}":
                 if brace == 0 and paren == 0 and bracket == 0:
-                    return seg[:i], True
+                    return i, True
                 brace -= 1
             elif ch == ";" and paren == 0 and bracket == 0 and brace == 0:
-                return seg[:i], True
+                return i, True
             i += 1
         if s_state != "`":
             s_state = None
-        return seg, False
+        return len(seg), False
 
-    clipped, ended = scan_and_clip(initial_rhs)
-    parts.append(clipped)
+    end_col, ended = find_end_col(scan_initial if scan_initial is not None else initial_rhs)
+    parts.append(initial_rhs[:end_col])
     if ended:
         return "\n".join(parts).strip()
     idx = start_idx + 1
@@ -1047,18 +1082,19 @@ def extract_attached_rhs(lines: list[str], start_idx: int, initial_rhs: str) -> 
             or cur_text.endswith(("?", ":", "+", "&&", "||"))
         )
         nxt = lines[idx]
-        nxt_stripped = nxt.strip()
+        nxt_scan = scan_lines[idx]
+        nxt_stripped = nxt_scan.strip()
         if not needs_cont:
-            if not nxt_stripped or nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt):
+            if not nxt_stripped or nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan):
                 break
             if not nxt_stripped.startswith(("?", ":", "+", "&&", "||")):
                 break
-        if cur_text != "" and not expr_open and (
-            nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt)
+        if cur_text != "" and not expr_open and not cur_text.endswith(("?", ":", "+", "&&", "||")) and (
+            nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt_scan)
         ):
             break
-        clipped, ended = scan_and_clip(nxt)
-        parts.append(clipped)
+        end_col, ended = find_end_col(nxt_scan)
+        parts.append(nxt[:end_col])
         if ended:
             break
         idx += 1
@@ -1263,9 +1299,14 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                             f"{rel}:{p_ln}: V-06 data-driven ToolTip text; use WrappedToolTip"
                         )
 
-        m_att_tt = ATTACHED_TOOLTIP_TEXT_RE.search(line_text)
-        if m_att_tt:
-            rhs = extract_attached_rhs(lines, idx, m_att_tt.group(1))
+        for m_att_tt in ATTACHED_TOOLTIP_TEXT_RE.finditer(masked_lines[idx]):
+            rhs = extract_attached_rhs(
+                lines,
+                idx,
+                lines[idx][m_att_tt.end() :],
+                masked_lines=masked_lines,
+                scan_initial=masked_lines[idx][m_att_tt.end() :],
+            )
             if (not rhs or not is_static_qml_expr(rhs)) and not is_allowed(allows, line_no, "V-06"):
                 violations.append(
                     f"{rel}:{line_no}: V-06 data-driven Controls.ToolTip.text; use WrappedToolTip"

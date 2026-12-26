@@ -366,6 +366,91 @@ QML
     expect_pass "#807: string containing U+2028 before Button"
 
     make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    QtObject { id: component; property string p: "x" }
+    Controls.Label {
+        text: "Path: " +
+        component.p
+    }
+}
+QML
+    expect_fail "#807: Label with multiline + continuation starting with component.p" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    QtObject { id: component; property string p: "x" }
+    Controls.Label {
+        text:
+        component.p
+    }
+}
+QML
+    expect_fail "#807: Label with empty first line before component.p" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: "Static"
+    Item
+    { id: helper }
+}
+QML
+    expect_pass "#807: static Label followed by Allman-brace child Item"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: "Static"
+    async function refresh() {}
+}
+QML
+    expect_pass "#807: static Label followed by async function"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, b, s) {
+        outer: while (a) { if (b) break outer
+        /`/.test(s) }
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after labeled break-newline regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(cond, x, s) {
+        return cond ? (function() { switch (x) { case 1: { let y = 1 } /`/.test(s) } return 0 })() : 1
+    }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after ternary-wrapped switch case regex containing backtick" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.ToolButton { Controls.ToolTip.text: "Static" } Controls.ToolButton { Controls.ToolTip.text: row.dynamicTip } }
+QML
+    expect_fail "#807: second ToolTip.text on same line is data-driven" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: "Example: ToolTip.text: dynamicVar"; textFormat: Text.PlainText }
+QML
+    expect_pass "#807: string literal containing ToolTip.text: does not trigger V-06"
+
+    make_qml <<'QML'
 import QtQuick.Controls as Controls
 Controls.Button {
     text: "Click"
