@@ -20,10 +20,8 @@ use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::s3_server::S3ServerGuard;
 use kestic_test_support::tools::{RestServerGuard, free_loopback_port};
-use kestic_test_support::wait::try_poll_within;
 use std::env;
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
@@ -39,39 +37,13 @@ fn kestic_cmd(args: &[&str], lang: &str) -> Command {
     cmd
 }
 
-fn output_within(mut cmd: Command, what: &str) -> Output {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn kestic");
-    let status = try_poll_within(Duration::from_secs(30), || {
-        child.try_wait().expect("try_wait kestic")
-    });
-    let Some(status) = status else {
-        child.kill().expect("kill kestic");
-        child.wait().expect("wait for killed kestic");
-        panic!("{what}: kestic still runs after 30 s");
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    child
-        .stdout
-        .take()
-        .expect("stdout")
-        .read_to_end(&mut stdout)
-        .expect("read stdout");
-    child
-        .stderr
-        .take()
-        .expect("stderr")
-        .read_to_end(&mut stderr)
-        .expect("read stderr");
+fn output_within(cmd: Command, what: &str) -> Output {
+    let limited = common::isolation::output_within(cmd, Duration::from_secs(30));
+    assert!(!limited.timed_out, "{what}: kestic still runs after 30 s");
     Output {
-        status,
-        stdout,
-        stderr,
+        status: limited.status,
+        stdout: limited.stdout,
+        stderr: limited.stderr,
     }
 }
 

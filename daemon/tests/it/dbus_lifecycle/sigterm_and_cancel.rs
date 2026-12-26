@@ -167,7 +167,7 @@ fn seed_overdue_backup(
     let (cfg_path, state_dir) = daemon_paths(root, sub);
     let repo_dir = root.join(sub).join("repo");
     let src_dir = root.join(sub).join("src");
-    write_incompressible_dataset(&src_dir, 16, 1024 * 1024);
+    write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
     let (dest, password) = seed_local_destination(root, &variant.bin, "Large", &repo_dir);
     let mut backup =
         Backup::new("Large", Source::folder(&src_dir), dest.id.clone()).expect("backup");
@@ -198,23 +198,43 @@ fn lock_files(repo_dir: &Path) -> usize {
     fs::read_dir(repo_dir.join("locks")).map_or(0, std::iter::Iterator::count)
 }
 
-/// Waits until real `restic` holds a hex lock file on `repo_dir` and returns its PIDs.
-fn wait_and_pause_restic(repo_dir: &Path, repo_needle: &str) -> Vec<u32> {
+struct PausedResticGuard(Vec<u32>);
+
+impl PausedResticGuard {
+    fn resume(mut self) {
+        for pid in self.0.drain(..) {
+            send_signal(pid, "CONT");
+        }
+    }
+}
+
+impl Drop for PausedResticGuard {
+    fn drop(&mut self) {
+        for &pid in &self.0 {
+            drop(
+                Command::new("kill")
+                    .args(["-CONT", &pid.to_string()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status(),
+            );
+        }
+    }
+}
+
+/// Waits until real `restic` holds a hex lock file on `repo_dir` and pauses its PIDs.
+fn wait_and_pause_restic(repo_dir: &Path, repo_needle: &str) -> PausedResticGuard {
     let locks_dir = repo_dir.join("locks");
     wait_until_within(Duration::from_secs(20), "restic holds a lock", || {
         find_lock_file(&locks_dir).is_some() && !processes_mentioning(repo_needle).is_empty()
     });
     let pids = processes_mentioning(repo_needle);
-    for &pid in &pids {
+    assert!(!pids.is_empty(), "precondition: restic runs");
+    let guard = PausedResticGuard(pids);
+    for &pid in &guard.0 {
         send_signal(pid, "STOP");
     }
-    pids
-}
-
-fn resume_restic(pids: &[u32]) {
-    for &pid in pids {
-        send_signal(pid, "CONT");
-    }
+    guard
 }
 
 /// AC-M6-36-1 (a)–(e): a scheduled backup ends cleanly when the daemon process gets `SIGTERM`.
@@ -244,10 +264,10 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     &[],
                 );
                 daemon.wait_ready();
-                let restic_pids = wait_and_pause_restic(&repo_dir, &repo_text);
+                let paused = wait_and_pause_restic(&repo_dir, &repo_text);
 
                 send_signal(daemon.pid(), "TERM");
-                resume_restic(&restic_pids);
+                paused.resume();
                 let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
 
                 assert!(
@@ -347,7 +367,7 @@ fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks() {
                 let repo_dir = sub.join("repo");
                 let src_dir = sub.join("src");
                 fs::create_dir_all(&repo_dir).expect("mkdir repo");
-                write_incompressible_dataset(&src_dir, 16, 1024 * 1024);
+                write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
 
                 let bus_name = kestic_test_support::bus::test_bus_name("CancelTest_", label);
                 let daemon = spawn_test_daemon(
@@ -381,10 +401,10 @@ fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks() {
 
                 let run_id = client.start_backup(&backup_id).expect("StartBackup");
                 let repo_text = repo_dir.to_string_lossy().into_owned();
-                let restic_pids = wait_and_pause_restic(&repo_dir, &repo_text);
+                let paused = wait_and_pause_restic(&repo_dir, &repo_text);
 
                 client.cancel_run(&run_id).expect("CancelRun");
-                resume_restic(&restic_pids);
+                paused.resume();
 
                 let captured = signals.wait_until(Duration::from_secs(15), |sigs| {
                     sigs.iter().any(|s| {
@@ -728,6 +748,11 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                 &b.password,
                 &a2.id,
                 &snap_b,
+            );
+            let still_stopping = client.get_state();
+            assert!(
+                still_stopping.is_ok(),
+                "precondition: the calls came while the daemon was stopping: {still_stopping:?}"
             );
 
             let state_dir = rig.daemon.state_dir.clone();
@@ -1141,7 +1166,7 @@ fn direct_children_of(parent: u32) -> Vec<u32> {
         .collect()
 }
 
-fn wait_and_pause_sftp_backup(repo_dir: &Path, repo_needle: &str) -> (Vec<u32>, Vec<u32>) {
+fn wait_and_pause_sftp_backup(repo_dir: &Path, repo_needle: &str) -> (PausedResticGuard, Vec<u32>) {
     let locks_dir = repo_dir.join("locks");
     wait_until_within(
         Duration::from_secs(30),
@@ -1160,10 +1185,11 @@ fn wait_and_pause_sftp_backup(repo_dir: &Path, repo_needle: &str) -> (Vec<u32>, 
         .collect();
     assert!(!restic_pids.is_empty(), "precondition: restic runs");
     assert!(!ssh_pids.is_empty(), "precondition: ssh transport runs");
-    for &pid in &restic_pids {
+    let guard = PausedResticGuard(restic_pids);
+    for &pid in &guard.0 {
         send_signal(pid, "STOP");
     }
-    (restic_pids, ssh_pids)
+    (guard, ssh_pids)
 }
 
 fn assert_no_sftp_locks_and_exclusive_ok(
@@ -1223,7 +1249,7 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let dir = root.join(&sub);
     let repo_dir = dir.join("repo");
     let src_dir = dir.join("src");
-    write_incompressible_dataset(&src_dir, 16, 1024 * 1024);
+    write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
 
     let server = SftpServerGuard::start(&dir.join("sshd"));
     let kh_paths = KnownHostsPaths::from_env().expect("known_hosts paths");
@@ -1281,9 +1307,9 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let cancel_run_id = client
         .start_backup(backup.id.as_str())
         .expect("start backup for cancel");
-    let (restic_pids_cancel, ssh_pids_cancel) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
+    let (paused_cancel, ssh_pids_cancel) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
     client.cancel_run(&cancel_run_id).expect("cancel SFTP run");
-    resume_restic(&restic_pids_cancel);
+    paused_cancel.resume();
     wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
         history_runs(&state_dir)
             .iter()
@@ -1320,9 +1346,9 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     let term_run_id = client
         .start_backup(backup.id.as_str())
         .expect("start backup for SIGTERM");
-    let (restic_pids_term, ssh_pids_term) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
+    let (paused_term, ssh_pids_term) = wait_and_pause_sftp_backup(&repo_dir, &repo_needle);
     send_signal(daemon.pid(), "TERM");
-    resume_restic(&restic_pids_term);
+    paused_term.resume();
     let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
     assert_eq!(
         status.code(),

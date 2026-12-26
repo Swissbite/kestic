@@ -577,7 +577,7 @@ fn seed_overdue_backup(
     let (cfg_path, state_dir) = daemon_paths(root, sub);
     let repo_dir = root.join(sub).join("repo");
     let src_dir = root.join(sub).join("src");
-    write_incompressible_dataset(&src_dir, 16, 1024 * 1024);
+    write_incompressible_dataset(&src_dir, 48, 1024 * 1024);
     let (dest, password) = seed_local_destination(root, &variant.bin, "Large", &repo_dir);
     let mut backup =
         Backup::new("Large", Source::folder(&src_dir), dest.id.clone()).expect("backup");
@@ -645,8 +645,27 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_and_marks_interrupted() {
                             && !processes_mentioning(&repo_text).is_empty()
                     },
                 );
+                struct PausedResticGuard(Vec<u32>);
+                impl Drop for PausedResticGuard {
+                    fn drop(&mut self) {
+                        for &pid in &self.0 {
+                            // Best-effort resume in case pdeathsig delivered SIGTERM while stopped;
+                            // SIGKILL terminated the daemon so -CONT lets restic handle the queued signal if still alive.
+                            drop(
+                                Command::new("kill")
+                                    .args(["-CONT", &pid.to_string()])
+                                    .stdout(Stdio::null())
+                                    .stderr(Stdio::null())
+                                    .status(),
+                            );
+                        }
+                    }
+                }
+
                 let restic_pids = processes_mentioning(&repo_text);
-                for &pid in &restic_pids {
+                assert!(!restic_pids.is_empty(), "precondition: restic runs");
+                let _paused = PausedResticGuard(restic_pids);
+                for &pid in &_paused.0 {
                     send_signal(pid, "STOP");
                 }
 
@@ -656,17 +675,7 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_and_marks_interrupted() {
                     child.try_wait().expect("try_wait")
                 })
                 .expect("daemon exits on SIGKILL");
-                for &pid in &restic_pids {
-                    // Best-effort resume in case pdeathsig delivered SIGTERM while stopped;
-                    // SIGKILL already terminated the child immediately.
-                    drop(
-                        Command::new("kill")
-                            .args(["-CONT", &pid.to_string()])
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .status(),
-                    );
-                }
+                drop(_paused);
 
                 wait_until_within(
                     Duration::from_secs(10),

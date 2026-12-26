@@ -36,7 +36,7 @@ package(kestic-daemon) & binary(it) & (
     test(/^m6_s11_secret_store_unlock::/) |
     test(/^m6_s33_gui_connection::/) |
     test(/^m6_s33_gui_events::/) |
-    test(/^dbus_lifecycle::cli_and_shell::/) |
+    (test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) |
     test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 )
 '''
@@ -56,7 +56,7 @@ package(kestic-test-support) |
     !test(/^m6_s11_secret_store_unlock::/) &
     !test(/^m6_s33_gui_connection::/) &
     !test(/^m6_s33_gui_events::/) &
-    !test(/^dbus_lifecycle::cli_and_shell::/) &
+    !(test(/^dbus_lifecycle::cli_and_shell::/) & !test(/^dbus_lifecycle::cli_and_shell::ac_m6_60_/)) &
     !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 ) |
 package(kestic-core) & binary(it) & (
