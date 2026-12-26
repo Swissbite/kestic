@@ -1009,7 +1009,7 @@ fn ac_m6_27_2_buttons_disabled_without_programs() {
 }
 
 /// AC-M6-49-1 (a), (b): remaining sites offer «Show Command» and show the restic command as
-/// Kestic starts it, without secrets, in English and German.
+/// Kestic starts it, without secrets, in English.
 #[test]
 fn ac_m6_49_1_remaining_sites_gui_smoke() {
     run_isolated_test(

@@ -3,13 +3,10 @@
 
 //! The buttons that open the System Settings modules for autostart and notifications.
 
-use super::qobject;
 use cxx_qt_lib::QString;
 use kestic_core::system_settings::{SettingsModule, settings_launch};
 use std::env;
 use std::process::{Command, Stdio};
-
-impl qobject::KesticApp {}
 
 impl crate::gui_helpers::GuiHelpersRust {
     pub(crate) fn system_settings_available(&self) -> bool {

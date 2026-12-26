@@ -180,7 +180,7 @@ done < <(cd "$root" && git grep -lE '"(README|ACCESSIBILITY|CONTRIBUTING|AGENTS)
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     case "$module" in
-        m5_gui_smoke | clippy_lints) continue ;;
+        clippy_lints) continue ;;
     esac
     check true "$(grep -qF "$module" <<< "$site_tests_block" && echo true || echo false)" \
         "AC-M6-14-2 (b): $file reads site/ and is in _site-tests"

@@ -223,7 +223,34 @@ printf '# src/smoke/removed.cpp\n  src/smoke/smoke_x.cpp  \n' > "$ws/gui/src/smo
 if ! "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "valid manifest.txt with comment and whitespace fails: $(cat "$tmp/out")"
 fi
-printf 'src/smoke/smoke_missing.cpp\n' >> "$ws/gui/src/smoke/manifest.txt"
+printf '#pragma once\n' > "$ws/gui/src/smoke/smoke_unlisted.h"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted gui/src/smoke/smoke_unlisted.h passes"
+elif ! grep -qF "gui/src/smoke/smoke_unlisted.h is missing from gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing header smoke_unlisted.h is not named: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_unlisted.h\n' >> "$ws/gui/src/smoke/manifest.txt"
+if ! "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "listed gui/src/smoke/smoke_unlisted.h fails: $(cat "$tmp/out")"
+fi
+printf '#pragma once\n' > "$ws/gui/src/smoke/extra.hpp"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted gui/src/smoke/extra.hpp passes"
+elif ! grep -qF "gui/src/smoke/extra.hpp is missing from gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing header extra.hpp is not named: $(cat "$tmp/out")"
+fi
+rm "$ws/gui/src/smoke/extra.hpp"
+printf 'src/smoke/missing.h\n' >> "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt header missing on disk passes"
+elif ! grep -qF "gui/src/smoke/missing.h in manifest.txt does not exist on disk" "$tmp/out"; then
+    fail "missing-on-disk header missing.h is not named: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsmoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt entry without src/smoke/ prefix passes"
+fi
+printf 'src/smoke/smoke_missing.cpp\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "manifest.txt entry missing from compilation database passes"
 fi
@@ -234,6 +261,22 @@ fi
 printf 'src/smoke/bogus.cc\n' > "$ws/gui/src/smoke/manifest.txt"
 if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
     fail "unknown extension in manifest.txt passes"
+fi
+
+# Header-only smoke directory without manifest.txt must fail.
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '#pragma once\n' > "$ws/gui/src/smoke/only.h"
+if run; then
+    fail "smoke/*.h without manifest.txt passes"
+fi
+
+# Workspace with zero header files passes cleanly under set -euo pipefail.
+new_workspace
+rm -f "$ws/gui/src/smoke_a.h"
+printf '%s\n' "$CLEAN_LOOP" > "$ws/gui/src/smoke_a.cpp"
+if ! run; then
+    fail "workspace with zero header files fails: $(cat "$tmp/out")"
 fi
 
 if [[ "$failures" -ne 0 ]]; then

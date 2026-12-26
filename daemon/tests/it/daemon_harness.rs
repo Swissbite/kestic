@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! Contract tests for the Wave 0 daemon integration test harness (`daemon/tests/it/common/`):
+//! Contract tests for the daemon integration test harness (`daemon/tests/it/common/`):
 //! module size limits, SPDX headers, `TestDaemon::Drop` guard, and fast scheduler ticks.
 
 use crate::common;
@@ -46,33 +46,27 @@ fn bus_name_owned(conn: &Connection, bus_name: &str) -> bool {
 }
 
 fn is_forbidden_daemon_drop(line: &str) -> bool {
-    let trimmed = line.trim();
-    if trimmed.starts_with("//") {
-        return false;
-    }
-    trimmed.contains("drop(daemon")
-        || trimmed.contains("drop(rig")
-        || trimmed.contains("drop(locked_daemon")
-        || trimmed.contains("drop(d_blk")
-        || trimmed.contains("drop(d_withdraw")
-        || trimmed.contains("drop(d_record")
+    let code = line.split("//").next().unwrap_or("").trim();
+    code.contains("drop(daemon")
+        || code.contains("drop(rig")
+        || code.contains("drop(smoke_rig")
+        || code.contains("drop(locked_daemon")
+        || code.contains("drop(d_blk")
+        || code.contains("drop(d_withdraw")
+        || code.contains("drop(d_record")
 }
 
 fn check_no_forbidden_drops(it_dir: &Path) -> Vec<String> {
     let mut hits = Vec::new();
-    for entry in fs::read_dir(it_dir).expect("read daemon/tests/it") {
-        let path = entry.expect("entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name == "daemon_harness.rs" {
+    for path in files_with_ext(it_dir, "rs") {
+        let rel = path.strip_prefix(it_dir).unwrap_or(&path);
+        if rel == Path::new("daemon_harness.rs") {
             continue;
         }
         let text = fs::read_to_string(&path).expect("read test file");
         for (idx, line) in text.lines().enumerate() {
             if is_forbidden_daemon_drop(line) {
-                hits.push(format!("{name}:{}: {}", idx + 1, line.trim()));
+                hits.push(format!("{}:{}: {}", rel.display(), idx + 1, line.trim()));
             }
         }
     }
@@ -118,6 +112,47 @@ fn daemon_common_files_respect_750_line_budget() {
         drops.is_empty(),
         "replace drop() on TestDaemon/DaemonRig with .stop():\n{}",
         drops.join("\n")
+    );
+}
+
+/// #835: `check_no_forbidden_drops` walks nested subdirectories, excludes only top-level
+/// `daemon_harness.rs`, reports relative paths, detects `drop(smoke_rig`, and ignores comments.
+#[test]
+fn check_no_forbidden_drops_scans_nested_subdirectories() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::create_dir_all(root.join("keys")).expect("mkdir keys");
+    fs::create_dir_all(root.join("sub")).expect("mkdir sub");
+    fs::write(root.join("daemon_harness.rs"), "fn t() { drop(daemon); }\n")
+        .expect("write top-level daemon_harness.rs");
+    fs::write(root.join("keys/sample.rs"), "fn t() { drop(daemon); }\n")
+        .expect("write keys/sample.rs");
+    fs::write(
+        root.join("sub/daemon_harness.rs"),
+        "fn t() { drop(smoke_rig); }\n",
+    )
+    .expect("write sub/daemon_harness.rs");
+    fs::write(
+        root.join("keys/clean.rs"),
+        "// drop(daemon);\nfn ok() { rig.daemon.stop(); // replaces drop(daemon)\n}\n",
+    )
+    .expect("write keys/clean.rs");
+
+    let hits = check_no_forbidden_drops(root);
+    assert_eq!(hits.len(), 2, "expected 2 hits, got: {hits:?}");
+    assert!(
+        hits.iter()
+            .any(|h| h.contains("keys/sample.rs") && h.contains("drop(daemon);")),
+        "missing keys/sample.rs hit in {hits:?}"
+    );
+    assert!(
+        hits.iter()
+            .any(|h| h.contains("sub/daemon_harness.rs") && h.contains("drop(smoke_rig);")),
+        "missing sub/daemon_harness.rs hit in {hits:?}"
+    );
+    assert!(
+        !hits.iter().any(|h| h.contains("keys/clean.rs")),
+        "comments must not trigger hits: {hits:?}"
     );
 }
 

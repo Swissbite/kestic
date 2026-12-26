@@ -24,7 +24,7 @@ description: Playbooks for splitting oversized Rust, QML, C++ smoke, and test fi
 
 ## Sub-`QObject` Extraction from `gui/src/backend.rs`
 
-- `gui/src/backend.rs` (`KesticApp`) sits close to the 1,500-line limit; method bodies already live in `gui/src/backend/<module>.rs`, leaving mostly `#[cxx_qt::bridge]` properties, signals, and `#[qinvokable]` signatures in `backend.rs`.
+- `gui/src/backend.rs` (`KesticApp`, ~974 lines after extracting helper invokables into the `GuiHelpers` singleton in `gui/src/gui_helpers.rs`) delegates method bodies to `gui/src/backend/<module>.rs`, leaving mostly `#[cxx_qt::bridge]` properties, signals, and `#[qinvokable]` signatures in `backend.rs`.
 - When moving cohesive state/actions out of `KesticApp` into a dedicated sub-`QObject`:
   1. **Flat bridge placement (`cxx-qt-build` 0.10 / `QTBUG-93443`):** Keep every `#[cxx_qt::bridge]` file directly under `gui/src/` (never in a subfolder) and register `.file("src/<bridge>.rs")` in `gui/build.rs` inside `CxxQtBuilder::new_qml_module(...)` — either as a dedicated flat bridge file (like `gui/src/build_info.rs`) or inside `gui/src/models.rs` (like `DestinationDraftState`).
   2. **`*Model` naming rule (`core/tests/it/spec_code_structure.rs`):** Every `type <Name>` ending in `Model` inside `gui/src/models.rs` must have its `pub struct <Name>Rust` and all `impl` blocks in `gui/src/<area>/<snake_case>.rs`. For non-list-model sub-`QObject` bridges placed in `gui/src/models.rs`, name them `*State` (not `*Model`, e.g. `DestinationDraftState` in `gui/src/destination/destination_input.rs`) or use a separate flat `gui/src/<bridge>.rs`.
@@ -32,13 +32,13 @@ description: Playbooks for splitting oversized Rust, QML, C++ smoke, and test fi
 
 ## Smoke Scene Splits (`gui/src/smoke/`)
 
-- Split growing C++ smoke scenes into topic-scoped files `gui/src/smoke/smoke_<milestone>_<topic>.cpp` (each `<= 1500` lines; shared helpers in `smoke_<milestone>_util.h`).
+- Split growing C++ smoke scenes into domain-named files `gui/src/smoke/smoke_<area>_<topic>.cpp` (each `<= 1500` lines; shared helpers in domain-scoped `smoke_*_util.h` / `smoke_common.h`).
 - Register every new `.cpp` and `.h` in `gui/src/smoke/manifest.txt` (read by `gui/build.rs` and `scripts/clazy.sh` so `rerun-if-changed`, test-harness compilation, and clazy cover them).
 - Wire dispatch via `NamedScenario` tables (never `if (scen == …)` chains) and identify smoke check failures via `(__FILE__, __LINE__)` macros rather than manual integer error-code ranges or runtime arithmetic (`test-support/tests/it/m6_s35_smoke_hygiene.rs`).
 
 ## `.config/nextest.toml` Sharding & Concurrency Groups
 
-- **`gui-smoke` (`max-threads = 4`, `priority = 50`):** Every `daemon/tests/it/*_gui_smoke.rs` module matches `test(/_gui_smoke::/)` automatically; add non-`_gui_smoke` tests that spawn the GUI binary explicitly to the `gui-smoke` override.
+- **`gui-smoke` (`max-threads = 4`, `priority = 50`):** Every `daemon/tests/it/*_gui_smoke.rs` and `*_gui_smoke/*.rs` module matches `test(/_gui_smoke::/)` automatically; add non-`_gui_smoke` tests that spawn the GUI binary explicitly to the `gui-smoke` override.
 - **`heavy-integration` (`max-threads = 4`):** All other `daemon/tests/it/` modules join `heavy-integration` automatically unless excluded. New heavy `core/tests/it/` integration modules ending in `_restic` join `heavy-integration` automatically via `test(/_restic::/)`; add any other heavy `core/tests/it/` modules (spawning `restic` or local test servers) as `test(/^<module>::/)` in the `heavy-integration` filter in `.config/nextest.toml`.
 - **Long-running & timing-sensitive tests:** Add modules with the slowest integration tests to the `priority = 50` override so they start first on their shard instead of straggling at the end; timing-sensitive main-thread gap tests (`dbus_responsiveness_gui_smoke::ac_m6_33_1_(window|edits|queries)`) use `threads-required = "num-cpus"` and `priority = 100`.
 - Adding new `test(/^<module>::/)` filters to `heavy-integration` or `gui-smoke` in `.config/nextest.toml` is explicitly permitted without level-3 review (`kestic-milestone-autonomy/SKILL.md` §5); other `.config/nextest.toml` edits (such as standalone `priority = 50` or `threads-required` overrides) remain level-3 protected paths.

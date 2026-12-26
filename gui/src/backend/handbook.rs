@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Handbook URL resolution and external browser opening for `KesticApp`.
+//! Handbook URL resolution and external browser opening for `GuiHelpers`.
 
-use super::qobject::KesticApp;
 use crate::qt_bridge::ffi::{has_open_popup_in_active_window, open_external_url, ui_languages};
 use cxx_qt_lib::QString;
 use kestic_core::docs::{
@@ -59,8 +58,6 @@ fn target_for_error_kind_str(error_kind: &str) -> DocTarget {
 fn target_for_connection_test_str(code: &str) -> Option<DocTarget> {
     ConnectionTestCode::parse(code).and_then(help_target_for_connection_test)
 }
-
-impl KesticApp {}
 
 impl crate::gui_helpers::GuiHelpersRust {
     /// Opens the handbook index in the browser; returns the resolved URL if no browser is

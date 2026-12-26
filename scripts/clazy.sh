@@ -87,6 +87,10 @@ if [[ ${#sources[@]} -eq 0 ]]; then
     exit 1
 fi
 
+# Every C and C++ header below gui/src/, by its path relative to gui/src/.
+mapfile -d '' headers < <(cd "$src" && find . -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.hh' \
+    -o -name '*.hxx' \) -printf '%P\0' | sort -z)
+
 manifest="$src/smoke/manifest.txt"
 if [[ -f "$manifest" ]]; then
     mapfile -t manifest_entries < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$manifest" | grep -vE '^(#|$)')
@@ -96,8 +100,8 @@ if [[ -f "$manifest" ]]; then
         exit 1
     fi
     for entry in "${manifest_entries[@]}"; do
-        if [[ "$entry" != *.cpp && "$entry" != *.h ]]; then
-            echo "clazy: unknown extension in gui/src/smoke/manifest.txt: $entry" >&2
+        if [[ "$entry" != src/smoke/*.cpp && "$entry" != src/smoke/*.h ]]; then
+            echo "clazy: invalid path or extension in gui/src/smoke/manifest.txt: $entry (expected src/smoke/*.cpp or src/smoke/*.h)" >&2
             exit 1
         fi
     done
@@ -110,33 +114,31 @@ if [[ -f "$manifest" ]]; then
         fi
     done
     for h in "${manifest_hs[@]}"; do
-        if [[ ! -f "$src/$h" ]]; then
+        if [[ ! -f "$src/$h" || -L "$src/$h" ]]; then
             echo "clazy: gui/src/$h in manifest.txt does not exist on disk" >&2
             exit 1
         fi
     done
     for s in "${sources[@]}"; do
-        if [[ "$s" == smoke/*.cpp ]] && ! printf '%s\n' "${manifest_cpps[@]}" | grep -qxF "$s"; then
+        if [[ "$s" == smoke/* ]] && ! printf '%s\n' "${manifest_cpps[@]}" | grep -qxF "$s"; then
             echo "clazy: gui/src/$s is missing from gui/src/smoke/manifest.txt" >&2
             exit 1
         fi
     done
     for h_disk in "${headers[@]}"; do
-        if [[ "$h_disk" == smoke/*.h ]] && ! printf '%s\n' "${manifest_hs[@]}" | grep -qxF "$h_disk"; then
+        if [[ "$h_disk" == smoke/* ]] && ! printf '%s\n' "${manifest_hs[@]}" | grep -qxF "$h_disk"; then
             echo "clazy: gui/src/$h_disk is missing from gui/src/smoke/manifest.txt" >&2
             exit 1
         fi
     done
-elif compgen -G "$src/smoke/*.cpp" > /dev/null; then
-    echo "clazy: gui/src/smoke/*.cpp exist but gui/src/smoke/manifest.txt is missing" >&2
+elif compgen -G "$src/smoke/*.cpp" > /dev/null || compgen -G "$src/smoke/*.h" > /dev/null; then
+    echo "clazy: gui/src/smoke/ files exist but gui/src/smoke/manifest.txt is missing" >&2
     exit 1
 fi
 
 # Diagnostics in headers count for the headers below gui/src/, also through the copies cxx-qt
 # compiles them from (…/include/kestic-gui/src/), but not for the code cxx-qt generates there.
 header_filter='^$'
-mapfile -d '' headers < <(cd "$src" && find . -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.hh' \
-    -o -name '*.hxx' \) -printf '%P\0' | sort -z)
 if [[ ${#headers[@]} -gt 0 ]]; then
     escaped="$(printf '%s\n' "${headers[@]}" | sed 's/[][\\.*^$|+?(){}]/\\&/g' | paste -sd '|')"
     header_filter="(^|/gui/|/include/kestic-gui/)src/($escaped)\$"

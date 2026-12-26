@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `GuiHelpers` QML singleton: stateless form, formatting, window, handbook, and validation helpers.
+//! `GuiHelpers` QML singleton: form, formatting, window, handbook, validation, and cache-backed helpers.
 
 #[cxx_qt::bridge]
 mod qobject {
