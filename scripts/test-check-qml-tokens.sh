@@ -561,6 +561,25 @@ QML
     expect_fail "#807: Button after $ identifier division" "V-04"
 
     make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    property var x: function() {} / 2; Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after function expression division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(s) { { let x = 1 } /`/.test(s) }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after nested statement block and regex with backtick" "V-04"
+
+    make_qml <<'QML'
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 Controls.Label { color: Kirigami.Theme.disabledTextColor }

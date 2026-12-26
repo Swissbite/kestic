@@ -90,7 +90,8 @@ def strip_comments_and_collect_allows(text: str):
     brace_is_expr: list[bool] = []
     last_ident = ""
     last_was_dot = False
-    last_was_stmt_hdr = False
+    last_was_stmt_hdr = True
+    pending_fn_expr = False
 
     REGEX_KEYWORDS = frozenset(
         (
@@ -252,7 +253,11 @@ def strip_comments_and_collect_allows(text: str):
                 regex_allowed = True
             else:
                 regex_allowed = False
-            last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
+            if not last_was_dot and ident in ("function", "class"):
+                pending_fn_expr = not last_was_stmt_hdr
+                last_was_stmt_hdr = True
+            else:
+                last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
             last_ident = "" if last_was_dot else ident
             last_was_dot = False
             i = j
@@ -307,14 +312,20 @@ def strip_comments_and_collect_allows(text: str):
             regex_allowed = is_cond
             last_was_stmt_hdr = is_cond
         elif ch == "{":
-            brace_is_expr.append(regex_allowed and not last_was_stmt_hdr)
+            is_expr = pending_fn_expr or (regex_allowed and not last_was_stmt_hdr)
+            pending_fn_expr = False
+            brace_is_expr.append(is_expr)
             regex_allowed = True
-            last_was_stmt_hdr = False
+            last_was_stmt_hdr = not is_expr
         elif ch == "}":
             is_expr = brace_is_expr.pop() if brace_is_expr else False
             regex_allowed = not is_expr
-            last_was_stmt_hdr = False
-        elif ch in "=[:,;!&|?~+-*%^<>":
+            last_was_stmt_hdr = not is_expr
+        elif ch == ";":
+            regex_allowed = True
+            last_was_stmt_hdr = True
+            pending_fn_expr = False
+        elif ch in "=[:,!&|?~+-*%^<>":
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == "]":
