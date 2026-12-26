@@ -817,7 +817,7 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
         .expect_err("persist_config must fail");
         assert!(
             matches!(err, KesticServiceErr::Internal(_)),
-            "expected persist_config I/O error, got {err:?}"
+            "expected persist_config I/O error"
         );
         guard.config_path = dir.path().join("config.toml");
     }
