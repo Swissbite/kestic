@@ -17,7 +17,7 @@ use common::isolation::{
     ResticVariant, latest_variant, restic_variants_all, run_isolated_test,
     run_isolated_test_with_keyring,
 };
-use common::key_flow::key_flow_code as zbus_key_flow_code;
+use common::restic_spy::key_flow_code as zbus_key_flow_code;
 use common::state_wait::{assert_dbus_error_name, wait_run_status};
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::recovery_kit::new_kit_passphrase;

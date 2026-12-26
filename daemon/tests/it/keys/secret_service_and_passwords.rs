@@ -11,8 +11,9 @@ use common::isolation::{
     find_kestic_binary, isolated_secret_store, latest_variant, restic_binaries_latest,
     run_isolated_test, run_isolated_test_with_keyring,
 };
-use common::revision::destination_revision;
-use common::state_wait::{assert_dbus_error_name, backup_summary, dest_summary, wait_for_state};
+use common::state_wait::{
+    assert_dbus_error_name, backup_summary, dest_summary, destination_revision, wait_for_state,
+};
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
@@ -52,7 +53,7 @@ fn kestic_cmd(args: &[&str]) -> Command {
 }
 
 fn rig(root: &Path, base: &str) -> DaemonRig {
-    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
+    common::daemon_rig::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 fn stored_password(dest: &Destination) -> Option<Vec<u8>> {

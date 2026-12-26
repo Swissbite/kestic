@@ -11,16 +11,14 @@ use common::daemon_rig::{TestDaemon, TestDaemonOpts, daemon_paths, spawn_test_da
 use common::fakes::{StdFakes, notifications_for};
 use common::fixtures::{
     LocalBackupFixture, RawSnapshot, add_folder_backup, add_local_backup, backup_dir,
-    connect_local_repo, seed_local_destination, write_incompressible_dataset,
+    connect_local_repo, seed_local_destination, serve, write_incompressible_dataset,
 };
 use common::isolation::{
     ResticVariant, latest_variant, restic_binaries_latest, restic_variants_all,
     restic_variants_latest, run_isolated_test, run_isolated_test_with_keyring,
 };
-use common::release::serve;
 use common::restic_spy::{ResticWrapper, restic_cmd, send_signal};
-use common::revision::UpdateNow;
-use common::state_wait::runtime_state;
+use common::state_wait::{UpdateNow, runtime_state};
 use common::{
     CapturedKesticSignal, KesticSignalCollector, find_kestic_binary, start_fake_notifications,
     start_fake_sni_watcher, wait_for_file,

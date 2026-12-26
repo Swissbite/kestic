@@ -34,7 +34,6 @@ const HEAVY_MARKERS: &[&str] = &[
     "ReleaseMock",
     "DelayedDaemon",
     "HeadlessKeyring",
-    "spawn_m3_daemon",
     "spawn_test_daemon",
     "restic_variants_",
     "latest_variant",
@@ -1443,5 +1442,17 @@ fn nextest_guard_discovers_gui_pdeathsig_spawn_test_daemon_and_skips_deb_packagi
     assert!(
         real.iter().all(|t| t.module != "deb_packaging"),
         "real workspace excludes top-level deb_packaging.rs"
+    );
+}
+
+#[test]
+fn heavy_markers_drops_legacy_spawn_m3_daemon_shim() {
+    assert!(
+        !HEAVY_MARKERS.contains(&"spawn_m3_daemon"),
+        "legacy spawn_m3_daemon marker must be removed"
+    );
+    assert!(
+        HEAVY_MARKERS.contains(&"spawn_test_daemon"),
+        "canonical spawn_test_daemon marker must remain"
     );
 }

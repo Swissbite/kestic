@@ -14,9 +14,8 @@ use common::isolation::{
     find_kestic_binary, isolated_secret_store, restic_variants_all, restic_variants_latest,
     run_isolated_test,
 };
-use common::revision::UpdateNow;
 use common::run_isolated_test_planted;
-use common::state_wait::{assert_dbus_error_name, dbus_error_kind};
+use common::state_wait::{UpdateNow, assert_dbus_error_name, dbus_error_kind};
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;

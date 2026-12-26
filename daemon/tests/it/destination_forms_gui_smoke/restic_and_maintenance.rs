@@ -7,8 +7,8 @@
 use crate::common;
 use common::daemon_rig::{DaemonRig, GuiSmokeRig};
 use common::fakes::{FakeSetup, FakeUDisks2Filesystem, FakeUDisks2Handle, StdFakes};
+use common::fixtures::{serve, trust};
 use common::isolation::latest_variant;
-use common::release::{serve, trust};
 use common::state_wait::wait_for_state;
 use common::{
     SYSTEM_PROGRAMS_DIR, find_kestic_binary, run_isolated_test,

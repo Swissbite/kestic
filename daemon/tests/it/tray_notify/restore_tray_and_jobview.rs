@@ -9,13 +9,13 @@ use crate::common;
 use common::daemon_rig::DaemonRig;
 use common::fakes::{FakeJobViewHandle, FakeJobViewRecorder, JobDestFields, StdFakes};
 use common::fixtures::{
-    LocalBackupFixture, RawSnapshot, connect_local_repo, small_tree, write_snapshot,
+    LocalBackupFixture, RawSnapshot, connect_local_repo, set_daemon_language, small_tree,
+    write_snapshot,
 };
 use common::isolation::{
     ResticVariant, latest_variant, restic_binaries_latest, restic_variants_latest,
     run_isolated_test,
 };
-use common::po_translator::set_daemon_language;
 use common::restore_fixture::RestoreFixture;
 use common::state_wait::{backup_summary, wait_for_state};
 use common::{
@@ -1288,6 +1288,7 @@ fn cancel_arrives(view: &JobViewHandle, fake: &FakeJobViewHandle, delay: Duratio
             calls.fetch_add(1, Ordering::SeqCst);
         })
     };
+    // quiet window: stagger cancel arrival (0..=50 ms) across watcher lifetime
     thread::sleep(delay);
     fake.emit_cancel_requested();
     try_poll_every(Duration::from_secs(1), Duration::from_millis(5), || {

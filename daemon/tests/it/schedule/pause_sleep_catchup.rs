@@ -16,9 +16,9 @@ use common::fakes::{
 use common::fixtures::{LocalBackupFixture, connect_rest_repo, seed_local_destination};
 use common::isolation::{ResticVariant, latest_variant, restic_variants_latest, run_isolated_test};
 use common::restic_spy::ResticWrapper;
-use common::revision::UpdateNow;
 use common::state_wait::{
-    assert_dbus_error_name, backup_summary, count_runs, dest_summary, executed_runs, wait_for_state,
+    UpdateNow, assert_dbus_error_name, backup_summary, count_runs, dest_summary, executed_runs,
+    wait_for_state,
 };
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};

@@ -8,8 +8,7 @@ use crate::common;
 use common::daemon_rig::DaemonRig;
 use common::fakes::{FakeSetup, StdFakes};
 use common::isolation::latest_variant;
-use common::revision::UpdateNow;
-use common::state_wait::{backup_summary, wait_for_state};
+use common::state_wait::{UpdateNow, backup_summary, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
@@ -863,7 +862,7 @@ fn ac_m7_702_2_ctrl_r_and_f5_refresh() {
 }
 
 fn rig(root: &Path) -> DaemonRig {
-    common::rigs::start_gui_rig(root)
+    common::daemon_rig::start_gui_rig(root)
 }
 
 /// A folder `name` below `root` with a fake of each program in `programs`; each start appends
@@ -1017,7 +1016,7 @@ fn ac_m6_49_1_remaining_sites_gui_smoke() {
         "ac_m6_49_1_remaining_sites_gui_smoke",
         "KESTIC_M6_49_1_INNER",
         |root| {
-            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+            let smoke_rig = common::daemon_rig::GuiSmokeRig::start_with(
                 root,
                 datetime!(2026-12-02 10:00:00 UTC),
                 |o| o.enable_scheduler = false,

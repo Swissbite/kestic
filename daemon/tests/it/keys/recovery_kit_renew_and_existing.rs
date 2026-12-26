@@ -16,7 +16,7 @@ use common::isolation::{
     isolated_secret_store, latest_variant, restic_variants_all, restic_variants_latest,
     run_isolated_test,
 };
-use common::key_flow::{key_flow_code, logging_restic};
+use common::restic_spy::{key_flow_code, logging_restic};
 use common::state_wait::{
     CapturedKesticSignal, KesticSignalCollector, assert_dbus_error_name, dbus_error_kind,
     dest_summary, wait_for_state,

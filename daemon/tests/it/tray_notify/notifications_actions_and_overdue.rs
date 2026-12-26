@@ -8,11 +8,10 @@ use crate::common;
 
 use common::daemon_rig::{DaemonRig, TestDaemonOpts, TickClock, daemon_paths, spawn_test_daemon};
 use common::fakes::{StdFakes, notifications_for, wait_for_notifications};
-use common::fixtures::{LocalBackupFixture, seed_local_destination};
+use common::fixtures::{LocalBackupFixture, seed_local_destination, set_daemon_language};
 use common::isolation::{
     isolated_kestic_helper, isolated_secret_store, latest_variant, run_isolated_test,
 };
-use common::po_translator::set_daemon_language;
 use common::state_wait::{backup_summary, dest_summary, wait_for_state};
 use common::{
     CapturedKesticSignal, CapturedNotification, KesticSignalCollector, NotificationCapture,

@@ -12,9 +12,9 @@ use common::fixtures::small_tree;
 use common::isolation::{
     ResticVariant, isolated_secret_store, latest_variant, restic_variants_all, run_isolated_test,
 };
-use common::revision::{backup_revision, destination_revision};
 use common::state_wait::{
-    assert_dbus_error_name, backup_summary, dest_summary, wait_for_state, wait_run_status,
+    assert_dbus_error_name, backup_revision, backup_summary, dest_summary, destination_revision,
+    wait_for_state, wait_run_status,
 };
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;

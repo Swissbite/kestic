@@ -6,11 +6,10 @@
 //! Qt animation-driver race watchdog smoke tests.
 
 use crate::common;
-use common::daemon_rig::DaemonRig;
+use common::daemon_rig::{DaemonRig, GuiSmokeRig as Rig};
 use common::fakes::StdFakes;
 use common::fixtures::{RawSnapshot, add_local_destination, write_snapshot};
 use common::isolation::latest_variant;
-use common::rigs::GuiSmokeRig as Rig;
 use common::state_wait::{backup_summary, no_run_conditions, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{Backup, Destination, RunStatus};
@@ -581,7 +580,7 @@ fn ac_m15_787_wrapped_tooltip_dark_shadow_and_exclusivity() {
         "ac_m15_787_wrapped_tooltip_dark_shadow_and_exclusivity",
         "KESTIC_M15_787_GUI_INNER",
         |root| {
-            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
+            let smoke_rig = common::daemon_rig::GuiSmokeRig::start_with(
                 root,
                 datetime!(2026-12-01 13:00:00 UTC),
                 |o| {
@@ -631,7 +630,7 @@ fn ac_m15_787_wrapped_tooltip_dark_shadow_and_exclusivity() {
             ];
 
             for (layout, lang, dark, shot_name) in cases {
-                common::po_translator::set_daemon_language(lang);
+                common::fixtures::set_daemon_language(lang);
                 set_dark_theme(&iso.cfg, dark);
                 let rel_shot = format!("target/smoke-artifacts/{shot_name}");
                 remove_smoke_png(&rel_shot);

@@ -5,6 +5,7 @@
 //! port and bus name), and polls instead of fixed sleeps in the Rust tests.
 
 use kestic_test_support::process::{KillOnDrop, is_process_alive, output_within};
+use kestic_test_support::source_texts::mask_rust_and_collect_line_comments;
 use kestic_test_support::wait::{poll_within, try_poll_within, wait_until_within};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
@@ -261,6 +262,7 @@ fn ac_m6_35_2_guards_and_listed_tests_use_kill_on_drop() {
     for rel in [
         "daemon/tests/it/dbus_lifecycle/autostart_watch_pdeathsig.rs",
         "daemon/tests/it/tray_notify/tray_and_menus.rs",
+        "daemon/tests/it/schedule/locks_and_exit_codes.rs",
         "core/tests/it/restic/errors_and_locks_restic.rs",
     ] {
         let text = fs::read_to_string(workspace_root().join(rel)).expect("read test");
@@ -314,52 +316,133 @@ fn ac_m6_35_3_shared_helpers_are_defined_once_in_test_support() {
     );
 }
 
-/// Fixed sleeps of at least 200 ms in `text` as `(line number, milliseconds, marked)`: `marked`
-/// when a `// quiet window` comment stands on the line or one of the three lines above. The
-/// duration may follow on the next line; `_` in the number is allowed.
-fn long_sleeps(text: &str) -> Vec<(usize, u64, bool)> {
-    let lines: Vec<&str> = text.lines().collect();
+fn compact_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn parse_u64_digits(raw: &str) -> Option<u64> {
+    let clean: String = raw.trim().chars().filter(|c| *c != '_').collect();
+    if clean.is_empty() || !clean.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(clean.parse::<u64>().unwrap_or(u64::MAX))
+}
+
+fn literal_duration_ms(arg: &str) -> Option<u64> {
+    let compact: String = arg.chars().filter(|c| !c.is_whitespace()).collect();
+    let trimmed = compact.strip_suffix(',').unwrap_or(&compact);
+    let rest = trimmed
+        .strip_prefix("std::time::")
+        .or_else(|| trimmed.strip_prefix("core::time::"))
+        .unwrap_or(trimmed);
+    let rest = rest.strip_prefix("Duration::")?;
+    for (prefix, unit_ms) in [
+        ("from_hours(", 3_600_000u64),
+        ("from_mins(", 60_000u64),
+        ("from_secs(", 1_000u64),
+        ("from_millis(", 1u64),
+    ] {
+        if let Some(inner) = rest.strip_prefix(prefix).and_then(|s| s.strip_suffix(')')) {
+            return parse_u64_digits(inner).map(|n| n.saturating_mul(unit_ms));
+        }
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_micros(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return parse_u64_digits(inner).map(|n| n / 1_000);
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_nanos(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return parse_u64_digits(inner).map(|n| n / 1_000_000);
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_secs_f32(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let clean: String = inner.chars().filter(|c| *c != '_').collect();
+        let secs = clean.parse::<f32>().ok()?;
+        if !secs.is_finite() || secs < 0.0 {
+            return None;
+        }
+        return Some(if secs >= 0.2_f32 { 200 } else { 0 });
+    }
+    if let Some(inner) = rest
+        .strip_prefix("from_secs_f64(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let clean: String = inner.chars().filter(|c| *c != '_').collect();
+        let secs = clean.parse::<f64>().ok()?;
+        if !secs.is_finite() || secs < 0.0 {
+            return None;
+        }
+        return Some(if secs >= 0.2_f64 { 200 } else { 0 });
+    }
+    if let Some(inner) = rest.strip_prefix("new(").and_then(|s| s.strip_suffix(')')) {
+        let mut parts = inner.split(',');
+        let secs = parse_u64_digits(parts.next()?)?;
+        let nanos = parse_u64_digits(parts.next()?)?;
+        if parts.next().is_some() {
+            return None;
+        }
+        return Some(secs.saturating_mul(1_000).saturating_add(nanos / 1_000_000));
+    }
+    None
+}
+
+/// Fixed sleeps of at least 200 ms and non-literal sleep arguments (constants, variables, fields,
+/// calls) in `text` as `(line number, detail, marked)`: `marked` when a real `// quiet window`
+/// comment stands on the line or one of the three lines above.
+fn long_sleeps(text: &str) -> Vec<(usize, String, bool)> {
+    let (masked, line_comments) = mask_rust_and_collect_line_comments(text);
+    let bytes = masked.as_bytes();
     let mut out = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        for (at, _) in line.match_indices("sleep(") {
-            let mut rest = line[at + "sleep(".len()..].trim_start().to_string();
-            if rest.is_empty() {
-                rest = lines
-                    .get(i + 1)
-                    .copied()
-                    .unwrap_or_default()
-                    .trim_start()
-                    .to_string();
+    for (at, _) in masked.match_indices("sleep") {
+        let prev_ok = at == 0 || (!bytes[at - 1].is_ascii_alphanumeric() && bytes[at - 1] != b'_');
+        if !prev_ok {
+            continue;
+        }
+        let mut j = at + "sleep".len();
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if bytes.get(j) != Some(&b'(') {
+            continue;
+        }
+        let after_open = j + 1;
+        let next_non_ws = masked[after_open..].chars().next();
+        if next_non_ws.is_some_and(|c| c == ')') {
+            continue;
+        }
+        let mut depth = 1usize;
+        let mut k = after_open;
+        while k < bytes.len() && depth > 0 {
+            match bytes[k] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
             }
-            let rest = rest
-                .trim_start_matches("std::time::")
-                .trim_start_matches("Duration::");
-            let units: [(&str, u64); 3] = [
-                ("from_mins(", 60_000),
-                ("from_secs(", 1000),
-                ("from_millis(", 1),
-            ];
-            let Some((unit, digits)) = units
-                .iter()
-                .find_map(|(prefix, unit)| rest.strip_prefix(prefix).map(|r| (*unit, r)))
-            else {
-                continue;
-            };
-            let digits: String = digits
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '_')
-                .filter(char::is_ascii_digit)
-                .collect();
-            let Ok(n) = digits.parse::<u64>() else {
-                continue;
-            };
-            let ms = n * unit;
+            k += 1;
+        }
+        if depth != 0 {
+            continue;
+        }
+        let arg = masked[after_open..k - 1].trim();
+        if arg.is_empty() {
+            continue;
+        }
+        let line_idx = masked[..at].bytes().filter(|&b| b == b'\n').count();
+        let marked = line_comments[line_idx.saturating_sub(3)..=line_idx]
+            .iter()
+            .any(|c| c.contains("// quiet window"));
+        if let Some(ms) = literal_duration_ms(arg) {
             if ms >= 200 {
-                let marked = lines[i.saturating_sub(3)..=i]
-                    .iter()
-                    .any(|l| l.contains("// quiet window"));
-                out.push((i + 1, ms, marked));
+                out.push((line_idx + 1, format!("{ms} ms"), marked));
             }
+        } else {
+            out.push((line_idx + 1, compact_ws(arg), marked));
         }
     }
     out
@@ -393,14 +476,15 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
         );
     }
 
-    // (c) every other fixed sleep of 200 ms or more is a declared quiet window; the rest poll
+    // (c) every other fixed sleep of 200 ms or more (or non-literal sleep argument) is a
+    // declared quiet window.
     let unmarked: Vec<String> = sources
         .iter()
         .flat_map(|s| {
             long_sleeps(&s.text)
                 .into_iter()
                 .filter(|&(_, _, marked)| !marked)
-                .map(|(line, ms, _)| format!("{}:{line}: {ms} ms", s.rel))
+                .map(|(line, detail, _)| format!("{}:{line}: {detail}", s.rel))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -409,6 +493,84 @@ fn ac_m6_35_4_rust_tests_poll_instead_of_sleeping() {
         "fixed sleeps without a `// quiet window` comment (poll instead):\n{}",
         unmarked.join("\n")
     );
+}
+
+#[test]
+fn long_sleeps_flags_identifier_and_constant_arguments_without_quiet_window() {
+    // Plain constant / variable / field / path arguments without a quiet window are flagged.
+    for snippet in [
+        "thread::sleep(IDLE_WINDOW);",
+        "std::thread::sleep(my_delay);",
+        "thread::sleep(common::WAIT_DUR);",
+        "std::thread::sleep(self.delay);",
+        "thread::sleep(self.cfg.delay);",
+        "sleep(BLOCKED);",
+        "thread::sleep(get_delay());",
+        "thread::sleep (BLOCKED);",
+        "thread::sleep(\n    BLOCKED,\n);",
+        "thread::sleep(\n    // explanation\n    BLOCKED,\n);",
+        "thread::sleep(\n    Duration::from_millis(\n        DELAY_MS,\n    ),\n);",
+        "thread::sleep(Duration::from_millis(self.delay_ms));",
+        "thread::sleep(core::time::Duration::from_secs(DELAY));",
+        "thread::sleep(Duration::from_hours(1));",
+        "thread::sleep(Duration::from_micros(500_000));",
+        "thread::sleep(Duration::from_nanos(500_000_000));",
+        "thread::sleep(Duration::from_secs_f64(0.5));",
+        "thread::sleep(Duration::new(1, 0));",
+        "thread::sleep(Duration::from_secs(99999999999999999));",
+        "thread::sleep(Duration::from_millis(200));",
+        r#"let s = "\\\""; thread::sleep(BLOCKED);"#,
+        "let c = '\\''; let _s: &'static str = \"x\"; thread::sleep(BLOCKED);",
+        "let _ = \"// quiet window\";\nthread::sleep(BLOCKED);",
+        "m!('a '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('r\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('br\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('cr\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('r#r\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(r#r\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(r#br\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(r#cr\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(#r\"\\\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(#br\"\\\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(#r#\"\\\"#);\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(r#r#r\"\\\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!('r#r#r\"\\\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "m!(#r#br\"\\\"\");\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "let _ = ('\\u{0_0_0_0_4_1}', '\"');\nstd::thread::sleep(std::time::Duration::from_secs(60));\nlet _ = \"end\";",
+        "thread::sleep(Duration::from_secs_f32(0.199999999));",
+    ] {
+        let found = long_sleeps(snippet);
+        assert!(
+            found.iter().any(|&(_, _, marked)| !marked),
+            "expected unmarked sleep finding for:\n{snippet}\ngot: {found:?}"
+        );
+    }
+
+    // Marked quiet windows are recognized as marked.
+    let marked = long_sleeps("// quiet window: intentional delay\nthread::sleep(IDLE_WINDOW);");
+    assert_eq!(marked.len(), 1, "marked quiet window: {marked:?}");
+    assert!(marked[0].2, "marked flag should be true: {marked:?}");
+
+    // Short literals, comments, string literals (incl. raw strings), and non-sleep names pass.
+    for clean in [
+        "thread::sleep(Duration::from_millis(50));",
+        "thread::sleep(Duration::from_micros(50_000));",
+        "thread::sleep(Duration::from_nanos(50_000_000));",
+        "thread::sleep(Duration::from_secs_f64(0.05));",
+        "logind.emit_prepare_for_sleep(true);",
+        "process_is_sleep(pid);",
+        "// thread::sleep(BLOCKED);",
+        "/* /* nested */ thread::sleep(BLOCKED); */",
+        "let s = \"thread::sleep(BLOCKED)\";",
+        "let s = r#\"time.sleep(BLOCKED)\"#;",
+        "let s = br##\"sleep(BLOCKED)\"##;",
+    ] {
+        assert!(
+            long_sleeps(clean).is_empty(),
+            "expected no sleep finding for:\n{clean}\ngot: {:?}",
+            long_sleeps(clean)
+        );
+    }
 }
 
 /// Issue #180, item 5: the child of an isolated test that hangs is killed after its limit:

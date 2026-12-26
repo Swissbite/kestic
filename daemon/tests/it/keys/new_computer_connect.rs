@@ -15,8 +15,7 @@ use common::isolation::{
     run_isolated_test_with_keyring,
 };
 use common::restic_spy::restic_repo_cmd;
-use common::revision::UpdateNow;
-use common::state_wait::{assert_dbus_error_name, dbus_error_kind, wait_run_status};
+use common::state_wait::{UpdateNow, assert_dbus_error_name, dbus_error_kind, wait_run_status};
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::password::is_acceptable_password;

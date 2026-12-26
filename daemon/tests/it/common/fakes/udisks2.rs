@@ -139,6 +139,7 @@ fn maybe_delay(state: &Arc<Mutex<FakeUDisks2State>>, key: &str) {
         .get(key)
         .copied();
     if let Some(d) = delay {
+        // quiet window: intentional fault-injection delay for FakeUDisks2
         std::thread::sleep(d);
     }
 }

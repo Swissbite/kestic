@@ -1175,7 +1175,7 @@ fn ac_m6_40_7_new_day_renames_the_next_backup() {
         "ac_m6_40_7_new_day_renames_the_next_backup",
         "KESTIC_M6_40_7_MIDNIGHT_INNER",
         |root| {
-            common::po_translator::set_daemon_language("en");
+            common::fixtures::set_daemon_language("en");
             let fakes = StdFakes::start();
             let variant = latest_variant();
             let sub = variant.sub("TrayTimesMidnight");

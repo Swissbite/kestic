@@ -29,24 +29,3 @@ pub use isolation::{
 pub use state_wait::{
     CapturedKesticSignal, KesticSignalCollector, wait_for_bus_name_released, wait_for_file,
 };
-
-// Temporary transition re-exports for legacy module paths (removed in Wave 5).
-pub mod rigs {
-    pub use super::daemon_rig::{GuiSmokeRig, start_gui_rig, start_on_request_rig};
-}
-
-pub mod key_flow {
-    pub use super::restic_spy::{key_flow_code, logging_restic};
-}
-
-pub mod revision {
-    pub use super::state_wait::{UpdateNow, backup_revision, destination_revision};
-}
-
-pub mod release {
-    pub use super::fixtures::{serve, trust};
-}
-
-pub mod po_translator {
-    pub use super::fixtures::set_daemon_language;
-}

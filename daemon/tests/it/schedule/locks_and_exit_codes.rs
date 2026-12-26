@@ -20,9 +20,8 @@ use common::isolation::{
     restic_variants_latest, run_isolated_test,
 };
 use common::restic_spy::{hold_repo_lock, restic_repo_cmd, send_signal};
-use common::revision::UpdateNow;
 use common::state_wait::{
-    assert_dbus_error_name, backup_summary, count_runs, dest_summary, runtime_state,
+    UpdateNow, assert_dbus_error_name, backup_summary, count_runs, dest_summary, runtime_state,
     wait_for_backoff_attempt, wait_for_state,
 };
 use kestic_core::clock::FakeClock;

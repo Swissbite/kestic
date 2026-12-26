@@ -14,8 +14,7 @@ use common::isolation::{
     ResticVariant, VersionDependent, latest_variant, restic_variants_all, restic_variants_latest,
 };
 use common::restic_spy::ResticWrapper;
-use common::revision::UpdateNow;
-use common::state_wait::assert_dbus_error_name;
+use common::state_wait::{UpdateNow, assert_dbus_error_name};
 use common::{isolated_secret_store, run_isolated_test, run_isolated_test_with_keyring};
 use kestic_core::destination::generic::EnvVar;
 use kestic_core::destination::sftp::KnownHostsPaths;

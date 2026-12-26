@@ -10,8 +10,7 @@ use crate::common;
 use common::daemon_rig::{DaemonRig, TestDaemonOpts, spawn_test_daemon, start_on_request_rig};
 use common::fixtures::connect_rest_repo;
 use common::isolation::{isolated_secret_store, latest_variant, run_isolated_test};
-use common::revision::{backup_revision, destination_revision};
-use common::state_wait::assert_dbus_error_name;
+use common::state_wait::{assert_dbus_error_name, backup_revision, destination_revision};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule, TimeOfDay,
 };

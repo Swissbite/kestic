@@ -16,8 +16,7 @@ use common::isolation::{
     ResticVariant, VersionDependent, latest_variant, restic_variants_all, restic_variants_latest,
 };
 use common::restic_spy::ResticWrapper;
-use common::revision::UpdateNow;
-use common::state_wait::{assert_dbus_error_name, wait_for_state};
+use common::state_wait::{UpdateNow, assert_dbus_error_name, wait_for_state};
 use common::{isolated_secret_store, run_isolated_test};
 use kestic_core::config::AppConfig;
 use kestic_core::destination::repo_identity::RepositoryId;

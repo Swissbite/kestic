@@ -982,6 +982,7 @@ impl JournalReader for DelayedJournal {
         _since: OffsetDateTime,
         _max_lines: usize,
     ) -> Result<JournalOutput, String> {
+        // quiet window: intentional slow JournalReader delay
         std::thread::sleep(self.delay);
         Ok(JournalOutput {
             lines: self.lines.clone(),
