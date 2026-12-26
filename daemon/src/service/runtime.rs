@@ -161,11 +161,12 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
         guard.build_state_and_tray()
     };
 
-    let core_for_about = Arc::clone(&core);
+    let core_for_about = Arc::downgrade(&core);
     // Opening the menu shows the cached availability at once; a check that is due runs in the
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            let core_for_about = core_for_about.upgrade()?;
             if core_for_about.lock_unpoisoned().stopping() {
                 return None;
             }
