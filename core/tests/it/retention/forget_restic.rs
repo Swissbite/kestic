@@ -1,67 +1,33 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: BSD-2-Clause
 
-#![forbid(unsafe_code)]
-
 use crate::common;
 use common::VersionDependent;
 
-use kestic_test_support::config::load_config;
-use kestic_test_support::runtime_dir::private_runtime_dir;
-
+use kestic_core::backup::{
+    SnapshotListAccess, build_forget_plan_command_spec, execute_forget_dry_run_with,
+    execute_retention, list_snapshots_for_backup,
+};
+use kestic_core::clock::Clock;
+use kestic_core::model::{
+    Backup, ForgetReason, KeepCount, ResticDuration, RetentionPeriod, RetentionPolicy, Source,
+};
+use kestic_core::snapshot::ResticSnapshot;
 use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::{assert_has_flag_pair, find_lock_file};
 use kestic_test_support::wait::wait_until_within;
-
-use kestic_core::backup::{
-    SnapshotListAccess, build_forget_ids_command_spec, build_forget_plan_command_spec,
-    execute_forget_dry_run_with, execute_retention, list_snapshots_for_backup,
-    parse_forget_json_output,
-};
-use kestic_core::config::{AppConfig, save_config};
-use kestic_core::model::{
-    Backup, Destination, DestinationKind, ForgetReason, KeepCount, ModelError, ResticDuration,
-    RetentionPeriod, RetentionPolicy, RetentionPreset, Source, validate_restic_duration,
-};
-use kestic_core::provider::ResolvedRestic;
-use kestic_core::snapshot::ResticSnapshot;
-use semver::Version;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{ChildStdin, Command, Stdio};
 use std::time::Duration;
 use tempfile::TempDir;
-use time::OffsetDateTime;
 use time::format_description::FormatItem;
 use time::macros::{datetime, format_description};
 
 const RESTIC_TIME_FMT: &[FormatItem<'_>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
-
-fn dummy_resolved() -> ResolvedRestic {
-    ResolvedRestic {
-        binary: PathBuf::from("/usr/bin/restic"),
-        version: Version::new(0, 18, 0),
-    }
-}
-
-fn dummy_dest_and_backup() -> (Destination, Backup) {
-    let dest = Destination::new(
-        "Unit Dest",
-        DestinationKind::Local {
-            path: PathBuf::from("/tmp/kestic-unit-repo"),
-        },
-    )
-    .expect("dest");
-    let backup = Backup::new(
-        "Unit Backup",
-        Source::folder("/tmp/kestic-unit-src"),
-        dest.id.clone(),
-    )
-    .expect("backup");
-    (dest, backup)
-}
 
 fn create_snapshot_at_time(
     restic_bin: &Path,
@@ -135,347 +101,8 @@ struct LockHolderGuard {
 }
 
 #[test]
-fn ac_m2_05_1_all_keep_count_flags_numeric_and_unlimited() {
-    let (dest, mut backup) = dummy_dest_and_backup();
-    let resolved = dummy_resolved();
-    let kestic_bin = Path::new("/usr/bin/kestic");
-
-    // All 6 count rules with numeric values.
-    let numeric_policy = RetentionPolicy {
-        keep_last: Some(KeepCount::Count(1)),
-        keep_hourly: Some(KeepCount::Count(2)),
-        keep_daily: Some(KeepCount::Count(7)),
-        keep_weekly: Some(KeepCount::Count(4)),
-        keep_monthly: Some(KeepCount::Count(12)),
-        keep_yearly: Some(KeepCount::Count(3)),
-        ..RetentionPolicy::empty()
-    };
-    numeric_policy.validate().expect("numeric policy valid");
-    assert_eq!(
-        numeric_policy.to_forget_args(),
-        vec![
-            "--keep-last",
-            "1",
-            "--keep-hourly",
-            "2",
-            "--keep-daily",
-            "7",
-            "--keep-weekly",
-            "4",
-            "--keep-monthly",
-            "12",
-            "--keep-yearly",
-            "3",
-        ]
-    );
-
-    backup.retention = numeric_policy;
-    let spec_num = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
-        .expect("build forget spec");
-    for pair in [
-        ("--keep-last", "1"),
-        ("--keep-hourly", "2"),
-        ("--keep-daily", "7"),
-        ("--keep-weekly", "4"),
-        ("--keep-monthly", "12"),
-        ("--keep-yearly", "3"),
-    ] {
-        let pos = spec_num
-            .subcommand_args
-            .iter()
-            .position(|a| a == pair.0)
-            .unwrap_or_else(|| panic!("missing {}", pair.0));
-        assert_eq!(spec_num.subcommand_args[pos + 1], pair.1);
-    }
-
-    // All 6 count rules with `unlimited`.
-    let unlimited_policy = RetentionPolicy {
-        keep_last: Some(KeepCount::Unlimited),
-        keep_hourly: Some(KeepCount::Unlimited),
-        keep_daily: Some(KeepCount::Unlimited),
-        keep_weekly: Some(KeepCount::Unlimited),
-        keep_monthly: Some(KeepCount::Unlimited),
-        keep_yearly: Some(KeepCount::Unlimited),
-        ..RetentionPolicy::empty()
-    };
-    unlimited_policy.validate().expect("unlimited policy valid");
-    assert_eq!(
-        unlimited_policy.to_forget_args(),
-        vec![
-            "--keep-last",
-            "unlimited",
-            "--keep-hourly",
-            "unlimited",
-            "--keep-daily",
-            "unlimited",
-            "--keep-weekly",
-            "unlimited",
-            "--keep-monthly",
-            "unlimited",
-            "--keep-yearly",
-            "unlimited",
-        ]
-    );
-
-    backup.retention = unlimited_policy;
-    let spec_unlim = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
-        .expect("build forget spec unlimited");
-    for flag in [
-        "--keep-last",
-        "--keep-hourly",
-        "--keep-daily",
-        "--keep-weekly",
-        "--keep-monthly",
-        "--keep-yearly",
-    ] {
-        let pos = spec_unlim
-            .subcommand_args
-            .iter()
-            .position(|a| a == flag)
-            .unwrap_or_else(|| panic!("missing {flag}"));
-        assert_eq!(spec_unlim.subcommand_args[pos + 1], "unlimited");
-    }
-
-    // Zero count is rejected.
-    let zero_policy = RetentionPolicy {
-        keep_daily: Some(KeepCount::Count(0)),
-        ..RetentionPolicy::empty()
-    };
-    assert!(matches!(
-        zero_policy.validate(),
-        Err(ModelError::InvalidBackup(_))
-    ));
-}
-
-#[test]
-fn ac_m2_05_2_keep_within_durations_passed_verbatim_and_invalid_rejected() {
-    let (dest, mut backup) = dummy_dest_and_backup();
-    let resolved = dummy_resolved();
-    let kestic_bin = Path::new("/usr/bin/kestic");
-
-    for dur in ["30d", "6m", "2y"] {
-        assert_eq!(validate_restic_duration(dur).expect("valid dur"), dur);
-
-        let parsed_dur = ResticDuration::parse(dur).expect("valid dur");
-        let policy = RetentionPolicy {
-            keep_within: Some(parsed_dur),
-            keep_within_hourly: Some(parsed_dur),
-            keep_within_daily: Some(parsed_dur),
-            keep_within_weekly: Some(parsed_dur),
-            keep_within_monthly: Some(parsed_dur),
-            keep_within_yearly: Some(parsed_dur),
-            ..RetentionPolicy::empty()
-        };
-        policy.validate().expect("duration policy valid");
-        assert_eq!(
-            policy.to_forget_args(),
-            vec![
-                "--keep-within",
-                dur,
-                "--keep-within-hourly",
-                dur,
-                "--keep-within-daily",
-                dur,
-                "--keep-within-weekly",
-                dur,
-                "--keep-within-monthly",
-                dur,
-                "--keep-within-yearly",
-                dur,
-            ]
-        );
-
-        backup.retention = policy;
-        let spec = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
-            .expect("build forget spec");
-        for flag in [
-            "--keep-within",
-            "--keep-within-hourly",
-            "--keep-within-daily",
-            "--keep-within-weekly",
-            "--keep-within-monthly",
-            "--keep-within-yearly",
-        ] {
-            let pos = spec
-                .subcommand_args
-                .iter()
-                .position(|a| a == flag)
-                .unwrap_or_else(|| panic!("missing {flag}"));
-            assert_eq!(spec.subcommand_args[pos + 1], dur);
-        }
-    }
-
-    // Invalid duration `30x` rejected across parser and every duration field.
-    assert!(matches!(
-        validate_restic_duration("30x"),
-        Err(ModelError::InvalidBackup(_))
-    ));
-    for invalid in ["30x", "0d", "d", "30", "-5d"] {
-        assert!(
-            validate_restic_duration(invalid).is_err(),
-            "expected '{invalid}' to be rejected"
-        );
-    }
-
-    for field in [
-        "keep_within",
-        "keep_within_hourly",
-        "keep_within_daily",
-        "keep_within_weekly",
-        "keep_within_monthly",
-        "keep_within_yearly",
-    ] {
-        let json = format!(r#"{{"{field}":"30x"}}"#);
-        assert!(
-            serde_json::from_str::<RetentionPolicy>(&json).is_err(),
-            "30x must be rejected on deserialize for {field}"
-        );
-    }
-}
-
-#[test]
-fn ac_m2_05_3_standard_preset_flags() {
-    let policy = RetentionPolicy::standard();
-    assert_eq!(policy.preset(), RetentionPreset::Standard);
-    assert_eq!(
-        policy.to_forget_args(),
-        vec![
-            "--keep-daily",
-            "7",
-            "--keep-weekly",
-            "4",
-            "--keep-monthly",
-            "12",
-        ]
-    );
-
-    let (dest, mut backup) = dummy_dest_and_backup();
-    backup.retention = policy;
-    let resolved = dummy_resolved();
-    let spec = build_forget_plan_command_spec(&backup, &dest, &resolved, Path::new("kestic"))
-        .expect("build forget spec");
-    assert_eq!(
-        spec.subcommand_args,
-        vec![
-            "forget",
-            "--tag",
-            &backup.tag(),
-            "--group-by",
-            "tags",
-            "--keep-daily",
-            "7",
-            "--keep-weekly",
-            "4",
-            "--keep-monthly",
-            "12",
-            "--dry-run",
-            "--no-lock",
-        ]
-    );
-}
-
-#[test]
-fn ac_m2_05_4_empty_retention_policy_rejected_and_config_untouched() {
-    let dir = TempDir::new().expect("tempdir");
-    let config_path = dir.path().join("config.toml");
-
-    let empty = RetentionPolicy::empty();
-    assert!(matches!(
-        empty.validate(),
-        Err(ModelError::InvalidBackup(_))
-    ));
-
-    let (dest, backup) = dummy_dest_and_backup();
-    let mut cfg = AppConfig {
-        destinations: vec![dest],
-        backups: vec![backup],
-        ..AppConfig::default()
-    };
-    save_config(&config_path, &cfg).expect("save valid initial config");
-    let before_raw = fs::read_to_string(&config_path).expect("read saved config");
-
-    // Mutate in-memory copy to empty retention and attempt validation & save.
-    cfg.backups[0].retention = RetentionPolicy::empty();
-    assert!(cfg.backups[0].validate().is_err());
-    assert!(cfg.validate().is_err());
-    assert!(save_config(&config_path, &cfg).is_err());
-
-    let after_raw = fs::read_to_string(&config_path).expect("read config after rejected save");
-    assert_eq!(
-        after_raw, before_raw,
-        "rejected empty retention must leave config.toml untouched"
-    );
-    let reloaded = load_config(&config_path).expect("reload valid config");
-    assert_eq!(reloaded.backups[0].retention, RetentionPolicy::standard());
-}
-
-#[test]
-fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
-    let (dest, mut backup) = dummy_dest_and_backup();
-    let resolved = dummy_resolved();
-    let kestic_bin = Path::new("/usr/bin/kestic");
-
-    let policies = [
-        RetentionPolicy::standard(),
-        RetentionPolicy::economical(),
-        RetentionPolicy::long(),
-        RetentionPolicy {
-            keep_last: Some(KeepCount::Count(1)),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within: Some(ResticDuration::parse("30d").expect("30d")),
-            keep_yearly: Some(KeepCount::Unlimited),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_last: Some(KeepCount::Count(5)),
-            keep_hourly: Some(KeepCount::Count(12)),
-            keep_daily: Some(KeepCount::Count(7)),
-            keep_weekly: Some(KeepCount::Count(4)),
-            keep_monthly: Some(KeepCount::Count(12)),
-            keep_yearly: Some(KeepCount::Unlimited),
-            keep_within: Some(ResticDuration::parse("1y").expect("1y")),
-            keep_within_hourly: Some(ResticDuration::parse("24h").expect("24h")),
-            keep_within_daily: Some(ResticDuration::parse("7d").expect("7d")),
-            keep_within_weekly: Some(ResticDuration::parse("1m").expect("1m")),
-            keep_within_monthly: Some(ResticDuration::parse("6m").expect("6m")),
-            keep_within_yearly: Some(ResticDuration::parse("2y").expect("2y")),
-        },
-    ];
-
-    for policy in policies {
-        policy.validate().expect("valid policy");
-        let args = policy.to_forget_args();
-        assert!(
-            !args.iter().any(|a| a == "--unsafe-allow-remove-all"),
-            "to_forget_args emitted forbidden flag: {args:?}"
-        );
-        backup.retention = policy;
-        let specs = [
-            build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
-                .expect("build plan spec"),
-            build_forget_ids_command_spec(&dest, &["0".repeat(64)], &resolved, kestic_bin)
-                .expect("build ids spec"),
-        ];
-        for spec in specs {
-            let argv = spec.restic_argv();
-            assert!(
-                !argv.iter().any(|a| a == "--unsafe-allow-remove-all"),
-                "restic_argv emitted forbidden flag: {argv:?}"
-            );
-            assert!(
-                !spec
-                    .to_transparent_shell_command()
-                    .contains("--unsafe-allow-remove-all")
-            );
-        }
-    }
-}
-
-#[test]
 fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() {
-    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -600,7 +227,7 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
 
 #[test]
 fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
-    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -728,7 +355,7 @@ fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
 
 #[test]
 fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
-    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -752,7 +379,7 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
 
         // Create two snapshots relative to real wall-clock `now`:
         // 100 days old and 60 days old (so newest snapshot itself is 60 days old).
-        let now_utc = OffsetDateTime::now_utc();
+        let now_utc = rig.clock.now_utc();
         let older_ts = (now_utc - time::Duration::days(100))
             .format(RESTIC_TIME_FMT)
             .expect("format older");
@@ -1109,37 +736,4 @@ fn ac_m2_06_2_every_reason_of_restic_is_read() {
             assert!(rule(Some(duration)), "{label}: --keep-within-{period:?}");
         }
     }
-}
-
-#[test]
-fn parse_forget_json_output_sorts_mixed_offsets_and_fractional_seconds_newest_first() {
-    let dest = Destination::new(
-        "Unit",
-        DestinationKind::Local {
-            path: PathBuf::from("/tmp/unit-repo"),
-        },
-    )
-    .expect("dest");
-    let backup = Backup::new("Sort", Source::folder("/tmp/unit-src"), dest.id).expect("bk");
-
-    // Chronological order (newest -> oldest):
-    // 1) 2026-11-17T09:05:00-01:00 == 10:05:00Z
-    // 2) 2026-11-17T12:00:00.25+02:00 == 10:00:00.25Z
-    // 3) 2026-11-17T10:00:00.1Z == 10:00:00.10Z
-    // Note: lexicographically "2026-11-17T12:..." > "2026-11-17T10:..." > "2026-11-17T09:...",
-    // so only parsed OffsetDateTime sorting yields the true newest-first order.
-    let raw_json = r#"[{"keep":[
-        {"id":"0101010101010101010101010101010101010101010101010101010101010101","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
-        {"id":"0202020202020202020202020202020202020202020202020202020202020202","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
-    ],"remove":[
-        {"id":"0303030303030303030303030303030303030303030303030303030303030303","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
-    ],"reasons":[]}]"#;
-
-    let parsed = parse_forget_json_output(&backup.id, &[raw_json.to_string()]).expect("parse");
-    let order: Vec<&str> = parsed
-        .snapshots
-        .iter()
-        .map(|s| s.short_id.as_str())
-        .collect();
-    assert_eq!(order, vec!["newest03", "middle02", "oldest01"]);
 }

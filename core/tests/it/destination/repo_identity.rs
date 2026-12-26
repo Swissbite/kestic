@@ -11,7 +11,7 @@ use kestic_core::destination::generic::{
     EnvVar, GenericInputError, secret_by_default, validate_url,
 };
 use kestic_core::destination::repo_identity::{
-    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
+    RepositoryId, RepositoryIdError, RepositoryMatch, connection_changed, decide, same_server,
 };
 use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
@@ -83,10 +83,25 @@ fn m5_09_repository_id_from_restic_output() {
         id(ID_A),
         "stored in lowercase"
     );
-    assert!(RepositoryId::from_cat_config("{}").is_err(), "no id field");
-    assert!(RepositoryId::parse("f9af3b26").is_err(), "short ID");
     assert!(
-        RepositoryId::parse(&format!("{}zz", &ID_A[..62])).is_err(),
+        matches!(
+            RepositoryId::from_cat_config("{}"),
+            Err(RepositoryIdError::NoConfig(_))
+        ),
+        "no id field"
+    );
+    assert!(
+        matches!(
+            RepositoryId::parse("f9af3b26"),
+            Err(RepositoryIdError::Malformed(_))
+        ),
+        "short ID"
+    );
+    assert!(
+        matches!(
+            RepositoryId::parse(&format!("{}zz", &ID_A[..62])),
+            Err(RepositoryIdError::Malformed(_))
+        ),
         "not hex"
     );
 }
@@ -488,10 +503,6 @@ impl SecretStore for FailingStore {
     }
 }
 
-fn s3_destination() -> Destination {
-    Destination::new("Bucket", s3("https://s3.example.com", "one")).expect("destination")
-}
-
 fn keys(access: &str, secret: &str) -> BackendCredentials {
     let mut creds = BackendCredentials::none();
     creds.set(
@@ -523,7 +534,18 @@ fn fake_restic(dir: &Path) -> ResolvedRestic {
 /// `BackendCredentials::persist` and in `setup_destination`.
 #[test]
 fn m5_09_failed_secret_write_restores_previous_values() {
-    let dest = s3_destination();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("addr").port();
+    let _server = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let dest = Destination::new("Bucket", s3(&format!("http://127.0.0.1:{port}"), "one"))
+        .expect("destination");
     let target = &dest.id;
 
     // persist
@@ -533,9 +555,10 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         .expect("first save");
     store.fail_on(SecretKind::S3SecretKey);
     assert!(
-        keys("new-access", "new-secret")
-            .persist(&dest, &store)
-            .is_err(),
+        matches!(
+            keys("new-access", "new-secret").persist(&dest, &store),
+            Err(kestic_core::secrets::SecretError::Io(_))
+        ),
         "the failed write is reported"
     );
     assert_eq!(
@@ -567,16 +590,19 @@ fn m5_09_failed_secret_write_restores_previous_values() {
     store.fail_on(SecretKind::S3SecretKey);
     let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
     let runtime = env.runtime(&resolved, &store);
+    let res = setup_destination(
+        &dest,
+        DestinationSetupMode::ConnectExisting,
+        &SecretValue::from_str_secret("new-repo-password"),
+        &keys("new-access", "new-secret"),
+        &runtime,
+    );
     assert!(
-        setup_destination(
-            &dest,
-            DestinationSetupMode::ConnectExisting,
-            &SecretValue::from_str_secret("new-repo-password"),
-            &keys("new-access", "new-secret"),
-            &runtime,
-        )
-        .is_err(),
-        "the failed write is reported"
+        matches!(
+            res,
+            Err(kestic_core::destination::DestinationError::Secret(_))
+        ),
+        "the failed write is reported, got {res:?}"
     );
     assert_eq!(
         store.value(target, &SecretKind::Repo).as_deref(),

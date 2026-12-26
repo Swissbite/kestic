@@ -60,38 +60,25 @@ package(kestic-test-support) |
     !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 ) |
 package(kestic-core) & binary(it) & (
-    test(/^backup_progress::/) |
-    test(/^destination::/) |
+    test(/^backup::.*_restic::/) |
+    test(/^destination::.*_restic::/) |
     test(/^m0_s02_bootstrap::/) |
     test(/^m1_q1_isolation::/) |
-    test(/^m1_s02_config::/) |
     test(/^m1_s03_s15_restic::/) |
     test(/^m1_s04_provider::/) |
-    test(/^m1_s06_destination::/) |
-    test(/^m1_s07_backup::/) |
     test(/^m1_s10_stale_lock::/) |
-    test(/^m1_s19_s22_config_ops::/) |
-    test(/^m2_s01_s03_excludes::/) |
-    test(/^m2_s04_dry_run::/) |
-    test(/^m2_s05_retention::/) |
-    test(/^m2_s09_s10_mount_nested::/) |
     test(/^m3_s04_s05_s06_restic::/) |
-    test(/^m5_s01_sftp_args::/) |
     test(/^m5_s06_restic_download::/) |
     test(/^m5_s07_restic_source::/) |
     test(/^m6_s02_key_flow_restic::/) |
     test(/^m6_s04_meta_snapshot::/) |
     test(/^m6_s11_provoked_errors::/) |
     test(/^m6_s12_log_view::/) |
-    test(/^m6_s17_retention_multi_tag::/) |
-    test(/^m6_s29_retention_timeline::/) |
     test(/^m6_s38_password_check::/) |
-    test(/^m6_s46_repo_in_source::/) |
-    test(/^m6_s47_one_file_system::/) |
     test(/^m6_s49_show_command_kinds::/) |
-    test(/^m6_s51_repo_version::/) |
     test(/^m7_s386_change_password::/) |
-    test(/^m9_478_recovery_kit_test::/)
+    test(/^m9_478_recovery_kit_test::/) |
+    test(/^retention::.*_restic::/)
 )
 '''
 test-group = "heavy-integration"
