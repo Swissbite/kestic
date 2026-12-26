@@ -3,14 +3,14 @@
 
 //! Destination maintenance (`pending_forget`, `prune`, `check`) and `StartAllBackups` orchestration.
 
-use super::backup::runner::record_retention;
+use super::backup::finalize::record_retention;
 use super::backup::runner::{
     load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
 };
 use super::destination::availability::{
     DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
-    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
-    probe_removable_for_run, unlockable_stale_lock_count,
+    dispatch_uuid_mismatch_notices, drain_after_claim_release, drain_queued_backups_async,
+    maybe_emit_removable_safe_notice, probe_removable_for_run, unlockable_stale_lock_count,
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error,
@@ -215,9 +215,7 @@ fn run_destination_maintenance_internal(
     ) {
         Ok(ok) => ok,
         Err(err) => {
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            drain_after_claim_release(shared, &d_id);
             return Err(err);
         }
     };
@@ -299,9 +297,7 @@ fn run_destination_maintenance_internal(
     let (launched, host_key_failure) = match launch_res {
         Ok(ok) => ok,
         Err(err) => {
-            start_pending_restores(shared, &d_id);
-            drain_queued_backups_async(shared);
-            maybe_emit_removable_safe_notice(shared, &d_id);
+            drain_after_claim_release(shared, &d_id);
             super::removable::trigger_pending_removable_reprobe(shared, &d_id);
             return Err(err);
         }

@@ -194,6 +194,127 @@ struct Accepted {
     new_repository: bool,
 }
 
+struct PreparedUpdate<'a> {
+    saved: Destination,
+    stored_id: Option<RepositoryId>,
+    deps: ResticDeps,
+    monitor_bus: crate::monitors::MonitorBusConfig,
+    changed: bool,
+    setup: Option<SftpSetupGuard<'a>>,
+    update_claim: Option<DestinationUpdateClaim>,
+}
+
+fn prepare_destination_update<'a>(
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    updated: &Destination,
+    entered: &BackendCredentials,
+    setup_mode: DestinationSetupMode,
+    verify_connection: bool,
+    revision: &str,
+) -> Result<PreparedUpdate<'a>, KesticServiceErr> {
+    let mut guard = shared.lock_unpoisoned();
+    let saved = guard
+        .config
+        .destination(&updated.id)
+        .cloned()
+        .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
+    refuse_stale_revision(&saved, revision)?;
+    guard.refuse_while_restoring(&updated.id)?;
+    guard.claims.refuse_while_mounted(&updated.id)?;
+    guard.refuse_while_key_flow(&updated.id)?;
+    guard.claims.refuse_while_kit_testing(&updated.id)?;
+    guard.refuse_duplicate(updated)?;
+    let changed = connection_changed(&saved.kind, &updated.kind);
+    let edits_connection = update_edits_connection(&saved, updated, entered, setup_mode);
+    if edits_connection {
+        guard.refuse_while_destination_active(&updated.id)?;
+    }
+    // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is missing.
+    if edits_connection || verify_connection {
+        destination::refuse_missing_program(&updated.kind, &guard)?;
+    }
+    let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
+    // A new server's host key checked below stays in Kestic's `known_hosts` until the change is
+    // saved, even when another destination on that server is removed meanwhile.
+    let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, updated));
+    let update_claim = (edits_connection || verify_connection)
+        .then(|| DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()));
+    Ok(PreparedUpdate {
+        saved,
+        stored_id,
+        deps: guard.restic_deps(),
+        monitor_bus: guard.monitor_bus.clone(),
+        changed,
+        setup,
+        update_claim,
+    })
+}
+
+struct EditedConnectionCheck<'a> {
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    saved: &'a Destination,
+    updated: &'a Destination,
+    setup_mode: DestinationSetupMode,
+    repo_password: &'a str,
+    entered: BackendCredentials,
+    stored_id: Option<RepositoryId>,
+    deps: &'a ResticDeps,
+    changed: bool,
+    verify_connection: bool,
+}
+
+fn verify_edited_connection(
+    params: EditedConnectionCheck<'_>,
+) -> Result<Option<Accepted>, KesticServiceErr> {
+    let EditedConnectionCheck {
+        shared,
+        saved,
+        updated,
+        setup_mode,
+        repo_password,
+        entered,
+        stored_id,
+        deps,
+        changed,
+        verify_connection,
+    } = params;
+    let credentials_entered = !entered.is_empty();
+    if setup_mode == DestinationSetupMode::InitNew {
+        if changed {
+            // A new repository has a new ID: at another address it is another destination.
+            return Ok(None);
+        }
+        return init_in_place(shared, saved, updated, repo_password, &entered, deps).map(Some);
+    }
+    if !(changed || credentials_entered || verify_connection) {
+        return Ok(Some(Accepted {
+            credentials: BackendCredentials::none(),
+            credentials_entered: false,
+            repository_id: None,
+            new_repository: false,
+        }));
+    }
+    let check = DestinationEditCheck {
+        saved,
+        edited: updated,
+        entered,
+        stored_id,
+        deps: edit_deps(deps),
+    };
+    match check_edited_connection(&check).map_err(edit_err_into_service_err)? {
+        DestinationEditVerdict::Same {
+            credentials,
+            repository_id,
+        } => Ok(Some(Accepted {
+            credentials,
+            credentials_entered,
+            repository_id: Some(repository_id),
+            new_repository: false,
+        })),
+        DestinationEditVerdict::Other { .. } => Ok(None),
+    }
+}
+
 /// `UpdateDestination`: checks `revision` against the saved destination before any restic call,
 /// checks every change of the connection or of the credentials (whatever `verify_connection`
 /// says; it only decides about checking an otherwise unchanged connection), then checks the
@@ -225,45 +346,23 @@ pub(crate) fn update_destination_unlocked(
     let setup_mode = parse_setup_mode(mode)?;
     validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
 
-    let (saved, stored_id, deps, monitor_bus, changed, _setup, mut update_claim) = {
-        let mut guard = shared.lock_unpoisoned();
-        let saved = guard
-            .config
-            .destination(&updated.id)
-            .cloned()
-            .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
-        refuse_stale_revision(&saved, revision)?;
-        guard.refuse_while_restoring(&updated.id)?;
-        guard.claims.refuse_while_mounted(&updated.id)?;
-        guard.refuse_while_key_flow(&updated.id)?;
-        guard.claims.refuse_while_kit_testing(&updated.id)?;
-        guard.refuse_duplicate(&updated)?;
-        let changed = connection_changed(&saved.kind, &updated.kind);
-        let edits_connection = update_edits_connection(&saved, &updated, &entered, setup_mode);
-        if edits_connection {
-            guard.refuse_while_destination_active(&updated.id)?;
-        }
-        // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is
-        // missing.
-        if edits_connection || verify_connection {
-            destination::refuse_missing_program(&updated.kind, &guard)?;
-        }
-        let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
-        // A new server's host key checked below stays in Kestic's `known_hosts` until the
-        // change is saved, even when another destination on that server is removed meanwhile.
-        let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, &updated));
-        let update_claim = (edits_connection || verify_connection)
-            .then(|| DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()));
-        (
-            saved,
-            stored_id,
-            guard.restic_deps(),
-            guard.monitor_bus.clone(),
-            changed,
-            setup,
-            update_claim,
-        )
-    };
+    let PreparedUpdate {
+        saved,
+        stored_id,
+        deps,
+        monitor_bus,
+        changed,
+        setup: _setup,
+        mut update_claim,
+    } = prepare_destination_update(
+        shared,
+        &updated,
+        &entered,
+        setup_mode,
+        verify_connection,
+        revision,
+    )?;
+
     let detected_removable =
         if changed || setup_mode == DestinationSetupMode::InitNew || verify_connection {
             match &updated.kind {
@@ -290,42 +389,20 @@ pub(crate) fn update_destination_unlocked(
         destination::refuse_missing_credentials(&updated, &with_saved)?;
     }
 
-    let credentials_entered = !entered.is_empty();
-    let accepted = if setup_mode == DestinationSetupMode::InitNew {
-        if changed {
-            // A new repository has a new ID: at another address it is another destination.
-            return other_repository(shared, &updated.id, revision);
-        }
-        init_in_place(shared, &saved, &updated, repo_password, &entered, &deps)?
-    } else if changed || credentials_entered || verify_connection {
-        let check = DestinationEditCheck {
-            saved: &saved,
-            edited: &updated,
-            entered,
-            stored_id,
-            deps: edit_deps(&deps),
-        };
-        match check_edited_connection(&check).map_err(edit_err_into_service_err)? {
-            DestinationEditVerdict::Same {
-                credentials,
-                repository_id,
-            } => Accepted {
-                credentials,
-                credentials_entered,
-                repository_id: Some(repository_id),
-                new_repository: false,
-            },
-            DestinationEditVerdict::Other { .. } => {
-                return other_repository(shared, &updated.id, revision);
-            }
-        }
-    } else {
-        Accepted {
-            credentials: BackendCredentials::none(),
-            credentials_entered: false,
-            repository_id: None,
-            new_repository: false,
-        }
+    let Some(accepted) = verify_edited_connection(EditedConnectionCheck {
+        shared,
+        saved: &saved,
+        updated: &updated,
+        setup_mode,
+        repo_password,
+        entered,
+        stored_id,
+        deps: &deps,
+        changed,
+        verify_connection,
+    })?
+    else {
+        return other_repository(shared, &updated.id, revision);
     };
 
     let new_repository_id = accepted
@@ -700,40 +777,4 @@ fn save_update(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::service::state::DaemonRunConfig;
-
-    /// AC-M3-11-2 (#771-1.1): `has_any_active_work()` and `has_in_flight_runs_or_claims()` are
-    /// `true` while a `DestinationUpdateClaim` is held, and `false` once released.
-    #[test]
-    fn ac_771_1_1_destination_update_claim_blocks_has_any_active_work() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cfg = DaemonRunConfig {
-            config_path: Some(dir.path().join("config.toml")),
-            state_dir: Some(dir.path().join("state")),
-            ..Default::default()
-        };
-        let core = DaemonCore::new(&cfg).expect("daemon core");
-        let shared = Arc::new(Mutex::new(core));
-        let dest_id = DestinationId::generate().expect("dest id");
-
-        let claim = {
-            let mut guard = shared.lock_unpoisoned();
-            let claim = DestinationUpdateClaim::acquire(&mut guard, &shared, dest_id);
-            assert!(
-                guard.claims.has_any_active_work(),
-                "has_any_active_work must be true under DestinationUpdateClaim::acquire"
-            );
-            assert!(
-                guard.claims.has_in_flight_runs_or_claims(),
-                "has_in_flight_runs_or_claims must be true under DestinationUpdateClaim::acquire"
-            );
-            claim
-        };
-        drop(claim);
-        let guard = shared.lock_unpoisoned();
-        assert!(!guard.claims.has_any_active_work());
-        assert!(!guard.claims.has_in_flight_runs_or_claims());
-    }
-}
+mod tests;

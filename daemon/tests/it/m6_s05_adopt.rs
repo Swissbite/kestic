@@ -689,6 +689,7 @@ fn ac_m6_05_1_adopt_refuses_invalid_requests() {
                 assert!(refused(&[]), "{label}: (a) an empty list");
                 assert!(refused(&[b1, b1]), "{label}: (b) a backup named twice");
                 let own = b.add_backup_to(&dest, "Eigen", |_| {});
+                wait_meta_written(client, &own.id);
                 assert!(
                     refused(&[own.id.as_str()]),
                     "{label}: (c) a configured backup"

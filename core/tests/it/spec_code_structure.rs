@@ -658,11 +658,11 @@ fn inline_cfg_test_mod_detector_catches_all_forms() {
     assert!(!has_inline_cfg_test_mod("mod civil_date_serde {\n}"));
 }
 
-/// Issue #804 (4): no inline `mod tests {` (or `#[cfg(test)] mod <name> {`) remains in
-/// `core/src/` or `i18n/src/`.
+/// Issue #804 (4) & #805 (4): no inline `mod tests {` (or `#[cfg(test)] mod <name> {`) remains in
+/// `core/src/`, `i18n/src/`, or `daemon/src/`.
 #[test]
-fn no_inline_mod_tests_in_core_and_i18n() {
-    for (dir, min_files) in [("core/src", 50), ("i18n/src", 2)] {
+fn no_inline_mod_tests_in_core_i18n_and_daemon() {
+    for (dir, min_files) in [("core/src", 50), ("i18n/src", 2), ("daemon/src", 20)] {
         let files = files_with_ext(&workspace_root().join(dir), "rs");
         assert!(files.len() >= min_files, "sources of {dir} not found");
         let inline: Vec<String> = files
