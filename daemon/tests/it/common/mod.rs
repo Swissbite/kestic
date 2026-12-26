@@ -54,8 +54,7 @@ pub mod m3 {
     };
     pub use super::state_wait::{
         assert_dbus_error_name, backup_summary, count_runs, dest_summary, executed_runs,
-        no_run_conditions, runtime_state, wait_for_backoff_attempt, wait_for_run_finished,
-        wait_for_state,
+        no_run_conditions, runtime_state, wait_for_backoff_attempt, wait_for_state,
     };
 }
 
