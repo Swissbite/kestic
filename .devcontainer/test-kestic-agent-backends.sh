@@ -631,7 +631,7 @@ for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock' 'foo.lock/bar' 'foo.' 'f
     fi
 done
 
-# Verify guarded trap logic under bash -euo pipefail in an isolated tempdir with stubbed git
+# Verify guarded trap logic under bash -euo pipefail in an isolated tempdir with stubbed git and rm
 trap_check_line="$(grep -oE "trap 'git worktree remove.*' EXIT" "$review_inner_tmp/tmux.log" | head -n 1 || true)"
 if [[ -z "$trap_check_line" ]]; then
     fail "kestic-agent-inner.sh review: could not extract trap line for execution check"
@@ -642,16 +642,23 @@ else
 printf '%s\n' "$*" >> "$TRAP_GIT_LOG"
 exit 0
 TGIT
-    chmod +x "$review_inner_tmp/trap-bin/git"
-    sentinel_warm="$(mktemp -d -p /var/tmp)"
-    sentinel_trav_dir="$(mktemp -d -p /var/tmp)"
-    sentinel_trav_file="$(mktemp -p /var/tmp)"
-    tmp_wt_target="$(mktemp -d -p /tmp)"
-    tmp_dossier="$(mktemp /tmp/review-dossier.XXXXXX.sh)"
-    trap 'rm -rf -- "$tmp" "$sentinel_warm" "$sentinel_trav_dir" "$sentinel_trav_file" "$tmp_wt_target" "$tmp_dossier"' EXIT
+    cat > "$review_inner_tmp/trap-bin/rm" <<'TRM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRAP_RM_LOG"
+exit 0
+TRM
+    chmod +x "$review_inner_tmp/trap-bin/git" "$review_inner_tmp/trap-bin/rm"
+    sentinel_warm="/var/tmp/kestic-warm-sentinel"
+    sentinel_trav_dir="/var/tmp/kestic-trav-sentinel-dir"
+    sentinel_trav_file="/var/tmp/kestic-trav-sentinel-file"
+    tmp_wt_target="/tmp/kestic-wt-target-check"
+    tmp_dossier="/tmp/review-dossier-check.sh"
+    : > "$review_inner_tmp/trap-rm.log"
     (
         cd "$review_inner_tmp/trap-cwd"
-        export PATH="$review_inner_tmp/trap-bin:$PATH" TRAP_GIT_LOG="$review_inner_tmp/trap-git.log"
+        export PATH="$review_inner_tmp/trap-bin:$PATH" \
+            TRAP_GIT_LOG="$review_inner_tmp/trap-git.log" \
+            TRAP_RM_LOG="$review_inner_tmp/trap-rm.log"
         bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; unset WT_TARGET DOSSIER_SCRIPT; $trap_check_line" \
             || fail "review trap: failed with unset WT_TARGET/DOSSIER_SCRIPT"
         bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$sentinel_warm'; DOSSIER_SCRIPT=''; $trap_check_line" \
@@ -663,11 +670,22 @@ TGIT
         bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; WT_TARGET='$tmp_wt_target'; DOSSIER_SCRIPT='$tmp_dossier'; $trap_check_line" \
             || fail "review trap: failed with /tmp WT_TARGET and DOSSIER_SCRIPT"
     )
-    [[ -d "$sentinel_warm" ]] || fail "review trap: deleted non-/tmp sentinel target dir"
-    [[ -d "$sentinel_trav_dir" ]] || fail "review trap: /tmp/.. traversal deleted non-/tmp dir"
-    [[ -f "$sentinel_trav_file" ]] || fail "review trap: /tmp/.. traversal deleted non-/tmp file"
-    [[ ! -e "$tmp_wt_target" ]] || fail "review trap: did not remove /tmp WT_TARGET"
-    [[ ! -e "$tmp_dossier" ]] || fail "review trap: did not remove /tmp DOSSIER_SCRIPT"
+    if grep -qF "$sentinel_warm" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: attempted to delete non-/tmp sentinel target dir"
+    fi
+    if grep -qF "$sentinel_trav_dir" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: /tmp/.. traversal attempted to delete non-/tmp dir"
+    fi
+    if grep -qF "$sentinel_trav_file" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: /tmp/.. traversal attempted to delete non-/tmp file"
+    fi
+    if grep -qE '(^|[[:space:]])/tmp/?$' "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: attempted to delete /tmp or /tmp/"
+    fi
+    grep -qF -- "-rf -- $tmp_wt_target" "$review_inner_tmp/trap-rm.log" \
+        || fail "review trap: did not remove /tmp WT_TARGET"
+    grep -qF -- "-f -- $tmp_dossier" "$review_inner_tmp/trap-rm.log" \
+        || fail "review trap: did not remove /tmp DOSSIER_SCRIPT"
     grep -q 'worktree remove' "$review_inner_tmp/trap-git.log" \
         || fail "review trap: did not invoke git worktree remove"
     grep -q 'worktree prune' "$review_inner_tmp/trap-git.log" \
