@@ -1,42 +1,82 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#![forbid(unsafe_code)]
-
-//! M6-S03 over D-Bus with real restic: `ActivateRecoveryKit` on a destination with a kit renews
-//! it (new key added, proven and recorded, then the old key removed), keeps the old kit when the
-//! new key cannot be added, and keeps the old key recorded for `RemoveKey` when only its removal
-//! fails.
+//! Recovery kit renewal (`M6-S03`) and creating a kit for an existing destination (`M6-S10`).
 
 use crate::common;
-use common::VersionDependent;
 
-use common::key_flow::{key_flow_code, logging_restic};
-use common::m3::{
-    M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
-    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+use common::VersionDependent;
+use common::daemon_rig::{DaemonRig, TestDaemon, TestDaemonOpts, spawn_test_daemon};
+use common::fakes::{
+    StdFakes, TrayMenuEntry, click_dbusmenu_item, fetch_dbusmenu_items, wait_for_sni_service,
+    wait_for_sni_service_at,
 };
-use common::run_isolated_test;
+use common::fixtures::add_local_destination;
+use common::isolation::{
+    isolated_secret_store, latest_variant, restic_variants_all, restic_variants_latest,
+    run_isolated_test,
+};
+use common::key_flow::{key_flow_code, logging_restic};
+use common::state_wait::{
+    CapturedKesticSignal, KesticSignalCollector, assert_dbus_error_name, dbus_error_kind,
+    dest_summary, wait_for_state,
+};
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
-use kestic_core::model::{Destination, DestinationId, KeyId, KeyOwner};
+use kestic_core::keys::recovery_kit::{KitBlock, KitHint, new_kit_passphrase};
+use kestic_core::model::{Destination, DestinationId, DestinationKind, KeyId, KeyOwner};
 use kestic_core::restic::quote_shell;
-use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient, KitActivation};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
+use kestic_daemon::dbus_api::{
+    DaemonStateDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient, KitActivation,
+};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
+use kestic_test_support::wait::wait_until_within;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::LazyLock;
+use std::time::Duration;
+use time::macros::datetime;
 
-/// The passphrase of the first kit (K1), new for every test process.
+const NOW: time::OffsetDateTime = datetime!(2026-12-01 13:00:00 UTC);
+
 static OLD_KIT: LazyLock<String> = LazyLock::new(strong_password);
-/// The passphrase of the renewed kit (K2), new for every test process.
 static NEW_KIT: LazyLock<String> = LazyLock::new(strong_password);
 
-/// One destination with its repository, the logging restic wrapper and the daemon.
+fn restic_with_pw(bin: &Path, repo: &Path, work: &Path, password: &str, args: &[&str]) -> Output {
+    let file = work.join("direct.pw");
+    fs::write(&file, password).expect("password file");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("mode");
+    let out = Command::new(bin)
+        .arg("-r")
+        .arg(repo)
+        .arg("--password-file")
+        .arg(&file)
+        .args(args)
+        .env("RESTIC_CACHE_DIR", work.join("cache"))
+        .output()
+        .expect("run restic");
+    fs::remove_file(&file).expect("remove password file");
+    out
+}
+
+fn sorted_key_ids(bin: &Path, repo: &Path, work: &Path, password: &str) -> Vec<String> {
+    let out = restic_with_pw(bin, repo, work, password, &["key", "list", "--json"]);
+    let list = KeyList::parse(&String::from_utf8_lossy(&out.stdout)).expect("key list");
+    let mut ids: Vec<String> = list
+        .entries()
+        .iter()
+        .map(|e| e.id.as_str().to_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
 struct Rig {
-    daemon: M3Daemon,
+    daemon: TestDaemon,
     bin: PathBuf,
     repo: PathBuf,
     work: PathBuf,
@@ -49,7 +89,7 @@ impl Rig {
         let work = root.join(sub);
         fs::create_dir_all(&work).expect("work dir");
         let wrapper = logging_restic(&work, bin);
-        let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(sub, bus, &wrapper));
+        let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(sub, bus, &wrapper));
         let repo = work.join("repo");
         let (dest, password) = add_local_destination(&daemon.client, bin, &repo, "Repo", |_| {});
         Self {
@@ -67,22 +107,9 @@ impl Rig {
     }
 
     fn restic(&self, password: &str, args: &[&str]) -> Output {
-        let file = self.work.join("direct.pw");
-        fs::write(&file, password).expect("password file");
-        let out = Command::new(&self.bin)
-            .arg("-r")
-            .arg(&self.repo)
-            .arg("--password-file")
-            .arg(&file)
-            .args(args)
-            .env("RESTIC_CACHE_DIR", self.work.join("cache"))
-            .output()
-            .expect("run restic");
-        fs::remove_file(&file).expect("remove password file");
-        out
+        restic_with_pw(&self.bin, &self.repo, &self.work, password, args)
     }
 
-    /// The exit code of `snapshots` with `password`.
     fn opens(&self, password: &str) -> Option<i32> {
         self.restic(password, &["snapshots", "--json"])
             .status
@@ -95,14 +122,7 @@ impl Rig {
     }
 
     fn key_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .keys()
-            .entries()
-            .iter()
-            .map(|e| e.id.as_str().to_owned())
-            .collect();
-        ids.sort();
-        ids
+        sorted_key_ids(&self.bin, &self.repo, &self.work, &self.password)
     }
 
     fn saved(&self) -> Destination {
@@ -120,12 +140,10 @@ impl Rig {
             .expect("kit recorded")
     }
 
-    /// The stored key, the one the stored password opens.
     fn stored_id(&self) -> String {
         self.keys().current().id.as_str().to_owned()
     }
 
-    /// The restic calls the daemon made so far, one line of arguments each.
     fn calls(&self) -> Vec<String> {
         fs::read_to_string(self.work.join("calls.log"))
             .unwrap_or_default()
@@ -142,15 +160,12 @@ impl Rig {
         fs::remove_file(self.work.join(marker)).expect("remove marker");
     }
 
-    /// The recorded kit, empty when there is none: what a client that shows it sends as the kit
-    /// it replaces.
     fn recorded_kit(&self) -> String {
         self.saved()
             .recovery_kit_key()
             .map_or_default(str::to_owned)
     }
 
-    /// Activates a kit from a client that shows the recorded kit.
     fn activate(&self, passphrase: &str) -> KitActivation {
         self.daemon
             .client
@@ -171,9 +186,93 @@ fn kit_code(outcome: &KitActivation) -> String {
     }
 }
 
-/// AC-M6-03-1: kit K1 exists and the renewal is confirmed: (a) K2 is added by `key add`, (b) then
-/// K1 is removed by `key remove`, (c) the K1 passphrase no longer opens the repository (exit 12)
-/// and the K2 passphrase does (exit 0), (d) the configuration names K2 as the kit.
+type DestinationEdit<'a> = dyn Fn(&mut Destination) + 'a;
+
+fn restart_with(
+    rig: Rig,
+    root: &Path,
+    sub: &str,
+    bus: &str,
+    bin: &Path,
+    edit: impl FnOnce(&mut Destination),
+) -> Rig {
+    let id = rig.dest.id.clone();
+    restart_after(rig, root, sub, bus, bin, |config_path| {
+        let mut config = load_config(config_path).expect("config");
+        let target = config
+            .destinations
+            .iter_mut()
+            .find(|d| d.id == id)
+            .expect("destination");
+        edit(target);
+        save_config(config_path, &config).expect("save config");
+    })
+}
+
+fn restart_after(
+    rig: Rig,
+    root: &Path,
+    sub: &str,
+    bus: &str,
+    bin: &Path,
+    prepare: impl FnOnce(&Path),
+) -> Rig {
+    let Rig {
+        daemon,
+        dest,
+        password,
+        work,
+        repo,
+        ..
+    } = rig;
+    let config_path = daemon.config_path.clone();
+    daemon.stop();
+    prepare(&config_path);
+    let wrapper = work.join("logging-restic");
+    let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request(sub, bus, &wrapper));
+    Rig {
+        daemon,
+        bin: bin.to_path_buf(),
+        repo,
+        work,
+        dest,
+        password,
+    }
+}
+
+fn wait_for_kit_entry(conn: &zbus::Connection, sni: &str, label: &str) -> TrayMenuEntry {
+    let mut last = Vec::new();
+    let mut found = None;
+    wait_until_within(Duration::from_secs(10), "the tray kit entry", || {
+        last = fetch_dbusmenu_items(conn, sni);
+        found = last
+            .iter()
+            .find(|i| i.label.starts_with("Create Recovery Kit…") && i.label == label)
+            .cloned();
+        found.is_some()
+    });
+    found.unwrap_or_else(|| {
+        let labels: Vec<String> = last
+            .iter()
+            .map(|e| format!("{} (enabled: {})", e.label, e.enabled))
+            .collect();
+        panic!("no entry «{label}»: {labels:?}")
+    })
+}
+
+fn hint_of(state: &DaemonStateDto, dest: &Destination) -> KitHint {
+    dest_summary(state, &dest.id).kit_hint(state.secret_store_status.locked)
+}
+
+fn repo_of(dest: &Destination) -> &Path {
+    match &dest.kind {
+        DestinationKind::Local { path } => path,
+        _ => panic!("local destination expected"),
+    }
+}
+
+/// AC-M6-03-1: kit K1 exists and the renewal is confirmed: (a) K2 is added, (b) K1 is removed,
+/// (c) K1 no longer opens (exit 12) and K2 opens (exit 0), (d) config names K2.
 #[test]
 fn ac_m6_03_1_renew_replaces_the_recovery_key() {
     run_isolated_test(
@@ -234,8 +333,8 @@ fn ac_m6_03_1_renew_replaces_the_recovery_key() {
     );
 }
 
-/// AC-M6-03-2: `key add` fails during the renewal: (a) K1 stays listed, still opens the
-/// repository, stays recorded as the kit, and no `key remove` runs.
+/// AC-M6-03-2: `key add` fails during renewal: (a) K1 stays listed, opens, stays recorded,
+/// and no `key remove` runs.
 #[test]
 fn ac_m6_03_2_failed_add_keeps_the_old_kit() {
     run_isolated_test(
@@ -295,8 +394,7 @@ fn ac_m6_03_2_failed_add_keeps_the_old_kit() {
     );
 }
 
-/// When K1 could not be removed afterwards (it is the key of the stored password, or its role
-/// does not match the record), the renewal is refused before any `key add` and nothing changes.
+/// When K1 could not be removed afterwards, the renewal is refused before `key add`.
 #[test]
 fn renewal_refused_before_add_when_k1_cannot_be_removed() {
     run_isolated_test(
@@ -363,66 +461,8 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
     );
 }
 
-type DestinationEdit<'a> = dyn Fn(&mut Destination) + 'a;
-
-/// Stops the daemon of `rig`, changes its destination in the configuration and starts it again.
-fn restart_with(
-    rig: Rig,
-    root: &Path,
-    sub: &str,
-    bus: &str,
-    bin: &Path,
-    edit: impl FnOnce(&mut Destination),
-) -> Rig {
-    let id = rig.dest.id.clone();
-    restart_after(rig, root, sub, bus, bin, |config_path| {
-        let mut config = load_config(config_path).expect("config");
-        let target = config
-            .destinations
-            .iter_mut()
-            .find(|d| d.id == id)
-            .expect("destination");
-        edit(target);
-        save_config(config_path, &config).expect("save config");
-    })
-}
-
-/// Stops the daemon of `rig`, runs `prepare` with the configuration path and starts it again.
-fn restart_after(
-    rig: Rig,
-    root: &Path,
-    sub: &str,
-    bus: &str,
-    bin: &Path,
-    prepare: impl FnOnce(&Path),
-) -> Rig {
-    let Rig {
-        daemon,
-        dest,
-        password,
-        work,
-        repo,
-        ..
-    } = rig;
-    let config_path = daemon.config_path.clone();
-    daemon.stop();
-    prepare(&config_path);
-    let wrapper = work.join("logging-restic");
-    let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(sub, bus, &wrapper));
-    Rig {
-        daemon,
-        bin: bin.to_path_buf(),
-        repo,
-        work,
-        dest,
-        password,
-    }
-}
-
-/// `key remove` of K1 fails after K2 was added, proven and recorded: the reply is
-/// `old_kit_kept`, K2 is the kit and K1 stays recorded as due for removal; both open. A further
-/// renewal is refused with `old_kit_pending`; `RemoveKey` K1 then removes it and clears the
-/// record.
+/// `key remove` of K1 fails after K2 was added, proven and recorded: `old_kit_kept`, K2 is
+/// the kit, K1 stays due for removal, and `RemoveKey` K1 removes it and clears the record.
 #[test]
 fn old_kit_kept_when_removal_fails() {
     run_isolated_test(
@@ -505,8 +545,7 @@ fn old_kit_kept_when_removal_fails() {
 }
 
 /// `RemoveKey` accepts only the full ID recorded as due for removal; every other form is refused
-/// with `InvalidInput` before restic runs. A due key is removed also when the recorded kit is no
-/// longer listed, and a due key that is already gone only clears the record.
+/// with `InvalidInput` before restic runs.
 #[test]
 fn remove_key_only_for_the_pending_kit() {
     run_isolated_test(
@@ -627,11 +666,8 @@ fn remove_key_removes_a_left_over_key_and_keeps_the_kit() {
     );
 }
 
-/// AC-M6-03-7: kit K1 is recorded and a second client still shows no kit (or an older kit):
-/// (a) its call with `replaces_key_id` `""` is refused with `kit_exists`, (b) no restic call
-/// runs, the keys stay as they were and the configuration is unchanged, (c) K1 still opens and
-/// stays the kit, and (d) an ID that is not the recorded kit is refused the same way, also when
-/// no kit is recorded. The recorded ID then still renews: the refusals leave nothing held.
+/// AC-M6-03-7: stale `replaces_key_id` calls are refused with `kit_exists` without restic calls,
+/// key changes, or config changes, while the recorded ID still renews.
 #[test]
 fn ac_m6_03_7_stale_kit_call_is_refused() {
     run_isolated_test(
@@ -721,12 +757,7 @@ fn ac_m6_03_7_stale_kit_call_is_refused() {
     );
 }
 
-/// M6-S03: the daemon dies after it recorded K2 as the kit and K1 as due for removal, before
-/// `key remove` K1. The crash is simulated: right before `key remove` the restic wrapper saves the
-/// configuration and the flow records, the removal fails, and the saved files are put back before
-/// the daemon starts again. After the restart the flow record is dropped, a renewal from a window that
-/// still shows K1 or no kit is refused with `kit_exists`, one that shows K2 with
-/// `old_kit_pending`, and `RemoveKey` K1 removes K1 while K2 still opens.
+/// M6-S03: crash recovery after recording K2 and pending K1 removal before `key remove` K1.
 #[test]
 fn renewal_crash_before_key_remove_then_remove_key() {
     run_isolated_test(
@@ -745,7 +776,6 @@ fn renewal_crash_before_key_remove_then_remove_key() {
                 .join("kestic/key-flows");
             let saved = rig.work.join("at-crash");
             fs::create_dir_all(saved.join("key-flows")).expect("crash dir");
-            // Saves what a daemon killed right before `key remove` leaves on disk.
             fs::write(
                 rig.work.join("on-remove"),
                 format!(
@@ -809,6 +839,293 @@ fn renewal_crash_before_key_remove_then_remove_key() {
                 None,
                 "nothing due for removal"
             );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-10-1 (a): a destination connected without a kit gets `KitHint::Missing` and enables
+/// «Create Recovery Kit…» in the tray; without such a destination the entry is disabled.
+#[test]
+fn ac_m6_10_1_tray_offers_kit() {
+    run_isolated_test(
+        "ac_m6_10_1_tray_offers_kit",
+        "KESTIC_AC_M6_10_1_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let variant = latest_variant();
+            let rig = DaemonRig::start(root, &variant, "S10T", NOW, |o| o.enable_scheduler = false);
+            let sni = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+
+            let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
+            assert!(!entry.enabled, "(a) disabled without a destination");
+
+            let dest = rig.add_destination("NAS", |_| {});
+            let config = load_config(&rig.daemon.config_path).expect("config");
+            let saved = config
+                .destinations
+                .iter()
+                .find(|d| d.id == dest.id)
+                .expect("saved destination");
+            assert_eq!(saved.recovery_kit_key(), None, "(a) no kit in the config");
+            rig.daemon.stop();
+
+            let rig = DaemonRig::start(root, &variant, "S10T", NOW, |o| o.enable_scheduler = false);
+            let sni = wait_for_sni_service_at(&fakes.sni_conn, 1, Duration::from_secs(5));
+            let state = rig.daemon.client.get_state().expect("state");
+            assert_eq!(
+                hint_of(&state, &dest),
+                KitHint::Missing,
+                "(a) the hint after the start"
+            );
+            let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
+            assert!(
+                entry.enabled,
+                "(a) the tray entry «{}» is enabled",
+                entry.label
+            );
+
+            let signals = KesticSignalCollector::start(
+                &rig.daemon.bus_name,
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
+            click_dbusmenu_item(&fakes.sni_conn, &sni, entry.id);
+            let sigs = signals.wait_until(Duration::from_secs(3), |s| {
+                s.iter()
+                    .any(|x| matches!(x, CapturedKesticSignal::ShowWindowRequested))
+            });
+            assert!(
+                sigs.iter()
+                    .any(|x| matches!(x, CapturedKesticSignal::ShowWindowRequested)),
+                "(a) the entry opens the window: {sigs:?}"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-10-2: «Create Kit» on a destination connected without a kit adds a key, records its ID,
+/// and clears the hint and tray entry; an unconfirmed attempt before changes nothing.
+#[test]
+fn ac_m6_10_2_kit_for_existing_destination() {
+    run_isolated_test(
+        "ac_m6_10_2_kit_for_existing_destination",
+        "KESTIC_AC_M6_10_2_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            for (index, variant) in restic_variants_all(VersionDependent::KeyList)
+                .into_iter()
+                .enumerate()
+            {
+                let rig = DaemonRig::start(root, &variant, "S10K", NOW, |o| {
+                    o.enable_scheduler = false;
+                });
+                let sni = wait_for_sni_service_at(&fakes.sni_conn, index, Duration::from_secs(5));
+                let work = root.join(&rig.sub);
+                let repo_dir = work.join("repo-NAS");
+                let (dest, password) = add_local_destination(
+                    &rig.daemon.client,
+                    &variant.bin,
+                    &repo_dir,
+                    "NAS",
+                    |_| {},
+                );
+                let before = sorted_key_ids(&variant.bin, repo_of(&dest), &work, &password);
+                let passphrase = new_kit_passphrase().expect("passphrase");
+
+                let refused = rig
+                    .daemon
+                    .client
+                    .activate_recovery_kit(dest.id.as_str(), &passphrase, false, "")
+                    .expect_err("not confirmed");
+                assert_dbus_error_name(&refused, "net.daester.Kestic.Error.InvalidInput");
+                let state = rig.daemon.client.get_state().expect("state");
+                assert_eq!(
+                    hint_of(&state, &dest),
+                    KitHint::Missing,
+                    "{}: the hint stays after an unconfirmed attempt",
+                    variant.label
+                );
+
+                let activation = rig
+                    .daemon
+                    .client
+                    .activate_kit(dest.id.as_str(), &passphrase, "");
+                assert!(
+                    matches!(activation, KitActivation::Active),
+                    "{}: the kit is created: {activation:?}",
+                    variant.label
+                );
+                let after = sorted_key_ids(&variant.bin, repo_of(&dest), &work, &password);
+                assert_eq!(
+                    after.len(),
+                    before.len() + 1,
+                    "{}: (a) one more key",
+                    variant.label
+                );
+                let added: Vec<&String> = after.iter().filter(|id| !before.contains(id)).collect();
+                let config = load_config(&rig.daemon.config_path).expect("config");
+                let saved = config
+                    .destinations
+                    .iter()
+                    .find(|d| d.id == dest.id)
+                    .expect("saved destination");
+                assert_eq!(
+                    saved.recovery_kit_key(),
+                    added.first().map(|id| id.as_str()),
+                    "{}: (b) the new key ID is in the config",
+                    variant.label
+                );
+                let state = rig.daemon.client.get_state().expect("state");
+                assert_eq!(
+                    hint_of(&state, &dest),
+                    KitHint::HasKit,
+                    "{}: (c) the hint is gone",
+                    variant.label
+                );
+                let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
+                assert!(
+                    !entry.enabled,
+                    "{}: (c) the tray entry is disabled again",
+                    variant.label
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-10-3: while the destination without a kit is unreachable, or its stored password is
+/// rejected (restic exit 12), (a) the tray entry is disabled and (b) names the reason.
+#[test]
+fn ac_m6_10_3_tray_kit_disabled_with_reason() {
+    run_isolated_test(
+        "ac_m6_10_3_tray_kit_disabled_with_reason",
+        "KESTIC_AC_M6_10_3_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let variant = latest_variant();
+            let rig = DaemonRig::start(root, &variant, "S10B", NOW, |o| o.enable_scheduler = false);
+            let sni = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let client = &rig.daemon.client;
+            let fixture = rig.add_backup("Home", |_| {});
+            let dest = &fixture.dest;
+
+            let moved = fixture.repo_dir.with_extension("away");
+            fs::rename(&fixture.repo_dir, &moved).expect("move the repository away");
+            client.check_availability(true).expect("check");
+            let state = wait_for_state(client, Duration::from_secs(10), "unreachable", |s| {
+                !dest_summary(s, &dest.id).availability.reachable
+            });
+            assert_eq!(
+                hint_of(&state, dest),
+                KitHint::Blocked(KitBlock::Unreachable),
+                "(b) the overview reason: unreachable"
+            );
+            let entry = wait_for_kit_entry(
+                &fakes.sni_conn,
+                &sni,
+                "Create Recovery Kit… (First make the destination reachable)",
+            );
+            assert!(!entry.enabled, "(a) disabled while unreachable");
+
+            fs::rename(&moved, &fixture.repo_dir).expect("move the repository back");
+            client.check_availability(true).expect("check");
+            let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
+            assert!(entry.enabled, "enabled once reachable again");
+
+            isolated_secret_store()
+                .set_secret(
+                    &dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(strong_password()),
+                )
+                .expect("overwrite the stored password");
+            client.start_backup(&fixture.backup_id_str).expect("start");
+            let state = wait_for_state(client, Duration::from_secs(60), "exit 12", |s| {
+                dest_summary(s, &dest.id).password_rejected
+            });
+            assert_eq!(
+                hint_of(&state, dest),
+                KitHint::Blocked(KitBlock::PasswordRejected),
+                "(b) the overview reason: stored password rejected"
+            );
+            let entry = wait_for_kit_entry(
+                &fakes.sni_conn,
+                &sni,
+                "Create Recovery Kit… (First update the saved password)",
+            );
+            assert!(
+                !entry.enabled,
+                "(a) disabled while the password is rejected"
+            );
+
+            let other = rig.add_destination("USB", |_| {});
+            let state = wait_for_state(client, Duration::from_secs(5), "second dest", |s| {
+                s.destinations.iter().any(|d| d.destination.id == other.id)
+            });
+            assert_eq!(hint_of(&state, &other), KitHint::Missing, "the second one");
+            let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
+            assert!(
+                entry.enabled,
+                "a destination whose kit can be created enables the entry"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-10-4 (c), daemon side: the recovery key ID reaches the config only after the
+/// confirmation and the proof; an unconfirmed call and a failing proof leave it out.
+#[test]
+fn ac_m6_10_4_c_config_only_after_confirmation() {
+    run_isolated_test(
+        "ac_m6_10_4_c_config_only_after_confirmation",
+        "KESTIC_AC_M6_10_4_C_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let rig = DaemonRig::start(root, &variant, "S10C", NOW, |o| o.enable_scheduler = false);
+            let repo_dir = root.join(&rig.sub).join("repo-NAS");
+            let (dest, _) =
+                add_local_destination(&rig.daemon.client, &variant.bin, &repo_dir, "NAS", |_| {});
+            let passphrase = new_kit_passphrase().expect("passphrase");
+            let recorded = || {
+                load_config(&rig.daemon.config_path)
+                    .expect("config")
+                    .destinations
+                    .into_iter()
+                    .find(|d| d.id == dest.id)
+                    .expect("saved destination")
+                    .recovery_kit_key()
+                    .map(str::to_owned)
+            };
+
+            let err = rig
+                .daemon
+                .client
+                .activate_recovery_kit(dest.id.as_str(), &passphrase, false, "")
+                .expect_err("(c) refused without the confirmation");
+            assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
+            assert_eq!(recorded(), None, "(c) no key ID without the confirmation");
+            assert_eq!(
+                rig.wrapper.of('S', "key").len(),
+                0,
+                "(c) no restic key call without the confirmation"
+            );
+
+            rig.wrapper
+                .fail("snapshots", 1, "Fatal: injected proof failure");
+            let activation = rig
+                .daemon
+                .client
+                .activate_kit(dest.id.as_str(), &passphrase, "");
+            assert!(
+                !matches!(activation, KitActivation::Active),
+                "(c) the kit is not active when the proof fails: {activation:?}"
+            );
+            assert_eq!(recorded(), None, "(c) no key ID after a failed proof");
             rig.daemon.stop();
         },
     );
