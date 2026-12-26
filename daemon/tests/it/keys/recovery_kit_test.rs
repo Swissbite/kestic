@@ -1111,6 +1111,7 @@ fn ac_m9_478_4_reminder_setting_and_calm_overall_status() {
                 let on_disk = load_config(&daemon.config_path).expect("on disk");
                 assert_eq!(on_disk.recovery_kit_reminder_months, months);
             }
+            // quiet window: allow any unexpected async notification to arrive before asserting none were sent.
             std::thread::sleep(Duration::from_millis(200));
             let notifs = fakes.notif.snapshot();
             assert!(
