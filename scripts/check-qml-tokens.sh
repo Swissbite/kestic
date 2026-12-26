@@ -93,6 +93,7 @@ def strip_comments_and_collect_allows(text: str):
     last_was_stmt_hdr = True
     pending_fn_expr = False
     label_or_case = False
+    in_case_expr = False
     ternary_depth = 0
 
     REGEX_KEYWORDS = frozenset(
@@ -102,7 +103,6 @@ def strip_comments_and_collect_allows(text: str):
             "void",
             "delete",
             "in",
-            "of",
             "case",
             "throw",
             "new",
@@ -112,10 +112,11 @@ def strip_comments_and_collect_allows(text: str):
             "await",
             "break",
             "continue",
+            "debugger",
         )
     )
     COND_KEYWORDS = frozenset(("if", "while", "for", "with", "catch"))
-    STMT_HDR_KEYWORDS = frozenset(("else", "try", "finally", "do", "async"))
+    STMT_HDR_KEYWORDS = frozenset(("else", "try", "finally", "do"))
 
     while i < n:
         ch = text[i]
@@ -258,12 +259,16 @@ def strip_comments_and_collect_allows(text: str):
                 regex_allowed = True
             else:
                 regex_allowed = False
-            if not last_was_dot and ident in ("function", "class"):
+            if not last_was_dot and ident == "async":
+                label_or_case = False
+            elif not last_was_dot and ident in ("function", "class"):
                 pending_fn_expr = not last_was_stmt_hdr
                 last_was_stmt_hdr = True
                 label_or_case = False
             else:
-                label_or_case = not last_was_dot and (last_was_stmt_hdr or ident in ("case", "default"))
+                if not last_was_dot and ident in ("case", "default"):
+                    in_case_expr = True
+                label_or_case = not last_was_dot and last_was_stmt_hdr
                 last_was_stmt_hdr = not last_was_dot and ident in STMT_HDR_KEYWORDS
             last_ident = "" if last_was_dot else ident
             last_was_dot = False
@@ -335,7 +340,17 @@ def strip_comments_and_collect_allows(text: str):
             last_was_stmt_hdr = True
             pending_fn_expr = False
         elif ch == "?":
-            ternary_depth += 1
+            if nxt == "?":
+                out_chars.extend(["?", "?"])
+                masked_chars.extend(["?", "?"])
+                regex_allowed = True
+                last_was_stmt_hdr = False
+                last_ident = ""
+                last_was_dot = False
+                i += 2
+                continue
+            if nxt != ".":
+                ternary_depth += 1
             regex_allowed = True
             last_was_stmt_hdr = False
         elif ch == ":":
@@ -344,7 +359,8 @@ def strip_comments_and_collect_allows(text: str):
                 ternary_depth -= 1
                 last_was_stmt_hdr = False
             else:
-                last_was_stmt_hdr = label_or_case
+                last_was_stmt_hdr = label_or_case or in_case_expr
+                in_case_expr = False
             label_or_case = False
         elif ch in "=[,!|&~+-*%^<>":
             regex_allowed = True

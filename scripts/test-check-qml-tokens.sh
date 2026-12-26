@@ -677,6 +677,44 @@ QML
     expect_fail "#807: Button after labeled block and regex with backtick" "V-04"
 
     make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, x, s) { const y = a?.b; switch (x) { case 1: { z() } /`/.test(s) } }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after optional chaining and switch case block" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f(a, b, x, s) { const y = a ?? b; switch (x) { case foo: { z() } /`/.test(s) } }
+    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after nullish coalescing and non-numeric case block" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f() { return async function() {} / 2; } Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after async function expression division" "V-04"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Item {
+    function f() { let of = 4; return of / 2; } Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
+}
+QML
+    expect_fail "#807: Button after contextual 'of' variable division" "V-04"
+
+    make_qml <<'QML'
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 Controls.Label { color: Kirigami.Theme.disabledTextColor }
