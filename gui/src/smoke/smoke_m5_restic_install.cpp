@@ -39,7 +39,7 @@ QString restic_install_state(const Ctx& c) {
 }
 
 // Screenshot of the settings window, scrolled to its restic section.
-int save_settings_screenshot(QQuickWindow* sw, const QString& out_path, [[maybe_unused]] int code) {
+int save_settings_screenshot(QQuickWindow* sw, const QString& out_path) {
     wait_until([&] {
         QMetaObject::invokeMethod(sw, "showResticSection");
         QCoreApplication::processEvents();
@@ -77,7 +77,7 @@ int scenario_restic_download_offer(const Ctx& c) {
     // The settings window has one size; only the wide run saves it.
     const QString settings_shot = qEnvironmentVariable("KESTIC_SMOKE_SETTINGS_SHOT");
     if (!settings_shot.isEmpty()) {
-        CHECK_RC(save_settings_screenshot(sw, settings_shot, 5814));
+        CHECK_RC(save_settings_screenshot(sw, settings_shot));
     }
     return 0;
 }
@@ -107,7 +107,7 @@ int scenario_restic_install_error(const Ctx& c) {
     CHECK(detail->property("textFormat").toInt() == Qt::PlainText, "raw detail not shown as plain text");
     CHECK(!detail->property("text").toString().isEmpty(), "raw detail empty");
     CHECK(wait_until([&] { return button->isVisible() && button->isEnabled(); }, 2000), "the button is not offered again");
-    return save_settings_screenshot(sw, c.out_path, 5832);
+    return save_settings_screenshot(sw, c.out_path);
 }
 
 // A stalled download: the section shows the step «Downloading restic…», a progress bar and
@@ -129,7 +129,7 @@ int scenario_restic_install_cancel(const Ctx& c) {
     QQuickItem* cancel = lookup(sw, "cancelResticInstallButton");
     CHECK(cancel != nullptr && cancel->isVisible() && cancel->isEnabled(), "«Cancel» not offered while downloading");
     CHECK(!download->isEnabled(), "«Download restic» enabled while installing");
-    CHECK_RC(save_settings_screenshot(sw, c.out_path, 5846));
+    CHECK_RC(save_settings_screenshot(sw, c.out_path));
     CHECK(click_ui_item(sw, cancel, "Cancel"), "click on «Cancel» failed");
     CHECK(wait_until([&] { return restic_install_state(c) == QLatin1String("cancelled"); }, 5000),
           "the daemon did not report the installation cancelled");
@@ -176,7 +176,7 @@ int scenario_restic_install_result(const Ctx& c) {
              loc(c.lang, "restic %1 is installed.", "restic %1 ist installiert.").arg(release), "result message");
     CHECK(count_visible(sw, "downloadResticButton") == 0, "«Download restic» still offered");
     CHECK(count_visible(sw, "updateResticButton") == 1, "«Update Now» not offered for the installed restic");
-    return save_settings_screenshot(sw, c.out_path, 5872);
+    return save_settings_screenshot(sw, c.out_path);
 }
 
 
@@ -213,7 +213,7 @@ int scenario_restic_too_old(const Ctx& c) {
     CHECK_EQ(restic_install_state(c), QString(), "an installation started before the click");
     CHECK(!message_shown(sw, "resticSwitchMessage") && !message_shown(sw, "resticRemoveMessage"),
           "switch or removal offered without an app-managed restic");
-    return save_settings_screenshot(sw, c.out_path, 5908);
+    return save_settings_screenshot(sw, c.out_path);
 }
 
 // AC-M5-07-4: system restic 0.18.1 at KESTIC_SMOKE_SYSTEM_RESTIC and app-managed 0.19.1 under
@@ -249,7 +249,7 @@ int scenario_restic_versions(const Ctx& c) {
     // AC-M5-07-5 (d)
     CHECK(!message_shown(sw, "resticSwitchMessage"), "AC-M5-07-5 (d): switch hint with «Automatic»");
     CHECK(message_shown(sw, "resticRemoveMessage"), "AC-M5-07-5 (d): no offer to delete the app-managed restic");
-    CHECK_RC(save_settings_screenshot(sw, c.out_path, 5922));
+    CHECK_RC(save_settings_screenshot(sw, c.out_path));
 
     QQuickItem* change = lookup(sw, "changeResticSourceButton");
     CHECK(click_ui_item(sw, change, "Change restic Source"), "click on «Change restic Source…» failed");
@@ -321,7 +321,7 @@ int scenario_restic_switch(const Ctx& c) {
     CHECK_EQ(to_automatic->property("text").toString(), loc(c.lang, "Automatic", "Automatisch"), "(b) action text");
     CHECK_EQ(shown_text(sw, "resticSourceLabel"), loc(c.lang, "Managed by Kestic", "Von Kestic verwaltet"), "source row");
     CHECK(!message_shown(sw, "resticRemoveMessage"), "deletion offered while the app-managed restic is in use");
-    CHECK_RC(save_settings_screenshot(sw, c.out_path, 5948));
+    CHECK_RC(save_settings_screenshot(sw, c.out_path));
     // (b)
     trigger(to_automatic);
     CHECK(wait_until([&] { return c.backend->property("restic_provider_kind").toString() == QLatin1String("automatic"); }, 5000),
@@ -341,7 +341,7 @@ int scenario_restic_switch(const Ctx& c) {
     CHECK_EQ(remove->property("text").toString(), loc(c.lang, "Delete", "Löschen"), "(c) action text");
     QString offer_shot = c.out_path;
     offer_shot.replace(QStringLiteral("restic-switch"), QStringLiteral("restic-remove-offer"));
-    CHECK_RC(save_settings_screenshot(sw, offer_shot, 5958));
+    CHECK_RC(save_settings_screenshot(sw, offer_shot));
     trigger(remove);
     if (expect_failure) {
         CHECK(wait_until([&] { return !shown_text(sw, "resticActionError").isEmpty(); }, 5000),
@@ -350,7 +350,7 @@ int scenario_restic_switch(const Ctx& c) {
         CHECK(!shown_text(sw, "resticAvailableLabel").isEmpty(), "the app-managed restic is no longer listed");
         QString failed_shot = c.out_path;
         failed_shot.replace(QStringLiteral("restic-switch"), QStringLiteral("restic-remove-failed"));
-        CHECK_RC(save_settings_screenshot(sw, failed_shot, 5962));
+        CHECK_RC(save_settings_screenshot(sw, failed_shot));
     } else {
         CHECK(wait_until([&] { return !message_shown(sw, "resticRemoveMessage"); }, 5000), "(c) the offer stayed after deleting");
         CHECK(shown_text(sw, "resticAvailableLabel").isEmpty(), "(c) the app-managed restic is still listed");
@@ -476,7 +476,7 @@ int scenario_restic_source_keep_automatic(const Ctx& c) {
              "#151: source row must stay Automatic (System)");
     CHECK_EQ(shown_text(sw, "resticProgramLabel"), system_path,
              "#151: active program must remain the system restic");
-    return save_settings_screenshot(sw, c.out_path, 73723);
+    return save_settings_screenshot(sw, c.out_path);
 }
 
 // A custom path at KESTIC_SMOKE_CUSTOM_PATH that does not exist: the section names the reason in
@@ -500,7 +500,7 @@ int scenario_restic_path_problem(const Ctx& c) {
     CHECK(wait_until([&] { return detail && detail->isVisible(); }, 2000), "raw reason hidden after «Details»");
     CHECK(detail->property("textFormat").toInt() == Qt::PlainText && !detail->property("text").toString().isEmpty(),
           "raw reason empty or not plain text");
-    return save_settings_screenshot(sw, c.out_path, 5989);
+    return save_settings_screenshot(sw, c.out_path);
 }
 
 

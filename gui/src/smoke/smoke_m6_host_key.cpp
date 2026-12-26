@@ -19,7 +19,7 @@
 
 namespace kestic::smoke {
 
-int open_sftp_form_and_test(QQuickWindow* w, [[maybe_unused]] const SftpFormCodes& fc) {
+int open_sftp_form_and_test(QQuickWindow* w) {
     const QString port = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PORT");
     const QString user = qEnvironmentVariable("KESTIC_SMOKE_SFTP_USER");
     const QString path = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PATH");
@@ -60,7 +60,7 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
     const QString old_print = qEnvironmentVariable("KESTIC_SMOKE_SFTP_OLD_FINGERPRINT");
     const QString new_print = qEnvironmentVariable("KESTIC_SMOKE_SFTP_FINGERPRINT");
     CHECK(!old_print.isEmpty() && !new_print.isEmpty(), "KESTIC_SMOKE_SFTP_*FINGERPRINT not set");
-    CHECK_RC(open_sftp_form_and_test(w, { 17621, 17622, 17623, 17624, 17625, 17626, 17627, 17628 }));
+    CHECK_RC(open_sftp_form_and_test(w));
     QQuickItem* banner = lookup(w, "wizDestFeedbackBanner");
     QObject* again = lookup<QObject>(w, "wizDestConfirmHostKeyAgainAction");
     QObject* trust = lookup<QObject>(w, "wizDestShowHostKeyAction");
