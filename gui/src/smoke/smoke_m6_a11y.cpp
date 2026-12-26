@@ -317,8 +317,8 @@ namespace {
 using namespace a11y;
 using m3::loc;
 
-// Prints each finding of a scene and fails with `code` when there is one.
-int report([[maybe_unused]] int code, const char* what, const QStringList& found) {
+// Prints each finding of a scene and fails when there is one.
+int report(const char* what, const QStringList& found) {
     for (const QString& f : found) {
         std::fprintf(stderr, "M6-S41 %s: %s\n", what, qPrintable(f));
     }
@@ -473,9 +473,9 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
     }
     call(w, "openDestinationDetailById", { nas });
     rows(QStringLiteral("destination detail"), { QStringLiteral("editMaintenanceRow") });
-    CHECK_RC(report(1401, "AC-M6-41-1 (a) name lacks the visible text", found));
-    CHECK_RC(report(1402, "AC-M6-41-1 (b) no description of the effect", described));
-    CHECK_RC(report(1404, "AC-M7-702-1 ProgressBar accessibility", pb_found));
+    CHECK_RC(report("AC-M6-41-1 (a) name lacks the visible text", found));
+    CHECK_RC(report("AC-M6-41-1 (b) no description of the effect", described));
+    CHECK_RC(report("AC-M7-702-1 ProgressBar accessibility", pb_found));
     return shot(w, out_path);
 }
 
@@ -501,8 +501,8 @@ int unique_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& 
         open_screen(screens, QString::fromLatin1(label));
     }
     filter_named("browseFilterField", loc(lang, "Filter files", "Dateien filtern"));
-    CHECK_RC(report(1411, "AC-M6-41-8 (a) name shown twice", found));
-    CHECK_RC(report(1412, "AC-M6-41-8 (b) filter field not named for what it filters", filters));
+    CHECK_RC(report("AC-M6-41-8 (a) name shown twice", found));
+    CHECK_RC(report("AC-M6-41-8 (b) filter field not named for what it filters", filters));
     return shot(w, out_path);
 }
 
@@ -610,9 +610,9 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
     wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000);
     settle(w);
     dates << rows_lacking_roles(w, "restoreSnapshotListItem", "restoreSnapshotsModel", { QStringLiteral("dateTime") });
-    CHECK_RC(report(1422, "AC-M6-41-2 (a) the status is not read out", status));
-    CHECK_RC(report(1423, "AC-M6-41-2 (b) the emblem is not read out", emblem));
-    CHECK_RC(report(1424, "AC-M6-41-2 (c) the date with its day is not read out", dates));
+    CHECK_RC(report("AC-M6-41-2 (a) the status is not read out", status));
+    CHECK_RC(report("AC-M6-41-2 (b) the emblem is not read out", emblem));
+    CHECK_RC(report("AC-M6-41-2 (c) the date with its day is not read out", dates));
     return shot(w, out_path);
 }
 
@@ -662,7 +662,7 @@ int detail_focus_scene(QQuickWindow* w, QObject*, const QString&, const QString&
                          .arg(QString::fromLatin1(d.label), now->objectName(), description_of(now), status);
         }
     }
-    CHECK_RC(report(1432, "AC-M6-41-3 (a) the default focus lacks the status", found));
+    CHECK_RC(report("AC-M6-41-3 (a) the default focus lacks the status", found));
     return shot(w, out_path);
 }
 
@@ -760,7 +760,7 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
     check(QStringLiteral("Monday"), lookup<QObject>(w, "weekdayButton_monday"), true, false);
     check(QStringLiteral("Tuesday"), lookup<QObject>(w, "weekdayButton_tuesday"), false, false);
 
-    CHECK_RC(report(1444, "AC-M6-41-6 (a) the choice is not a state", found));
+    CHECK_RC(report("AC-M6-41-6 (a) the choice is not a state", found));
     return shot(w, out_path);
 }
 
@@ -828,8 +828,8 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     }
     // The refusal is announced with the text of the banner.
     until(QStringLiteral("Gone"), banner_text, true, before_gone);
-    CHECK_RC(report(1451, "AC-M6-41-10 (a) a state change is not announced", said));
-    CHECK_RC(report(1452, "AC-M6-41-10 (b) the error is not shown on the page", shown));
+    CHECK_RC(report("AC-M6-41-10 (a) a state change is not announced", said));
+    CHECK_RC(report("AC-M6-41-10 (b) the error is not shown on the page", shown));
     // The banner fades in, then its text; the screenshot waits until both are opaque.
     auto* banner_item = qobject_cast<QQuickItem*>(banner);
     wait_until([&] {
@@ -1010,7 +1010,7 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
     backend->setProperty("restic_install_phase_text", QString());
     backend->setProperty("restic_install_progress", -1.0);
 
-    return report(70201, "AC-M7-702-1 ProgressBar accessibility", found);
+    return report("AC-M7-702-1 ProgressBar accessibility", found);
 }
 
 // Combined M6-S41 read-only page a11y suite (AC-M6-41-1, AC-M6-41-8 and AC-M7-702-1).

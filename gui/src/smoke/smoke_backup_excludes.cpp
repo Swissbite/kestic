@@ -196,6 +196,7 @@ void excludes_enable_expert_mode(const M2Scene& s, const QString& bid) {
     QQuickItem* expert_sec = child_item(window, "excludeExpertSection");
     QObject* enable_act = child_object(window, "enableExpertModeAction");
     SMOKE_CHECK3("M2", excl_page, expert_sec, enable_act, "failed to reopen BackupExcludesEditPage");
+    // AC-M2-02-2 (readonly expert-rule count & enable Expert Mode): reopen and enable Expert Mode via the inline notice dialog.
     trigger(enable_act);
     QObject* exp_dlg = child_object(window, "enableExpertModeDialog");
     wait_until([&] { return is_open(exp_dlg); }, 1000);
@@ -215,6 +216,7 @@ void excludes_enable_expert_mode(const M2Scene& s, const QString& bid) {
             && expert_sec->isVisible()
             && is_closed(exp_dlg);
     }, 15000);
+    // AC-M2-02-3 (expert mode unlocks full restic syntax text area): verify excludesTextArea is editable after enabling expert mode.
     SMOKE_CHECK3("M2", backend->property("expert_mode").toBool(), expert_sec->isVisible(), is_closed(exp_dlg),
         QStringLiteral("confirming Enable Expert Mode did not unlock excludeExpertSection or close dialog (vis=%1 opened=%2 op=%3)")
             .arg(exp_dlg->property("visible").toBool())

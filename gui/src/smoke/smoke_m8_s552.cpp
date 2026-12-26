@@ -262,6 +262,7 @@ int mount_busy_and_fuse_errors(
     CHECK(busy_unmount_action != nullptr, "activeMountUnmountAction missing for busy test");
     CHECK(wait_action_ready(backend, busy_unmount_action),
           "activeMountUnmountAction remained disabled or mount_busy for busy test");
+    // AC-M8-625-3: Unmount when folder is busy opens confirmation dialog; Cancel keeps mount; Force Unmount unmounts.
     QMetaObject::invokeMethod(busy_unmount_action, "trigger");
 
     QObject* busy_dialog = nullptr;

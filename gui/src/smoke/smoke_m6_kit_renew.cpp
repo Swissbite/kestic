@@ -30,13 +30,7 @@ QString stage_of(QQuickWindow* w) {
 
 // Opens the recovery kit page of `dest_id` from the «Security» row of its detail page and waits
 // until it shows the status of the kit.
-struct PageCodes {
-    int row;
-    int click;
-    int status;
-};
-
-int open_kit_page(QQuickWindow* w, const QString& dest_id, [[maybe_unused]] PageCodes codes) {
+int open_kit_page(QQuickWindow* w, const QString& dest_id) {
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     QQuickItem* row = nullptr;
     CHECK(wait_until([&] {
@@ -53,13 +47,8 @@ int open_kit_page(QQuickWindow* w, const QString& dest_id, [[maybe_unused]] Page
     return 0;
 }
 
-struct AskCodes {
-    int click;
-    int open;
-};
-
 // Clicks «Renew Kit…» and waits for its question.
-int open_renew_dialog(QQuickWindow* w, QObject*& dialog, [[maybe_unused]] AskCodes codes) {
+int open_renew_dialog(QQuickWindow* w, QObject*& dialog) {
     QQuickItem* renew = lookup(w, "kitRenewButton");
     show_on_page(w, "recoveryKitPage", renew);
     CHECK(click_ui_item(w, renew, "Renew Kit"), "«Renew Kit…» does not take a click");
@@ -69,15 +58,8 @@ int open_renew_dialog(QQuickWindow* w, QObject*& dialog, [[maybe_unused]] AskCod
     return 0;
 }
 
-struct SheetCodes {
-    int confirm;
-    int explain;
-    int next;
-    int sheet;
-};
-
 // Confirms the open question `dialog` and goes on to the new kit.
-int confirm_to_sheet(QQuickWindow* w, QObject* dialog, [[maybe_unused]] SheetCodes codes) {
+int confirm_to_sheet(QQuickWindow* w, QObject* dialog) {
     CHECK(click_ui_item(w, dialog_button(dialog, "Renew Kit|Kit erneuern"), "Renew Kit"),
         "the question has no «Renew Kit»");
     CHECK(wait_until([&] { return is_closed(dialog) && stage_of(w) == QStringLiteral("explain"); }, 3000),
@@ -92,7 +74,7 @@ int confirm_to_sheet(QQuickWindow* w, QObject* dialog, [[maybe_unused]] SheetCod
 int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     CHECK(!dest_id.isEmpty(), "KESTIC_SMOKE_DEST_ID not set");
-    CHECK_RC(open_kit_page(w, dest_id, {16201, 16202, 16203}));
+    CHECK_RC(open_kit_page(w, dest_id));
     QQuickItem* renew = lookup(w, "kitRenewButton");
     CHECK(renew && renew->isEnabled(), "«Renew Kit…» is disabled");
     CHECK_EQ(lookup(w, "kitRenewHint")->property("text").toString(),
@@ -101,7 +83,7 @@ int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString&
         "the hint next to «Renew Kit…»");
 
     QObject* dialog = nullptr;
-    CHECK_RC(open_renew_dialog(w, dialog, {16206, 16207}));
+    CHECK_RC(open_renew_dialog(w, dialog));
     CHECK_EQ(dialog->property("subtitle").toString(),
         m3::loc(lang, "The previous recovery kit becomes invalid.", "Das bisherige Wiederherstellungs-Kit wird ungültig."),
         "(a) the question names the consequence");
@@ -110,14 +92,14 @@ int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(wait_until([&] { return is_closed(dialog); }, 3000), "(b) «Cancel» leaves the question open");
     CHECK_EQ(stage_of(w), QStringLiteral("status"), "(b) «Cancel» starts a renewal");
 
-    CHECK_RC(open_renew_dialog(w, dialog, {16213, 16214}));
+    CHECK_RC(open_renew_dialog(w, dialog));
     send_key(w, Qt::Key_Escape);
     CHECK(wait_until([&] { return is_closed(dialog); }, 3000), "(b) Escape leaves the question open");
     CHECK_EQ(stage_of(w), QStringLiteral("status"), "(b) Escape starts a renewal");
 
     // AC-M6-03-4: the new kit carries the warning that goes with it into its file.
-    CHECK_RC(open_renew_dialog(w, dialog, {16217, 16218}));
-    CHECK_RC(confirm_to_sheet(w, dialog, {16219, 16220, 16221, 16222}));
+    CHECK_RC(open_renew_dialog(w, dialog));
+    CHECK_RC(confirm_to_sheet(w, dialog));
     QObject* sheet = lookup<QObject>(w, "kitPageKitSheet");
     const QString warning = m3::loc(lang,
         "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder.",
@@ -135,10 +117,10 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString fail_remove = qEnvironmentVariable("KESTIC_SMOKE_FAIL_REMOVE");
     CHECK(!dest_id.isEmpty() && QFile::exists(fail_remove), "KESTIC_SMOKE_* not set");
-    CHECK_RC(open_kit_page(w, dest_id, {16231, 16232, 16233}));
+    CHECK_RC(open_kit_page(w, dest_id));
     QObject* dialog = nullptr;
-    CHECK_RC(open_renew_dialog(w, dialog, {16234, 16235}));
-    CHECK_RC(confirm_to_sheet(w, dialog, {16236, 16237, 16238, 16239}));
+    CHECK_RC(open_renew_dialog(w, dialog));
+    CHECK_RC(confirm_to_sheet(w, dialog));
     QQuickItem* stored = lookup(w, "kitPageStoredCheck");
     show_on_page(w, "recoveryKitPage", stored);
     CHECK(click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
@@ -540,7 +522,7 @@ int run_m9_478_kit_test_inner(
         : (out_path.contains(QLatin1String("edge")) ? QStringLiteral("edge") : QStringLiteral("wide"));
 
     CHECK(!dest_id.isEmpty() && !kit_pw.isEmpty(), "smoke env missing");
-    CHECK_RC(open_kit_page(w, dest_id, { 29479, 29480, 29481 }));
+    CHECK_RC(open_kit_page(w, dest_id));
     settle_for_layout(w);
     QQuickItem* last_tested = lookup(w, "kitLastTestedLabel");
     CHECK(last_tested && last_tested->isVisible(), "kitLastTestedLabel visible");
