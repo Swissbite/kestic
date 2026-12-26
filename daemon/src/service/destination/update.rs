@@ -949,7 +949,12 @@ fn reconcile_removable_probe_after_save(
 ) {
     if !meta.is_removable {
         if !skip_stale_non_removable {
-            guard.probes.remove_dest_availability(dest_id);
+            let had_mismatch = guard.probes.dest_uuid_mismatch.remove(dest_id);
+            guard.probes.dest_uuid_mismatch_found.remove(dest_id);
+            guard.probes.removable_connected.remove(dest_id);
+            if had_mismatch {
+                guard.probes.remove_dest_availability(dest_id);
+            }
         }
         return;
     }
