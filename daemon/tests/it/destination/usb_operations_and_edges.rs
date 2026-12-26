@@ -1191,7 +1191,8 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .expect_err("Eject error must surface");
             assert!(
                 matches!(err_eject, KesticDbusError::Internal(_)),
-                "expected Internal on Eject failure, got {err_eject:?}"
+                "expected Internal on Eject failure (code {:?})",
+                err_eject.code()
             );
             assert!(
                 udisks
@@ -1212,7 +1213,8 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .expect_err("PowerOff error must surface");
             assert!(
                 matches!(err_pwr, KesticDbusError::Internal(_)),
-                "expected Internal on PowerOff failure, got {err_pwr:?}"
+                "expected Internal on PowerOff failure (code {:?})",
+                err_pwr.code()
             );
             assert!(
                 udisks
@@ -1239,7 +1241,8 @@ fn ac_m9_707_3_drive_eject_power_off_not_supported_and_error_injection() {
                 .expect_err("Lock error must surface");
             assert!(
                 matches!(err_lock, KesticDbusError::DriveBusy(_)),
-                "expected DriveBusy on Lock DeviceBusy, got {err_lock:?}"
+                "expected DriveBusy on Lock DeviceBusy (code {:?})",
+                err_lock.code()
             );
             let lock_calls = udisks.recorded_calls();
             assert!(lock_calls.contains(&"Lock:sde1".to_string()));

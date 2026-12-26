@@ -275,7 +275,8 @@ fn tg05_fuse_mount_blocks_eject_until_force_unmount() {
                 .expect_err("EjectDestination must be refused while FUSE mounted");
             assert!(
                 matches!(eject_err, KesticDbusError::AlreadyRunning(_)),
-                "unexpected eject_err: {eject_err:?}"
+                "expected AlreadyRunning on EjectDestination while FUSE mounted (code {:?})",
+                eject_err.code()
             );
 
             let normal_unmount_err = rig
@@ -285,7 +286,8 @@ fn tg05_fuse_mount_blocks_eject_until_force_unmount() {
                 .expect_err("normal unmount returns busy");
             assert!(
                 matches!(normal_unmount_err, KesticDbusError::MountBusy(_)),
-                "unexpected unmount_err: {normal_unmount_err:?}"
+                "expected MountBusy on normal unmount (code {:?})",
+                normal_unmount_err.code()
             );
 
             rig.daemon
