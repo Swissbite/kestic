@@ -915,15 +915,17 @@ fn ac_m6_06_11_edge_whitespace_connect_writable_dual_restic() {
                         .expect("probe")
                         .ok
                 );
+                let before_connect = spy.calls().len();
                 let res = client
                     .connect_destination(&dest, &edge_pw, &none, false)
                     .expect("ConnectDestination writable edge-whitespace");
                 let calls = spy.calls();
-                let first_no = calls
+                let connect_calls = &calls[before_connect..];
+                let first_no = connect_calls
                     .iter()
                     .position(|c| c.starts_with("ENV_PASS=no"))
                     .expect("no");
-                let first_yes = calls
+                let first_yes = connect_calls
                     .iter()
                     .position(|c| c.starts_with("ENV_PASS=yes"))
                     .expect("yes");
@@ -1017,6 +1019,8 @@ fn check_writable_edge_whitespace_recovery(
             && res_rec.new_daily_key_added
             && !res_rec.password_via_env
     );
+    let stored = stored_repo_password(&res_rec.destination_id).expect("stored pw");
+    assert!(is_acceptable_password(&stored) && stored != rec_edge_pw);
     let token = res_rec.removal_token.expect("removal token");
     let old_dto = res_rec.old_daily_key.expect("old daily key");
     client
@@ -1026,288 +1030,341 @@ fn check_writable_edge_whitespace_recovery(
 }
 
 /// AC-M6-06-11 (a, b): UTF-8 BOM (`\u{feff}`), `--password-file` BOM-stripped repos, and
-/// pure-whitespace passwords (`" "`, `"   "`) connect and rotate cleanly.
+/// pure-whitespace passwords (`" "`, `"   "`) connect and rotate cleanly (dual-version 0.18.0 +
+/// latest).
 #[test]
 fn ac_m6_06_11_bom_and_pure_whitespace_connect() {
     run_isolated_test(
         "ac_m6_06_11_bom_and_pure_whitespace_connect",
         "KESTIC_M6_06_11_BOM_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join("bom");
-            let spy = EnvSpyWrapper::create(&work.join("spy-bom"), &variant.bin);
-            let daemon = start_spy_daemon(root, &variant, "S06B11B", &spy.path);
-            let client = &daemon.client;
-
-            for (idx, bom_pw) in [
-                format!("\u{feff}{}", strong_password()),
-                "\u{feff}".to_string(),
-            ]
-            .iter()
-            .enumerate()
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
             {
-                let bom_repo = work.join(format!("repo-bom-ws-{idx}"));
-                copy_template_repo_with_passwords(&variant.bin, &bom_repo, bom_pw, None);
-                let res = client
-                    .connect_destination(
-                        &local_dest(&format!("BomWS{idx}"), &bom_repo),
-                        bom_pw,
-                        &BackendSecrets::default(),
-                        false,
-                    )
-                    .expect("BOM connect");
-                assert!(!res.read_only && !res.password_via_env);
-                client
-                    .list_destination_snapshots(&res.destination_id)
-                    .expect("list snapshots");
-            }
+                let work = root.join(format!("bom-{}", variant.label));
+                let spy = EnvSpyWrapper::create(&work.join("spy-bom"), &variant.bin);
+                let daemon = start_spy_daemon(root, &variant, "S06B11B", &spy.path);
+                let client = &daemon.client;
 
-            let stripped_repo = work.join("repo-bom-pf-stripped");
-            fs::create_dir_all(&stripped_repo).expect("mkdir stripped repo");
-            let plain_pw = strong_password();
-            let bom_padded = format!("\u{feff}{plain_pw}");
-            let pf_path = work.join("bom-init.pw");
-            fs::write(&pf_path, &bom_padded).expect("write bom file");
-            fs::set_permissions(&pf_path, fs::Permissions::from_mode(0o600)).expect("chmod");
-            assert!(
-                Command::new(&variant.bin)
-                    .args([
-                        "-r",
-                        &stripped_repo.to_string_lossy(),
-                        "init",
-                        "--password-file"
-                    ])
-                    .arg(&pf_path)
-                    .env("RESTIC_CACHE_DIR", work.join("cache-pf"))
-                    .status()
-                    .expect("init")
-                    .success()
-            );
-            let _ = fs::remove_file(&pf_path);
+                for (idx, bom_pw) in [
+                    format!("\u{feff}{}", strong_password()),
+                    "\u{feff}".to_string(),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let bom_repo = work.join(format!("repo-bom-ws-{idx}"));
+                    copy_template_repo_with_passwords(&variant.bin, &bom_repo, bom_pw, None);
+                    let res = client
+                        .connect_destination(
+                            &local_dest(&format!("BomWS{idx}"), &bom_repo),
+                            bom_pw,
+                            &BackendSecrets::default(),
+                            false,
+                        )
+                        .expect("BOM connect");
+                    assert!(!res.new_daily_key_added && !res.read_only && !res.password_via_env);
+                    assert_eq!(
+                        stored_repo_password(&res.destination_id).as_deref(),
+                        Some(bom_pw.as_str())
+                    );
+                    if idx == 0 {
+                        assert_no_secret(&spy.cmdlines(), bom_pw, "/proc/cmdline");
+                    } else {
+                        assert!(
+                            !spy.cmdlines().contains('\u{feff}'),
+                            "BOM-only password leaked into /proc/cmdline"
+                        );
+                    }
+                    client
+                        .list_destination_snapshots(&res.destination_id)
+                        .expect("list snapshots");
+                }
 
-            assert_dbus_error_name(
-                &client
-                    .connect_destination(
-                        &local_dest("BomStripped", &stripped_repo),
-                        &bom_padded,
-                        &BackendSecrets::default(),
-                        false,
-                    )
-                    .expect_err("BOM-padded password must not match stripped key"),
-                "net.daester.Kestic.Error.WrongPassword",
-            );
-            let ok_res = client
-                .connect_destination(
-                    &local_dest("BomStrippedOk", &stripped_repo),
-                    &plain_pw,
-                    &BackendSecrets::default(),
-                    false,
-                )
-                .expect("stripped key connects cleanly");
-            assert!(!ok_res.read_only && !ok_res.password_via_env);
-
-            for (idx, ws_pw) in [" ", "   "].iter().enumerate() {
-                let ws_repo = work.join(format!("repo-only-ws-{idx}"));
-                copy_template_repo_with_passwords(&variant.bin, &ws_repo, ws_pw, None);
-                let ws_res = client
-                    .connect_destination(
-                        &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
-                        ws_pw,
-                        &BackendSecrets::default(),
-                        false,
-                    )
-                    .expect("connect pure-whitespace");
+                let stripped_repo = work.join("repo-bom-pf-stripped");
+                fs::create_dir_all(&stripped_repo).expect("mkdir stripped repo");
+                let plain_pw = strong_password();
+                let bom_padded = format!("\u{feff}{plain_pw}");
+                let pf_path = work.join("bom-init.pw");
+                fs::write(&pf_path, &bom_padded).expect("write bom file");
+                fs::set_permissions(&pf_path, fs::Permissions::from_mode(0o600)).expect("chmod");
                 assert!(
-                    ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only
+                    Command::new(&variant.bin)
+                        .args([
+                            "-r",
+                            &stripped_repo.to_string_lossy(),
+                            "init",
+                            "--password-file"
+                        ])
+                        .arg(&pf_path)
+                        .env("RESTIC_CACHE_DIR", work.join("cache-pf"))
+                        .status()
+                        .expect("init")
+                        .success()
                 );
-                assert!(is_acceptable_password(
-                    &stored_repo_password(&ws_res.destination_id).expect("stored pw")
-                ));
+                let _ = fs::remove_file(&pf_path);
+
+                assert_dbus_error_name(
+                    &client
+                        .connect_destination(
+                            &local_dest("BomStripped", &stripped_repo),
+                            &bom_padded,
+                            &BackendSecrets::default(),
+                            false,
+                        )
+                        .expect_err("BOM-padded password must not match stripped key"),
+                    "net.daester.Kestic.Error.WrongPassword",
+                );
+                let ok_res = client
+                    .connect_destination(
+                        &local_dest("BomStrippedOk", &stripped_repo),
+                        &plain_pw,
+                        &BackendSecrets::default(),
+                        false,
+                    )
+                    .expect("stripped key connects cleanly");
+                assert!(!ok_res.read_only && !ok_res.password_via_env);
+
+                for (idx, ws_pw) in [" ", "   "].iter().enumerate() {
+                    let ws_repo = work.join(format!("repo-only-ws-{idx}"));
+                    copy_template_repo_with_passwords(&variant.bin, &ws_repo, ws_pw, None);
+                    let ws_res = client
+                        .connect_destination(
+                            &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
+                            ws_pw,
+                            &BackendSecrets::default(),
+                            false,
+                        )
+                        .expect("connect pure-whitespace");
+                    assert!(
+                        ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only
+                    );
+                    assert!(is_acceptable_password(
+                        &stored_repo_password(&ws_res.destination_id).expect("stored pw")
+                    ));
+                }
+                daemon.stop();
             }
-            daemon.stop();
         },
     );
 }
 
 /// AC-M6-06-11 (c, e): edge-whitespace password on a read-only repository keeps the entered
 /// password (`password_via_env = true`), restores via `RESTIC_PASSWORD`, renders
-/// `RESTIC_PASSWORD="$(kestic secret get <id>)"`, and never leaks into `/proc/<pid>/cmdline`.
+/// `RESTIC_PASSWORD="$(kestic secret get <id>)"`, and never leaks into `/proc/<pid>/cmdline`
+/// (dual-version 0.18.0 + latest).
 #[test]
 fn ac_m6_06_11_edge_whitespace_connect_read_only_dual_restic() {
     run_isolated_test(
         "ac_m6_06_11_edge_whitespace_connect_read_only_dual_restic",
         "KESTIC_M6_06_11_READONLY_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join("ro-ws");
-            let src = small_tree(&work);
-            let expected = fs::read(src.join("a.txt")).expect("read a.txt");
-            let edge_pw = format!(" {} ", strong_password());
-            let repo = work.join("repo-ro-ws");
-            copy_template_repo_with_passwords(&variant.bin, &repo, &edge_pw, None);
-            assert!(
-                restic_env(
-                    &variant.bin,
-                    &repo.to_string_lossy(),
-                    &edge_pw,
-                    &["backup", &src.to_string_lossy()],
-                    &work,
-                )
-                .status
-                .success()
-            );
-            chmod_recursive_readonly(&repo);
-            let _ro_guard = ReadOnlyGuard(repo.clone());
-
-            let spy = EnvSpyWrapper::create(&work.join("spy-ro"), &variant.bin);
-            let daemon = start_spy_daemon(root, &variant, "S06B11R", &spy.path);
-            let client = &daemon.client;
-            let res = client
-                .connect_destination(
-                    &local_dest("ReadOnlyWS", &repo),
-                    &edge_pw,
-                    &BackendSecrets::default(),
-                    false,
-                )
-                .expect("connect read-only edge-whitespace");
-            assert!(res.read_only && res.password_via_env && !res.new_daily_key_added);
-            assert_eq!(
-                stored_repo_password(&res.destination_id).as_deref(),
-                Some(edge_pw.as_str())
-            );
-
-            let snaps = client
-                .list_destination_snapshots(&res.destination_id)
-                .expect("list snapshots");
-            let restore_dir = work.join("restored");
-            let run_id = client
-                .start_restore(&RestoreRequest {
-                    destination_id: res.destination_id.clone(),
-                    snapshot_id: snaps.unassigned[0].id.clone(),
-                    selection: Vec::new(),
-                    target: RestoreTarget::NewFolder {
-                        dir: restore_dir.to_string_lossy().into_owned(),
-                    },
-                    overwrite: RestoreOverwrite::Never,
-                    preview_id: None,
-                })
-                .expect("start restore");
-            assert_eq!(wait_run_status(client, &run_id, TIMEOUT), RunStatus::Ok);
-            assert_eq!(fs::read(restore_dir.join("a.txt")).expect("read"), expected);
-            let detail = client.get_run_detail(&run_id).expect("run detail");
-            assert!(
-                detail.run.commands()[0]
-                    .env_keys
-                    .iter()
-                    .any(|k| k == "RESTIC_PASSWORD")
-            );
-            assert!(
-                !detail.run.commands()[0]
-                    .env_keys
-                    .iter()
-                    .any(|k| k == "RESTIC_PASSWORD_COMMAND")
-            );
-
-            let state = client.get_state().expect("state");
-            let saved_dest = dest_summary(
-                &state,
-                &DestinationId::parse(&res.destination_id).expect("id"),
-            )
-            .destination
-            .clone();
-            assert!(
-                client
-                    .test_destination_connection(
-                        &saved_dest,
-                        "probe",
-                        "",
-                        &BackendSecrets::default()
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
+            {
+                let work = root.join(format!("ro-ws-{}", variant.label));
+                let src = small_tree(&work);
+                let expected = fs::read(src.join("a.txt")).expect("read a.txt");
+                let edge_pw = format!(" {} ", strong_password());
+                let repo = work.join("repo-ro-ws");
+                copy_template_repo_with_passwords(&variant.bin, &repo, &edge_pw, None);
+                assert!(
+                    restic_env(
+                        &variant.bin,
+                        &repo.to_string_lossy(),
+                        &edge_pw,
+                        &["backup", &src.to_string_lossy()],
+                        &work,
                     )
-                    .expect("probe")
-                    .ok
-            );
-            let resolved = check_binary_version(&variant.bin).expect("resolved restic");
-            let ctx = CommandContext {
-                destination: &saved_dest,
-                backup: None,
-                resolved: &resolved,
-                kestic_binary: Path::new("kestic"),
-                state_dir: &work,
-            };
-            let shown = show_command(CommandKind::Snapshots, &ctx).expect("show command");
-            assert!(shown.contains(&format!(
-                "RESTIC_PASSWORD=\"$(kestic secret get {})\"",
-                res.destination_id
-            )));
+                    .status
+                    .success()
+                );
+                chmod_recursive_readonly(&repo);
+                let _ro_guard = ReadOnlyGuard(repo.clone());
 
-            fs::create_dir_all(work.join("bin")).expect("mkdir bin");
-            let kestic_stub = work.join("bin/kestic");
-            let pw_file = work.join("stub-secret");
-            fs::write(&pw_file, &edge_pw).expect("write stub pw");
-            write_executable(
-                &kestic_stub,
-                &format!(
-                    "#!/bin/sh\n[ \"$1\" = secret ] && [ \"$2\" = get ] && exec cat {}\nexit 1\n",
-                    quote_shell(&pw_file.to_string_lossy())
-                ),
-            );
-            let sh_env = shell_environment(&saved_dest, "Paste into a new terminal.");
-            let script = format!(
-                "{sh_env}{} snapshots --no-lock --json >/dev/null\n",
-                quote_shell(&variant.bin.to_string_lossy())
-            );
-            let sh_out = Command::new("sh")
-                .arg("-c")
-                .arg(&script)
-                .env(
-                    "PATH",
-                    format!("{}:/usr/bin:/bin", work.join("bin").display()),
+                let spy = EnvSpyWrapper::create(&work.join("spy-ro"), &variant.bin);
+                let daemon = start_spy_daemon(root, &variant, "S06B11R", &spy.path);
+                let client = &daemon.client;
+                let res = client
+                    .connect_destination(
+                        &local_dest("ReadOnlyWS", &repo),
+                        &edge_pw,
+                        &BackendSecrets::default(),
+                        false,
+                    )
+                    .expect("connect read-only edge-whitespace");
+                assert!(res.read_only && res.password_via_env && !res.new_daily_key_added);
+                assert_eq!(
+                    stored_repo_password(&res.destination_id).as_deref(),
+                    Some(edge_pw.as_str())
+                );
+                assert_no_secret(
+                    &fs::read_to_string(&daemon.config_path).expect("cfg"),
+                    &edge_pw,
+                    "config.toml",
+                );
+                let post_connect_calls = spy.calls().len();
+
+                let snaps = client
+                    .list_destination_snapshots(&res.destination_id)
+                    .expect("list snapshots");
+                let restore_dir = work.join("restored");
+                let run_id = client
+                    .start_restore(&RestoreRequest {
+                        destination_id: res.destination_id.clone(),
+                        snapshot_id: snaps.unassigned[0].id.clone(),
+                        selection: Vec::new(),
+                        target: RestoreTarget::NewFolder {
+                            dir: restore_dir.to_string_lossy().into_owned(),
+                        },
+                        overwrite: RestoreOverwrite::Never,
+                        preview_id: None,
+                    })
+                    .expect("start restore");
+                assert_eq!(wait_run_status(client, &run_id, TIMEOUT), RunStatus::Ok);
+                assert_eq!(fs::read(restore_dir.join("a.txt")).expect("read"), expected);
+                let detail = client.get_run_detail(&run_id).expect("run detail");
+                assert!(
+                    detail.run.commands()[0]
+                        .env_keys
+                        .iter()
+                        .any(|k| k == "RESTIC_PASSWORD")
+                );
+                assert!(
+                    !detail.run.commands()[0]
+                        .env_keys
+                        .iter()
+                        .any(|k| k == "RESTIC_PASSWORD_COMMAND")
+                );
+
+                let state = client.get_state().expect("state");
+                let saved_dest = dest_summary(
+                    &state,
+                    &DestinationId::parse(&res.destination_id).expect("id"),
                 )
-                .env("RESTIC_PASSWORD_COMMAND", "false")
-                .env("RESTIC_CACHE_DIR", work.join("cache-sh"))
-                .output()
-                .expect("run shell_environment");
-            assert!(sh_out.status.success());
-            assert_no_secret(&spy.cmdlines(), &edge_pw, "/proc/cmdline");
-            daemon.stop();
+                .destination
+                .clone();
+                assert!(
+                    client
+                        .test_destination_connection(
+                            &saved_dest,
+                            "probe",
+                            "",
+                            &BackendSecrets::default()
+                        )
+                        .expect("probe")
+                        .ok
+                );
+                let post_calls = spy.calls();
+                let repo_calls: Vec<&String> = post_calls[post_connect_calls..]
+                    .iter()
+                    .filter(|c| !c.ends_with("ARGS=version --json"))
+                    .collect();
+                assert!(!repo_calls.is_empty());
+                assert!(
+                    repo_calls.iter().all(|c| c.starts_with("ENV_PASS=yes")),
+                    "expected all post-connect restic repo calls to use ENV_PASS=yes: {repo_calls:?}"
+                );
+                verify_shell_env_opens_repo(&variant, &work, &saved_dest, &edge_pw, &spy);
+                daemon.stop();
+            }
         },
     );
 }
 
+fn verify_shell_env_opens_repo(
+    variant: &ResticVariant,
+    work: &Path,
+    saved_dest: &Destination,
+    edge_pw: &str,
+    spy: &EnvSpyWrapper,
+) {
+    let resolved = check_binary_version(&variant.bin).expect("resolved restic");
+    let ctx = CommandContext {
+        destination: saved_dest,
+        backup: None,
+        resolved: &resolved,
+        kestic_binary: Path::new("kestic"),
+        state_dir: work,
+    };
+    let shown = show_command(CommandKind::Snapshots, &ctx).expect("show command");
+    assert!(shown.contains(&format!(
+        "RESTIC_PASSWORD=\"$(kestic secret get {})\"",
+        saved_dest.id
+    )));
+
+    fs::create_dir_all(work.join("bin")).expect("mkdir bin");
+    let kestic_stub = work.join("bin/kestic");
+    let pw_file = work.join("stub-secret");
+    fs::write(&pw_file, edge_pw).expect("write stub pw");
+    write_executable(
+        &kestic_stub,
+        &format!(
+            "#!/bin/sh\n[ \"$1\" = secret ] && [ \"$2\" = get ] && exec cat {}\nexit 1\n",
+            quote_shell(&pw_file.to_string_lossy())
+        ),
+    );
+    let sh_env = shell_environment(saved_dest, "Paste into a new terminal.");
+    let script = format!(
+        "{sh_env}{} snapshots --no-lock --json >/dev/null\n",
+        quote_shell(&variant.bin.to_string_lossy())
+    );
+    let sh_out = Command::new("sh")
+        .arg("-c")
+        .arg(&script)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", work.join("bin").display()),
+        )
+        .env("RESTIC_PASSWORD_COMMAND", "false")
+        .env("RESTIC_CACHE_DIR", work.join("cache-sh"))
+        .output()
+        .expect("run shell_environment");
+    assert!(sh_out.status.success());
+    assert_no_secret(&spy.cmdlines(), edge_pw, "/proc/cmdline");
+}
+
 /// AC-M6-06-11 (d): a repository created earlier by Kestic with an edge-whitespace password
-/// connects on the first path without `RESTIC_PASSWORD` fallback and without adding a new key.
+/// connects on the first path without `RESTIC_PASSWORD` fallback and without adding a new key
+/// (dual-version 0.18.0 + latest).
 #[test]
 fn ac_m6_06_11_d_kestic_created_trimmed_password_connects_without_fallback() {
     run_isolated_test(
         "ac_m6_06_11_d_kestic_created_trimmed_password_connects_without_fallback",
         "KESTIC_M6_06_11D_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join("work-d");
-            let repo = work.join("repo");
-            let core_pw = strong_password();
-            let padded_pw = format!(" {core_pw} ");
-            copy_template_repo_with_passwords(&variant.bin, &repo, &core_pw, None);
-            let repo_s = repo.to_string_lossy().into_owned();
-            let keys_before = repo_keys_env(&variant.bin, &repo_s, &core_pw, &work);
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
+            {
+                let work = root.join(format!("work-d-{}", variant.label));
+                let repo = work.join("repo");
+                let core_pw = strong_password();
+                let padded_pw = format!(" {core_pw} ");
+                copy_template_repo_with_passwords(&variant.bin, &repo, &core_pw, None);
+                let repo_s = repo.to_string_lossy().into_owned();
+                let keys_before = repo_keys_env(&variant.bin, &repo_s, &core_pw, &work);
 
-            let spy = EnvSpyWrapper::create(&work.join("spy-d"), &variant.bin);
-            let daemon = start_spy_daemon(root, &variant, "S06B11D", &spy.path);
-            let res = daemon
-                .client
-                .connect_destination(
-                    &local_dest("Trimmed", &repo),
-                    &padded_pw,
-                    &BackendSecrets::default(),
-                    false,
-                )
-                .expect("connect trimmed repo");
+                let spy = EnvSpyWrapper::create(&work.join("spy-d"), &variant.bin);
+                let daemon = start_spy_daemon(root, &variant, "S06B11D", &spy.path);
+                let res = daemon
+                    .client
+                    .connect_destination(
+                        &local_dest("Trimmed", &repo),
+                        &padded_pw,
+                        &BackendSecrets::default(),
+                        false,
+                    )
+                    .expect("connect trimmed repo");
 
-            assert!(!res.new_daily_key_added && !res.password_via_env && !res.read_only);
-            assert!(!spy.calls().iter().any(|c| c.starts_with("ENV_PASS=yes")));
-            let keys_after = repo_keys_env(&variant.bin, &repo_s, &core_pw, &work);
-            assert_eq!(keys_after.entries().len(), keys_before.entries().len());
-            daemon.stop();
+                assert!(!res.new_daily_key_added && !res.password_via_env && !res.read_only);
+                assert!(!spy.calls().is_empty());
+                assert!(!spy.calls().iter().any(|c| c.starts_with("ENV_PASS=yes")));
+                assert_no_secret(&spy.cmdlines(), &padded_pw, "/proc/cmdline");
+                daemon
+                    .client
+                    .list_destination_snapshots(&res.destination_id)
+                    .expect("list snapshots");
+                let keys_after = repo_keys_env(&variant.bin, &repo_s, &core_pw, &work);
+                assert_eq!(keys_after.entries().len(), keys_before.entries().len());
+                daemon.stop();
+            }
         },
     );
 }
