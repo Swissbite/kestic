@@ -4,16 +4,35 @@
 use super::*;
 use crate::service::state::DaemonRunConfig;
 
+fn isolated_run_config(dir: &std::path::Path) -> DaemonRunConfig {
+    use crate::monitors::MonitorBusConfig;
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::FakeRemovableDriveProbe;
+    use kestic_core::secrets::InMemorySecretStore;
+
+    DaemonRunConfig {
+        config_path: Some(dir.join("config.toml")),
+        state_dir: Some(dir.join("state")),
+        secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        monitor_bus: MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
+            ..Default::default()
+        },
+        enable_system_monitors: false,
+        enable_scheduler: false,
+        notification_sink: Some(Arc::new(InMemoryNotificationSink::new())),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..Default::default()
+    }
+}
+
 /// AC-M3-11-2 (#771-1.1): `has_any_active_work()` and `has_in_flight_runs_or_claims()` are
 /// `true` while a `DestinationUpdateClaim` is held, and `false` once released.
 #[test]
 fn ac_771_1_1_destination_update_claim_blocks_has_any_active_work() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let core = DaemonCore::new(&cfg).expect("daemon core");
     let shared = Arc::new(Mutex::new(core));
     let dest_id = DestinationId::generate().expect("dest id");
@@ -43,24 +62,10 @@ fn core_with_local_dest() -> (
     Destination,
     String,
 ) {
-    use kestic_core::secrets::InMemorySecretStore;
-
     let dir = tempfile::tempdir().expect("tempdir");
     let repo_dir = dir.path().join("repo");
     std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        secret_store: Some(Arc::new(InMemorySecretStore::new())),
-        monitor_bus: crate::monitors::MonitorBusConfig {
-            use_session_bus: true,
-            enable_watcher: false,
-            ..Default::default()
-        },
-        enable_system_monitors: false,
-        enable_scheduler: false,
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let dest = Destination::new("Vault", DestinationKind::Local { path: repo_dir }).expect("dest");
     let mut next = core.config.clone();
@@ -234,6 +239,7 @@ fn ac_m6_36_9_verify_guard_preserves_existing_exclusive_claim() {
             },
             &rev,
             None,
+            &PreCheckRemovableState::default(),
         )
         .expect("save rename");
         assert_ne!(new_rev, rev);
@@ -250,6 +256,7 @@ fn ac_m6_36_9_verify_guard_preserves_existing_exclusive_claim() {
             },
             &rev,
             None,
+            &PreCheckRemovableState::default(),
         )
         .expect_err("stale exclusive save must conflict");
         assert!(matches!(stale_err, KesticServiceErr::Conflict(_)));
@@ -494,25 +501,22 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
         guard
             .store_destination_maintenance_state(&dest.id, &ds)
             .expect("store maintenance state");
-        let new_rev = save_update(
+        let new_rev = save_verify_only(
             &mut guard,
             &dest,
             renamed,
-            Accepted {
-                credentials: BackendCredentials::none(),
-                credentials_entered: false,
-                repository_id: None,
-                new_repository: false,
-            },
             &rev,
-            Some(DetectedRemovableMetadata {
+            DetectedRemovableMetadata {
                 is_removable: true,
                 fs_uuid: Some("uuid-verify-eject".to_string()),
                 drive_label: Some("USB".to_string()),
                 mount_relative_path: None,
-            }),
-        )
-        .expect("save rename");
+            },
+            &PreCheckRemovableState {
+                was_connected: Some(true),
+                ..Default::default()
+            },
+        );
         assert_eq!(
             guard.probes.removable_connected.get(&dest.id),
             Some(&false),
@@ -537,20 +541,14 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
         let current = guard.config.destination(&dest.id).cloned().expect("dest");
         let mut renamed_again = current.clone();
         renamed_again.name = "Vault renamed again".to_string();
-        save_update(
+        save_verify_only(
             &mut guard,
             &current,
             renamed_again,
-            Accepted {
-                credentials: BackendCredentials::none(),
-                credentials_entered: false,
-                repository_id: None,
-                new_repository: false,
-            },
             &rev_after_rename,
-            Some(DetectedRemovableMetadata::default()),
-        )
-        .expect("save rename with stale non-removable pre-check");
+            DetectedRemovableMetadata::default(),
+            &PreCheckRemovableState::default(),
+        );
         let saved = guard.config.destination(&dest.id).expect("saved dest");
         assert!(saved.is_removable);
         assert_eq!(saved.fs_uuid.as_deref(), Some("uuid-verify-eject"));
@@ -567,26 +565,69 @@ fn ac_m6_36_9_verify_only_update_and_removable_eject_isolation() {
     assert!(guard.remove_destination(dest.id.as_str()).is_ok());
 }
 
+fn save_verify_only(
+    guard: &mut DaemonCore,
+    saved: &Destination,
+    updated: Destination,
+    rev: &str,
+    meta: crate::removable_drives::DetectedRemovableMetadata,
+    pre_check: &PreCheckRemovableState,
+) -> String {
+    save_update(
+        guard,
+        saved,
+        updated,
+        Accepted {
+            credentials: BackendCredentials::none(),
+            credentials_entered: false,
+            repository_id: None,
+            new_repository: false,
+        },
+        rev,
+        Some(meta),
+        pre_check,
+    )
+    .expect("save verify-only update")
+}
+
 /// AC-M6-36-9: `DestinationVerifyGuard::drop` still emits a deferred `RemovableBackupFinished`
 /// notice even after `release_locked` ran before `save_update`.
 #[test]
 fn ac_m6_36_9_verify_guard_emits_deferred_safe_notice_after_release_locked() {
-    let (_dir, shared, mut dest, _rev) = core_with_local_dest();
+    use crate::notifications::{InMemoryNotificationSink, KesticEvent, NotificationAction};
+    use crate::removable_drives::FakeRemovableDriveProbe;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let repo_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
+    let cfg = DaemonRunConfig {
+        notification_sink: Some(notif_sink.clone()),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(true))),
+        ..isolated_run_config(dir.path())
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let mut dest =
+        Destination::new("Vault", DestinationKind::Local { path: repo_dir }).expect("dest");
     dest.is_removable = true;
     dest.fs_uuid = Some("uuid-safe-notice".to_string());
+    let mut next = core.config.clone();
+    next.add_destination(dest.clone()).expect("add dest");
+    core.persist_config(next).expect("persist config");
+    core.ephemeral
+        .pending_removable_safe_notice
+        .insert(dest.id.clone());
+    let shared = Arc::new(Mutex::new(core));
     let mut verify_guard = {
         let mut guard = shared.lock_unpoisoned();
-        let mut next = guard.config.clone();
-        next.destinations[0] = dest.clone();
-        guard.persist_config(next).expect("persist config");
-        guard
-            .ephemeral
-            .pending_removable_safe_notice
-            .insert(dest.id.clone());
         DestinationVerifyGuard::acquire(&mut guard, &shared, dest.id.clone())
     };
 
     maybe_emit_removable_safe_notice(&shared, &dest.id);
+    assert!(
+        notif_sink.snapshot().is_empty(),
+        "safe notice must not emit while verify_in_flight is held"
+    );
     {
         let mut guard = shared.lock_unpoisoned();
         assert_eq!(guard.claims.verify_in_flight_count(&dest.id), 1);
@@ -609,6 +650,16 @@ fn ac_m6_36_9_verify_guard_emits_deferred_safe_notice_after_release_locked() {
             .pending_removable_safe_notice
             .contains(&dest.id),
         "safe notice must be drained on Drop even when release_locked ran first"
+    );
+    let notices = notif_sink.take();
+    assert_eq!(notices.len(), 1, "expected 1 deferred safe notice");
+    assert_eq!(notices[0].event, KesticEvent::RemovableBackupFinished);
+    assert_eq!(
+        notices[0].actions,
+        vec![NotificationAction::EjectDestination(
+            dest.id.as_str().to_string()
+        )],
+        "mounted removable drive must include EjectDestination action"
     );
 }
 
@@ -649,4 +700,132 @@ fn ac_m6_36_9_other_repository_releases_claim_before_state_publication() {
         assert!(guard.claims.verify_in_flight.is_empty());
         assert!(guard.claims.exclusive_claiming_destinations.is_empty());
     }
+}
+
+/// #840 (a): A verify-only `UpdateDestination` (`credentials_entered == false`, unchanged
+/// connection, not `InitNew`) must never overwrite newer stored credentials with stale
+/// `or_stored` credentials (including on `persist_config` rollback), while `credentials_entered ==
+/// true` still persists the entered credentials.
+#[test]
+fn save_update_verify_only_does_not_overwrite_newer_credentials() {
+    use kestic_core::secrets::InMemorySecretStore;
+    use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Arc::new(InMemorySecretStore::new());
+    let cfg = DaemonRunConfig {
+        secret_store: Some(store.clone()),
+        ..isolated_run_config(dir.path())
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let dest = Destination::new(
+        "RestVault",
+        DestinationKind::Rest {
+            url: "https://backup.example.com/repo".to_string(),
+            username: Some("alice".to_string()),
+        },
+    )
+    .expect("dest");
+    store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Rest,
+            &SecretValue::from_str_secret("CRED_OLD"),
+        )
+        .expect("seed CRED_OLD");
+    let mut next = core.config.clone();
+    next.add_destination(dest.clone()).expect("add dest");
+    core.persist_config(next).expect("persist config");
+    let rev = revision_of(&dest);
+    let shared = Arc::new(Mutex::new(core));
+    let get_rest = || {
+        store
+            .get_secret(&dest.id, &SecretKind::Rest)
+            .expect("get secret")
+            .expect("secret present")
+            .as_str()
+            .expect("utf8")
+            .to_string()
+    };
+
+    // Call A: verify-only update captures stale `or_stored` credentials (`CRED_OLD`).
+    let stale_or_stored = BackendCredentials::none()
+        .or_stored(&dest, store.as_ref())
+        .expect("or_stored CRED_OLD");
+    let mut renamed = dest.clone();
+    renamed.name = "RestVault Renamed".to_string();
+
+    // Call B: concurrent credential-only edit writes `CRED_NEW` (revision unchanged).
+    store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Rest,
+            &SecretValue::from_str_secret("CRED_NEW"),
+        )
+        .expect("write CRED_NEW");
+
+    let run_cred_save = |saved: &Destination,
+                         updated: Destination,
+                         credentials: BackendCredentials,
+                         credentials_entered: bool,
+                         r: &str| {
+        save_update(
+            &mut shared.lock_unpoisoned(),
+            saved,
+            updated,
+            Accepted {
+                credentials,
+                credentials_entered,
+                repository_id: None,
+                new_repository: false,
+            },
+            r,
+            None,
+            &PreCheckRemovableState::default(),
+        )
+    };
+
+    // Call A saves: must NOT overwrite `CRED_NEW` with stale `CRED_OLD`.
+    let rev2 = run_cred_save(&dest, renamed.clone(), stale_or_stored.clone(), false, &rev)
+        .expect("verify-only save");
+    assert_eq!(
+        get_rest(),
+        "CRED_NEW",
+        "verify-only save must not overwrite newer stored credentials"
+    );
+
+    // Call A with failing `persist_config` rollback must also leave `CRED_NEW` intact.
+    {
+        let parent_file = dir.path().join("not-a-dir");
+        std::fs::write(&parent_file, b"blocker").expect("write blocker");
+        shared.lock_unpoisoned().config_path = parent_file.join("config.toml");
+        let mut renamed2 = renamed.clone();
+        renamed2.name = "RestVault Fail".to_string();
+        let err = run_cred_save(&renamed, renamed2, stale_or_stored, false, &rev2)
+            .expect_err("persist_config must fail");
+        assert!(
+            matches!(err, KesticServiceErr::Internal(_)),
+            "expected persist_config I/O error"
+        );
+        shared.lock_unpoisoned().config_path = dir.path().join("config.toml");
+    }
+    assert_eq!(
+        get_rest(),
+        "CRED_NEW",
+        "rollback of verify-only save must not restore stale CRED_OLD"
+    );
+
+    // Positive check: `credentials_entered == true` still persists entered credentials.
+    let entered_creds = BackendSecrets::parse(r#"{"rest_password":"CRED_ENTERED"}"#)
+        .expect("parse secrets")
+        .credentials();
+    let mut renamed3 = renamed.clone();
+    renamed3.name = "RestVault Entered".to_string();
+    run_cred_save(&renamed, renamed3, entered_creds, true, &rev2)
+        .expect("credentials_entered save");
+    assert_eq!(
+        get_rest(),
+        "CRED_ENTERED",
+        "credentials_entered == true must persist new credentials"
+    );
 }

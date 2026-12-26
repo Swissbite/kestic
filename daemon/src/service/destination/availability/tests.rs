@@ -5,6 +5,29 @@ use super::*;
 use crate::removable_drives::LocalDestinationProbe;
 use crate::service::state::DaemonRunConfig;
 
+fn isolated_run_config(dir: &std::path::Path) -> DaemonRunConfig {
+    use crate::monitors::MonitorBusConfig;
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::FakeRemovableDriveProbe;
+    use kestic_core::secrets::InMemorySecretStore;
+
+    DaemonRunConfig {
+        config_path: Some(dir.join("config.toml")),
+        state_dir: Some(dir.join("state")),
+        secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        monitor_bus: MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
+            ..Default::default()
+        },
+        enable_system_monitors: false,
+        enable_scheduler: false,
+        notification_sink: Some(Arc::new(InMemoryNotificationSink::new())),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..Default::default()
+    }
+}
+
 fn colliding_fixture() -> (
     tempfile::TempDir,
     Arc<Mutex<DaemonCore>>,
@@ -17,11 +40,7 @@ fn colliding_fixture() -> (
     std::fs::create_dir_all(&old_path).expect("mkdir old");
     std::fs::create_dir_all(&shifted_path).expect("mkdir shifted");
 
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: old_path }).expect("usb");
     usb.is_removable = true;
@@ -63,11 +82,7 @@ fn colliding_probe(
 #[test]
 fn ac_m1_12_3_probes_bail_early_when_stopping() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let dest = Destination::new(
         "Local",
@@ -206,6 +221,8 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
 /// `maybe_emit_removable_safe_notice` must not defer waiting for scheduled backups/maintenance.
 #[test]
 fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disabled() {
+    use crate::notifications::{InMemoryNotificationSink, KesticEvent};
+    use crate::removable_drives::FakeRemovableDriveProbe;
     use crate::service::schedule::is_destination_maintenance_due;
     use kestic_core::clock::FakeClock;
     use kestic_core::model::{
@@ -221,12 +238,12 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
 
     let failed_at = datetime!(2026-12-01 02:00:00 UTC);
     let now = datetime!(2026-12-20 12:00:00 UTC);
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
         clock: Arc::new(FakeClock::new(now)),
-        enable_scheduler: false,
-        ..Default::default()
+        notification_sink: Some(notif_sink.clone()),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..isolated_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("usb");
@@ -285,6 +302,13 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
             .contains(&usb.id),
         "maybe_emit_removable_safe_notice must not defer when scheduler is disabled"
     );
+    let notices = notif_sink.take();
+    assert_eq!(notices.len(), 1, "expected 1 safe-removal notification");
+    assert_eq!(notices[0].event, KesticEvent::RemovableBackupFinished);
+    assert!(
+        notices[0].actions.is_empty(),
+        "unmounted removable drive must not include EjectDestination action"
+    );
 }
 
 /// #835: `release_claim_and_drain` releases the destination claim, disarms the guard, and drains
@@ -294,7 +318,6 @@ fn release_claim_and_drain_triggers_pending_removable_reprobe() {
     use kestic_core::clock::{Clock, FakeClock};
     use kestic_core::model::ResticProvider;
     use kestic_core::mount::{FakeMountInspector, FakeMountState};
-    use kestic_core::secrets::InMemorySecretStore;
     use kestic_test_support::wait::wait_until_within;
     use std::time::Duration;
     use time::macros::datetime;
@@ -307,15 +330,10 @@ fn release_claim_and_drain_triggers_pending_removable_reprobe() {
     let t0 = datetime!(2026-12-26 09:00:00 UTC);
     let clock = Arc::new(FakeClock::new(t0));
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
         clock: Arc::clone(&clock) as Arc<dyn Clock>,
-        secret_store: Some(Arc::new(InMemorySecretStore::new())),
         mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState::default()))),
         program_search_path: Some(empty_bin.into_os_string()),
-        enable_system_monitors: false,
-        enable_scheduler: false,
-        ..Default::default()
+        ..isolated_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     core.config.restic_provider = ResticProvider::Custom {

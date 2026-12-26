@@ -488,7 +488,7 @@ async fn call_udisks2_empty_opts(
 
 /// Target filesystem and backing-drive metadata resolved from UDisks2 for [`eject_destination`].
 #[derive(Debug, Clone, Default)]
-pub(crate) struct EjectTargetInfo {
+pub struct EjectTargetInfo {
     pub(crate) fs_uuid: Option<String>,
     pub(crate) mount_points: Vec<PathBuf>,
     pub(crate) drive_fs_uuids: Vec<String>,
@@ -750,6 +750,60 @@ pub(crate) fn eject_removable_destination(
             result: post_unmount,
         }
     })
+}
+
+/// Dependency boundary for querying UDisks2 removable drive mount/eject state.
+pub trait RemovableDriveProbe: Send + Sync {
+    fn is_destination_mounted(&self, dest: &Destination, cfg: &MonitorBusConfig) -> bool;
+    fn inspect_eject_target(
+        &self,
+        dest: &Destination,
+        cfg: &MonitorBusConfig,
+    ) -> Option<EjectTargetInfo>;
+}
+
+/// Default probe backed by UDisks2 over D-Bus.
+pub(crate) struct UDisks2DriveProbe;
+
+impl RemovableDriveProbe for UDisks2DriveProbe {
+    fn is_destination_mounted(&self, dest: &Destination, cfg: &MonitorBusConfig) -> bool {
+        is_destination_mounted_in_udisks2(dest, cfg)
+    }
+
+    fn inspect_eject_target(
+        &self,
+        dest: &Destination,
+        cfg: &MonitorBusConfig,
+    ) -> Option<EjectTargetInfo> {
+        inspect_eject_target(dest, cfg)
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct FakeRemovableDriveProbe {
+    mounted: bool,
+}
+
+#[cfg(test)]
+impl FakeRemovableDriveProbe {
+    pub(crate) fn new(mounted: bool) -> Self {
+        Self { mounted }
+    }
+}
+
+#[cfg(test)]
+impl RemovableDriveProbe for FakeRemovableDriveProbe {
+    fn is_destination_mounted(&self, _dest: &Destination, _cfg: &MonitorBusConfig) -> bool {
+        self.mounted
+    }
+
+    fn inspect_eject_target(
+        &self,
+        _dest: &Destination,
+        _cfg: &MonitorBusConfig,
+    ) -> Option<EjectTargetInfo> {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -621,6 +621,23 @@ impl StatusChangedFdProbe {
         });
     }
 
+    /// Waits until `StatusChanged` has been observed with `busy == true` and asserts that the
+    /// first busy `StatusChanged` already observed `has_open_fd == true`.
+    pub fn assert_first_busy_has_fd(&self, timeout: Duration, label: &str) {
+        let first_busy = try_poll_within(timeout, || {
+            let guard = self.events.lock().expect("lock fd events");
+            guard.iter().find(|(busy, _)| *busy).copied()
+        })
+        .unwrap_or_else(|| {
+            let ev = self.events.lock().expect("lock fd events").clone();
+            panic!("[{label}] timed out waiting for busy StatusChanged; events: {ev:?}");
+        });
+        assert!(
+            first_busy.1,
+            "[{label}] RemovableDirGuard FD was not open on first StatusChanged(busy == true)"
+        );
+    }
+
     /// Waits for `busy == true` followed by `busy == false` and asserts that the first
     /// `StatusChanged(busy == false)` already observed `has_open_fd == false`.
     pub fn assert_first_idle_has_no_fd(&self, timeout: Duration, label: &str) {

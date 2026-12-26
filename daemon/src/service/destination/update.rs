@@ -186,25 +186,32 @@ fn reply(guard: &DaemonCore, outcome: DestinationUpdateOutcome, revision: String
 }
 
 /// What `UpdateDestination` saves after its check.
-struct Accepted {
-    credentials: BackendCredentials,
-    credentials_entered: bool,
-    repository_id: Option<RepositoryId>,
+pub(super) struct Accepted {
+    pub(super) credentials: BackendCredentials,
+    pub(super) credentials_entered: bool,
+    pub(super) repository_id: Option<RepositoryId>,
     /// `init` created a new repository at the unchanged address.
-    new_repository: bool,
+    pub(super) new_repository: bool,
 }
 
-struct PreparedUpdate<'a> {
+#[derive(Debug, Clone, Default)]
+pub(super) struct PreCheckRemovableState {
+    pub(super) was_connected: Option<bool>,
+    pub(super) probe_write_seq: u64,
+}
+
+pub(super) struct PreparedUpdate<'a> {
     saved: Destination,
     stored_id: Option<RepositoryId>,
     deps: ResticDeps,
     monitor_bus: crate::monitors::MonitorBusConfig,
     changed: bool,
+    pub(super) pre_check_removable: PreCheckRemovableState,
     setup: Option<SftpSetupGuard<'a>>,
     update_claim: Option<DestinationUpdateGuard>,
 }
 
-fn prepare_destination_update<'a>(
+pub(super) fn prepare_destination_update<'a>(
     shared: &'a Arc<Mutex<DaemonCore>>,
     updated: &Destination,
     entered: &BackendCredentials,
@@ -249,12 +256,17 @@ fn prepare_destination_update<'a>(
     } else {
         None
     };
+    let pre_check_removable = PreCheckRemovableState {
+        was_connected: guard.probes.removable_connected.get(&updated.id).copied(),
+        probe_write_seq: guard.probes.dest_probe_write_seq(&updated.id),
+    };
     Ok(PreparedUpdate {
         saved,
         stored_id,
         deps: guard.restic_deps(),
         monitor_bus: guard.monitor_bus.clone(),
         changed,
+        pre_check_removable,
         setup,
         update_claim,
     })
@@ -362,6 +374,7 @@ pub(crate) fn update_destination_unlocked(
         deps,
         monitor_bus,
         changed,
+        pre_check_removable,
         setup: _setup,
         mut update_claim,
     } = prepare_destination_update(
@@ -433,6 +446,7 @@ pub(crate) fn update_destination_unlocked(
             accepted,
             revision,
             detected_removable,
+            &pre_check_removable,
         ) {
             Ok(saved_revision) => saved_revision,
             Err(err) => {
@@ -791,13 +805,14 @@ impl Drop for DestinationUpdateClaim {
 /// `config.toml`; when the config cannot be written the secrets get their previous values back.
 /// The password of a repository `init` created in this call is already stored, so that
 /// repository stays readable also when this check fails.
-fn save_update(
+pub(super) fn save_update(
     guard: &mut DaemonCore,
     saved: &Destination,
     updated: Destination,
     accepted: Accepted,
     revision: &str,
     detected_removable: Option<crate::removable_drives::DetectedRemovableMetadata>,
+    pre_check: &PreCheckRemovableState,
 ) -> Result<String, KesticServiceErr> {
     let idx = guard
         .config
@@ -816,9 +831,11 @@ fn save_update(
         &mut updated,
         accepted.new_repository,
     );
+    let was_removable = guard.config.destinations[idx].is_removable_or_legacy_media();
     let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
     let connected_meanwhile = !path_changed
         && matches!(updated.kind, DestinationKind::Local { .. })
+        && pre_check.was_connected != Some(true)
         && guard.probes.removable_connected.get(&updated.id) == Some(&true);
     let skip_stale_non_removable = connected_meanwhile
         && detected_removable
@@ -849,12 +866,22 @@ fn save_update(
     next.update_destination_with(updated.clone(), canonicalize_local_path)
         .map_err(map_config_err)?;
     let store = Arc::clone(&guard.secret_store);
-    let previous = accepted
-        .credentials
-        .persist(&updated, store.as_ref())
-        .map_err(map_secret_err)?;
+    let should_persist_credentials =
+        accepted.credentials_entered || path_changed || accepted.new_repository;
+    let previous = if should_persist_credentials {
+        Some(
+            accepted
+                .credentials
+                .persist(&updated, store.as_ref())
+                .map_err(map_secret_err)?,
+        )
+    } else {
+        None
+    };
     if let Err(err) = guard.persist_config(next) {
-        previous.restore(store.as_ref());
+        if let Some(previous) = previous {
+            previous.restore(store.as_ref());
+        }
         return Err(err);
     }
     if accepted.new_repository || connection_changed(&saved.kind, &updated.kind) {
@@ -867,25 +894,28 @@ fn save_update(
         let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
     }
     if let Some(meta) = detected_removable {
-        if meta.is_removable {
-            let disconnected_meanwhile =
-                !path_changed && guard.probes.removable_connected.get(&updated.id) == Some(&false);
-            if !disconnected_meanwhile {
-                let now = guard.clock.now_utc();
-                let mut ds = guard.load_destination_maintenance_state(&updated.id);
-                ds.last_connected_at = Some(now);
-                ds.last_unplugged_reminded_at = None;
-                let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
-                guard
-                    .probes
-                    .removable_connected
-                    .insert(updated.id.clone(), true);
-                guard.probes.dest_uuid_mismatch.remove(&updated.id);
-            }
-        } else if !skip_stale_non_removable {
-            guard.probes.removable_connected.remove(&updated.id);
-            guard.probes.dest_uuid_mismatch.remove(&updated.id);
-        }
+        reconcile_removable_probe_after_save(
+            guard,
+            &updated.id,
+            &meta,
+            was_removable,
+            path_changed,
+            skip_stale_non_removable,
+            pre_check,
+        );
+    } else if !updated.is_removable
+        && (path_changed || !matches!(updated.kind, DestinationKind::Local { .. }))
+    {
+        let non_removable = crate::removable_drives::DetectedRemovableMetadata::default();
+        reconcile_removable_probe_after_save(
+            guard,
+            &updated.id,
+            &non_removable,
+            was_removable,
+            path_changed,
+            false,
+            pre_check,
+        );
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the
@@ -922,6 +952,76 @@ fn save_update(
         .config
         .destination(&updated.id)
         .map_or_else(String::new, revision_of))
+}
+
+fn reconcile_removable_probe_after_save(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    meta: &crate::removable_drives::DetectedRemovableMetadata,
+    was_removable: bool,
+    path_changed: bool,
+    skip_stale_non_removable: bool,
+    pre_check: &PreCheckRemovableState,
+) {
+    if !meta.is_removable {
+        if !skip_stale_non_removable {
+            let had_mismatch = guard.probes.dest_uuid_mismatch.remove(dest_id);
+            guard.probes.dest_uuid_mismatch_found.remove(dest_id);
+            let had_removable_probe = guard.probes.removable_connected.remove(dest_id).is_some();
+            guard.probes.removable_reprobe_pending.remove(dest_id);
+            if had_mismatch || was_removable || had_removable_probe {
+                guard.probes.remove_dest_availability(dest_id);
+            }
+        }
+        return;
+    }
+    let current_connected = guard.probes.removable_connected.get(dest_id).copied();
+    let current_mismatch = guard.probes.dest_uuid_mismatch.contains(dest_id);
+    let current_probe_seq = guard.probes.dest_probe_write_seq(dest_id);
+    let mismatch_matches_saved = current_mismatch
+        && meta.fs_uuid.as_deref().is_some_and(|saved_uuid| {
+            guard
+                .probes
+                .dest_uuid_mismatch_found
+                .get(dest_id)
+                .is_some_and(|found| found == saved_uuid)
+        });
+    let current_reachable = guard
+        .probes
+        .dest_availability
+        .get(dest_id)
+        .map(|a| a.reachable);
+    let non_arming_connected_probe = current_probe_seq != pre_check.probe_write_seq
+        && current_reachable == Some(true)
+        && !current_mismatch;
+    let disconnected_meanwhile = !path_changed
+        && current_connected == Some(false)
+        && !mismatch_matches_saved
+        && !non_arming_connected_probe
+        && (pre_check.was_connected == Some(true)
+            || current_probe_seq != pre_check.probe_write_seq);
+    if !disconnected_meanwhile {
+        let now = guard.clock.now_utc();
+        let mut ds = guard.load_destination_maintenance_state(dest_id);
+        ds.last_connected_at = Some(now);
+        ds.last_unplugged_reminded_at = None;
+        let _ = guard.store_destination_maintenance_state(dest_id, &ds);
+        guard
+            .probes
+            .removable_connected
+            .insert(dest_id.clone(), true);
+        guard.probes.dest_uuid_mismatch.remove(dest_id);
+        guard.probes.dest_uuid_mismatch_found.remove(dest_id);
+        guard.probes.record_dest_availability(
+            dest_id.clone(),
+            crate::dbus_api::DestinationAvailabilityDto {
+                destination_id: dest_id.as_str().to_string(),
+                reachable: true,
+                detail: None,
+                checked_at_unix: now.unix_timestamp(),
+            },
+        );
+    }
 }
 
 #[cfg(test)]

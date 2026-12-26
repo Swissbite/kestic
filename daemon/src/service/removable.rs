@@ -10,8 +10,7 @@ use crate::i18n::i18n;
 use crate::notifications::{KesticEvent, NotificationAction, send_configured_notification};
 use crate::removable_drives::{
     EjectError, EjectTargetInfo, LocalDestinationProbe, RemovableDirGuard,
-    eject_removable_destination, inspect_eject_target, is_destination_mounted_in_udisks2,
-    list_removable_drives_optional, probe_local_destination,
+    eject_removable_destination, list_removable_drives_optional, probe_local_destination,
 };
 use crate::service::destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
@@ -212,8 +211,12 @@ pub(in crate::service) fn apply_removable_probe_results(
                 .insert(dest_id.clone(), probe.connected);
         }
 
-        if let Some((_, found_label)) = &probe.uuid_mismatch {
+        if let Some((found_uuid, found_label)) = &probe.uuid_mismatch {
             guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
+            guard
+                .probes
+                .dest_uuid_mismatch_found
+                .insert(dest_id.clone(), found_uuid.clone());
             if !was_mismatch {
                 notices.push(UuidMismatchNotice {
                     dest_name: guard.config.destinations[dest_idx].name.clone(),
@@ -222,6 +225,7 @@ pub(in crate::service) fn apply_removable_probe_results(
             }
         } else {
             guard.probes.dest_uuid_mismatch.remove(&dest_id);
+            guard.probes.dest_uuid_mismatch_found.remove(&dest_id);
         }
 
         if probe.is_removable && (probe.shifted_path.is_some() || probe.refreshed_label.is_some()) {
@@ -629,6 +633,7 @@ fn disconnect_ejected_destination(
 ) {
     guard.probes.removable_connected.insert(sid.clone(), false);
     guard.probes.dest_uuid_mismatch.remove(sid);
+    guard.probes.dest_uuid_mismatch_found.remove(sid);
     guard.probes.removable_reprobe_pending.remove(sid);
     guard.probes.record_dest_availability(
         sid.clone(),
@@ -694,7 +699,7 @@ pub(crate) fn eject_destination(
     destination_id: &str,
 ) -> Result<EjectDestinationResultDto, KesticServiceErr> {
     let d_id = parse_destination_id(destination_id)?;
-    let (initial_dest, monitor_bus, mount_inspector) = {
+    let (initial_dest, monitor_bus, mount_inspector, drive_probe) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -711,13 +716,14 @@ pub(crate) fn eject_destination(
             dest,
             guard.monitor_bus.clone(),
             Arc::clone(&guard.mount_inspector),
+            Arc::clone(&guard.removable_drive_probe),
         )
     };
     let initial_kind = initial_dest.kind.clone();
     let initial_uuid = initial_dest.fs_uuid.clone();
 
     // Inspect UDisks2 (and mountinfo fallback) outside the DaemonCore lock to identify siblings.
-    let target_info = inspect_eject_target(&initial_dest, &monitor_bus);
+    let target_info = drive_probe.inspect_eject_target(&initial_dest, &monitor_bus);
     let legacy_mp = target_info
         .is_none()
         .then(|| legacy_mount_point_for(&initial_dest, mount_inspector.as_ref()))
@@ -894,10 +900,12 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             dest,
             guard.monitor_bus.clone(),
             guard.config.notifications.clone(),
+            Arc::clone(&guard.notification_sink),
+            Arc::clone(&guard.removable_drive_probe),
         ))
     };
 
-    if let Some((dest, monitor_bus, notif_settings)) = candidate {
+    if let Some((dest, monitor_bus, notif_settings, notification_sink, drive_probe)) = candidate {
         let drive_name = dest
             .drive_label
             .as_deref()
@@ -905,14 +913,14 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             .unwrap_or(&dest.name);
         let summary = i18n("Backup on “%1” finished").subs(&[drive_name]);
         let body: String = i18n("You can safely remove the drive now.").into();
-        let actions = if is_destination_mounted_in_udisks2(&dest, &monitor_bus) {
+        let actions = if drive_probe.is_destination_mounted(&dest, &monitor_bus) {
             vec![NotificationAction::EjectDestination(
                 dest.id.as_str().to_string(),
             )]
         } else {
             Vec::new()
         };
-        let _ = send_configured_notification(
+        let _ = notification_sink.send_configured(
             &notif_settings,
             KesticEvent::RemovableBackupFinished,
             &summary,
