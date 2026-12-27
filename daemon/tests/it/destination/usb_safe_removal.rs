@@ -1269,8 +1269,51 @@ fn ac_m9_706_4_non_mount_claim_release_drains_removable_reprobe_pending() {
     );
 }
 
-/// AC-M9-706-4 & AC-M3-04-4: sleep-interrupted `OnConnect` backup hitting Exit 11 backs off and
-/// succeeds at +5m, and `CancelRun` racing with Exit 11 ends `Cancelled` and disarms.
+fn assert_exit11_backoff_schedule(rig: &DaemonRig, fakes: &StdFakes, backup_id: &BackupId) {
+    for (attempt, wait_mins) in [(1u32, 5u64), (2, 15), (3, 60)] {
+        wait_for_backoff_attempt(
+            &rig.daemon.state_dir,
+            backup_id,
+            attempt,
+            Duration::from_secs(20),
+        );
+        let st = rig.daemon.client.get_state().expect("GetState");
+        assert_eq!(
+            backup_summary(&st, backup_id).pending_primary_code,
+            Some(PendingReasonCode::Backoff)
+        );
+        assert!(
+            fakes.notif.snapshot().is_empty(),
+            "attempt {attempt}: 0 immediate notifications"
+        );
+        let starts = rig.wrapper.of('S', "backup").len();
+        rig.clock.advance(Duration::from_mins(wait_mins - 1));
+        rig.clock.wait_ticks(2);
+        assert_eq!(
+            rig.wrapper.of('S', "backup").len(),
+            starts,
+            "attempt {attempt}: no retry before +{wait_mins}m"
+        );
+        if attempt == 3 {
+            rig.wrapper.clear_fail("backup");
+        }
+        rig.clock.advance(Duration::from_secs(62));
+    }
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(20),
+        "backoff succeeded at +60m",
+        |s| {
+            s.recent_runs
+                .iter()
+                .any(|r| r.backup_id() == Some(backup_id) && r.status() == RunStatus::Ok)
+        },
+    );
+}
+
+/// AC-M9-706-4 & AC-M3-04-4: sleep-interrupted `OnConnect` backup hitting Exit 11 backs off
+/// 5 -> 15 -> 60 min with zero immediate notifications before succeeding, and `CancelRun` racing
+/// with re-armed Exit 11 ends `Cancelled`, disarms `armed_on_connect`, and emits zero notices.
 #[test]
 fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
     run_isolated_test(
@@ -1279,7 +1322,7 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
         |root| {
             let udisks = FakeUDisks2Handle::start();
             let logind = FakeLogindHandle::start();
-            let _fakes = StdFakes::start();
+            let fakes = StdFakes::start();
             let rig = DaemonRig::start(root, &latest_variant(), "M15SleepCancel", T0, |_| {});
 
             let mount_dir = root.join(&rig.sub).join("media").join("SleepDrive");
@@ -1288,7 +1331,7 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
             let fs_info = usb_fs("sdb1", "uuid-m15-sleep", "SleepDrive", &mount_dir);
             udisks.add_filesystem(fs_info.clone());
 
-            let (dest_id, _) = add_usb_destination(&rig, "SleepUsb", &repo_dir);
+            let (dest_id, pw) = add_usb_destination(&rig, "SleepUsb", &repo_dir);
             let backup_id = add_backup_for(
                 &rig,
                 "SleepBk",
@@ -1304,7 +1347,6 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
             udisks.mount_filesystem(fs_info.clone());
             rig.wrapper
                 .wait_for('S', "backup", 1, Duration::from_secs(20));
-
             logind.emit_prepare_for_sleep(true);
             rig.wrapper.release("backup");
             wait_for_state(
@@ -1320,52 +1362,28 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 },
             );
 
-            rig.wrapper.fail(
-                "backup",
-                11,
-                "unable to create lock in backend: repository is already locked exclusively",
-            );
+            fakes.notif.clear();
+            let lock_err =
+                "unable to create lock in backend: repository is already locked exclusively";
+            rig.wrapper.fail("backup", 11, lock_err);
             logind.emit_prepare_for_sleep(false);
-            wait_for_backoff_attempt(
-                &rig.daemon.state_dir,
-                &backup_id,
-                1,
-                Duration::from_secs(20),
-            );
-
-            let after_wake_fail = rig.daemon.client.get_state().expect("GetState");
-            assert_eq!(
-                backup_summary(&after_wake_fail, &backup_id).pending_primary_code,
-                Some(PendingReasonCode::Backoff)
-            );
-
-            rig.wrapper.clear_fail("backup");
-            rig.clock.advance(Duration::from_mins(5));
-            wait_for_state(
-                &rig.daemon.client,
-                Duration::from_secs(20),
-                "(a) sleep-resumed backoff retried and succeeded at +5m",
-                |s| {
-                    s.recent_runs
-                        .iter()
-                        .any(|r| r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Ok)
-                },
-            );
+            assert_exit11_backoff_schedule(&rig, &fakes, &backup_id);
 
             rig.clock.advance(Duration::from_hours(2));
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unmounted before cancel");
+            fakes.notif.clear();
             rig.wrapper.hold("backup");
             udisks.mount_filesystem(fs_info);
             let target_starts = rig.wrapper.of('S', "backup").len() + 1;
             rig.wrapper
                 .wait_for('S', "backup", target_starts, Duration::from_secs(20));
-            let active_run_id = wait_for_state(
+            let active_state = wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(10),
                 "active run id",
                 |s| backup_summary(s, &backup_id).active_run.is_some(),
             );
-            let run_id = backup_summary(&active_run_id, &backup_id)
+            let run_id = backup_summary(&active_state, &backup_id)
                 .active_run
                 .as_ref()
                 .expect("active run")
@@ -1373,6 +1391,9 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 .as_str()
                 .to_string();
 
+            // Re-arm Exit 11 + exclusive lock before CancelRun races with release.
+            rig.wrapper.fail("backup", 11, lock_err);
+            kestic_test_support::repo_template::write_exclusive_lock(&repo_dir, &pw);
             rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
             rig.wrapper.release("backup");
             let finished =
@@ -1382,6 +1403,24 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
             assert_eq!(
                 backup_summary(&after_cancel, &backup_id).pending_primary_code,
                 None
+            );
+
+            rig.clock.wait_ticks(4);
+            rig.clock.advance(Duration::from_mins(10));
+            rig.clock.wait_ticks(4);
+            assert_eq!(
+                rig.wrapper.of('S', "backup").len(),
+                target_starts,
+                "armed_on_connect must be disarmed after CancelRun"
+            );
+            let later = rig.daemon.client.get_state().expect("GetState");
+            assert_eq!(
+                backup_summary(&later, &backup_id).pending_primary_code,
+                None
+            );
+            assert!(
+                fakes.notif.snapshot().is_empty(),
+                "CancelRun/Exit11 race must emit 0 immediate notifications"
             );
             rig.daemon.stop();
         },

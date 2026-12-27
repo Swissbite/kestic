@@ -670,8 +670,10 @@ fn run_lang_smoke(lang: &str, screenshot_rel: &str) {
     );
 }
 
-/// AC-M1-16-1, AC-M1-16-2 & AC-M9-216-1 (d): Verifies GUI and daemon KI18n translation in EN,
-/// DE, and DE_CH (and verifies compiled `de_LI` catalog presence).
+/// AC-M1-16-2 & AC-M9-216-1 (d): Verifies GUI KI18n localization in EN, DE, and DE_CH (and
+/// compiled `de_LI` catalog presence). `AC-M1-16-1` is checked by the string-extraction lint in
+/// `i18n/tests/it`, and System Tray menu localization for `AC-M1-16-2` is tested in
+/// `tray_notify/tray_and_menus.rs`.
 #[test]
 fn ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon() {
     let de_li_mo = built_catalog("de_LI");

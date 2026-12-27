@@ -1298,3 +1298,111 @@ fn m3_running_maintenance_shows_maintenance_wording() {
         },
     );
 }
+
+fn read_daemon_tray_labels(
+    root: &Path,
+    watcher_conn: &Connection,
+    sni_idx: usize,
+    lang: &str,
+    sub_name: &str,
+) -> Vec<String> {
+    let sub = root.join(sub_name);
+    let ready_file = sub.join("daemon.ready");
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    let _proc = KillOnDrop::spawn(
+        Command::new(find_kestic_binary())
+            .args([
+                "daemon",
+                "--require-sni",
+                "--no-job-view",
+                "--no-portal-inhibit",
+                "--suppress-ui-spawn",
+                "--no-meta-snapshots",
+                "--no-monitors",
+                "--no-scheduler",
+                "--no-binary-watch",
+                "--config-path",
+            ])
+            .arg(sub.join("config.toml"))
+            .arg("--state-dir")
+            .arg(sub.join("state"))
+            .arg("--ready-file")
+            .arg(&ready_file)
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES")
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .env("DBUS_SESSION_BUS_ADDRESS", &dbus_addr)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        "kestic daemon tray i18n",
+    );
+    wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
+    let sni_svc = wait_for_sni_service_at(watcher_conn, sni_idx, Duration::from_secs(5));
+    let client = common::connect_default_client().expect("connect daemon client");
+    let labels = fetch_dbusmenu_items(client.connection(), &sni_svc)
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+    client.confirm_quit().expect("confirm quit");
+    wait_for_bus_name_released(client.connection(), KESTIC_BUS_NAME, Duration::from_secs(5));
+    labels
+}
+
+/// AC-M1-16-2: System Tray menu labels fetched from a real `kestic daemon` subprocess follow
+/// `LANGUAGE=de` vs. `LANGUAGE=en` (with `LANG=en_US.UTF-8` and `LC_ALL`/`LC_MESSAGES` unset).
+#[test]
+fn ac_m1_16_2_tray_menu_localized_de_and_en() {
+    run_isolated_test(
+        "ac_m1_16_2_tray_menu_localized_de_and_en",
+        "KESTIC_M1_16_2_TRAY_INNER",
+        |root| {
+            let fakes = DesktopFakes::start();
+            let de_expected = [
+                "Kestic öffnen",
+                "Jetzt sichern",
+                "Alle Backups",
+                "Zeitpläne pausieren",
+                "Dateien wiederherstellen…",
+                "Kestic beenden…",
+            ];
+            let en_expected = [
+                "Open Kestic",
+                "Back Up Now",
+                "All Backups",
+                "Pause Schedules",
+                "Restore Files…",
+                "Quit Kestic…",
+            ];
+
+            let de_labels = read_daemon_tray_labels(root, &fakes.sni_conn, 0, "de", "tray-de");
+            for expected in de_expected {
+                assert!(
+                    de_labels.iter().any(|l| l == expected),
+                    "DE tray menu missing {expected:?}: {de_labels:?}"
+                );
+            }
+            for forbidden in en_expected {
+                assert!(
+                    !de_labels.iter().any(|l| l == forbidden),
+                    "DE tray menu leaked EN label {forbidden:?}: {de_labels:?}"
+                );
+            }
+
+            let en_labels = read_daemon_tray_labels(root, &fakes.sni_conn, 1, "en", "tray-en");
+            for expected in en_expected {
+                assert!(
+                    en_labels.iter().any(|l| l == expected),
+                    "EN tray menu missing {expected:?}: {en_labels:?}"
+                );
+            }
+            for forbidden in de_expected {
+                assert!(
+                    !en_labels.iter().any(|l| l == forbidden),
+                    "EN tray menu leaked DE label {forbidden:?}: {en_labels:?}"
+                );
+            }
+        },
+    );
+}

@@ -733,6 +733,60 @@ fn assert_read_only_write_methods_refused(
     );
 }
 
+fn assert_start_all_and_daily_slot_skip_read_only(
+    client: &KesticClient,
+    clock: &TickClock,
+    writable_backup_id: &BackupId,
+    ro_backup_id: &BackupId,
+    ro_id: &DestinationId,
+) {
+    let all = client.start_all_backups().expect("StartAllBackups");
+    assert_eq!(all.started_run_ids.len(), 1);
+    assert!(all.queued_backup_ids.is_empty());
+    assert!(
+        !all.skipped
+            .iter()
+            .any(|s| s.backup_id == ro_backup_id.as_str())
+    );
+
+    let state = wait_for_state(client, TIMEOUT, "writable backup finished", |s| {
+        backup_summary(s, writable_backup_id)
+            .last_run
+            .as_ref()
+            .is_some_and(|r| r.status() != RunStatus::Running)
+    });
+    assert!(backup_summary(&state, ro_backup_id).last_run.is_none());
+    assert!(
+        !state
+            .recent_runs
+            .iter()
+            .any(|r| r.destination_id() == ro_id)
+    );
+
+    // Advance past 00:00 (both Europe/Zurich and UTC) so Daily { 00:00 } fires for the
+    // writable backup while the read-only destination remains skipped.
+    clock.set(datetime!(2026-12-02 00:05:00 UTC));
+    wait_for_state(client, TIMEOUT, "scheduled writable backup ran", |s| {
+        let distinct_ok: std::collections::BTreeSet<&str> = s
+            .recent_runs
+            .iter()
+            .filter(|r| r.backup_id() == Some(writable_backup_id) && r.status() == RunStatus::Ok)
+            .map(|r| r.id().as_str())
+            .collect();
+        distinct_ok.len() >= 2
+    });
+    clock.wait_ticks(3);
+    let state = client.get_state().expect("GetState after daily slot");
+    assert!(backup_summary(&state, ro_backup_id).last_run.is_none());
+    assert!(
+        !state
+            .recent_runs
+            .iter()
+            .any(|r| r.destination_id() == ro_id),
+        "AC-M6-06-10 (c): read-only backup must stay skipped when Daily 00:00 fires"
+    );
+}
+
 /// AC-M6-06-10 (c): enforces `Error.ReadOnlyDestination` on all write D-Bus methods, skips
 /// read-only destinations in `StartAllBackups` and scheduler, and allows read/config operations.
 #[test]
@@ -775,12 +829,18 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
             rig.daemon.stop();
 
             let mut cfg = load_config(&config_path).expect("load cfg");
+            let daily_midnight = Schedule::Daily {
+                time: TimeOfDay::new(0, 0).expect("valid time"),
+            };
+            cfg.backups
+                .iter_mut()
+                .find(|b| b.id == writable_fx.backup.id)
+                .expect("writable backup")
+                .schedule = daily_midnight.clone();
             let mut ro_backup =
                 Backup::new("ReadOnlyBackup", Source::folder(src.clone()), ro_id.clone())
                     .expect("ro backup");
-            ro_backup.schedule = Schedule::Daily {
-                time: TimeOfDay::new(0, 0).expect("valid time"),
-            };
+            ro_backup.schedule = daily_midnight;
             let ro_backup_id = ro_backup.id.clone();
             cfg.backups.push(ro_backup);
             cfg.destinations
@@ -795,14 +855,16 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
             save_config(&config_path, &cfg).expect("save cfg");
 
             let sub = variant.sub("S06B10E");
+            let clock = Arc::new(TickClock::new(START));
             let mut opts = TestDaemonOpts::new(
                 &sub,
                 "net.daester.Kestic.S06B10E_sched",
                 &rig.wrapper.path,
-                Arc::new(TickClock::new(START)),
+                Arc::clone(&clock) as Arc<dyn kestic_core::clock::Clock>,
             );
             opts.enable_monitors = false;
             opts.enable_scheduler = true;
+            opts.scheduler_tick_counter = Some(clock.tick_counter());
             let daemon = spawn_test_daemon(root, opts);
             let client = &daemon.client;
             let starts_before = rig.wrapper.started_repo_count();
@@ -837,28 +899,14 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
             );
             assert_eq!(rig.wrapper.started_repo_count(), starts_before);
 
-            let all = client.start_all_backups().expect("StartAllBackups");
-            assert_eq!(all.started_run_ids.len(), 1);
-            assert!(all.queued_backup_ids.is_empty());
-            assert!(
-                !all.skipped
-                    .iter()
-                    .any(|s| s.backup_id == ro_backup_id.as_str())
+            assert_start_all_and_daily_slot_skip_read_only(
+                client,
+                &clock,
+                &writable_fx.backup.id,
+                &ro_backup_id,
+                &ro_id,
             );
-
-            let state = wait_for_state(client, TIMEOUT, "writable backup finished", |s| {
-                backup_summary(s, &writable_fx.backup.id)
-                    .last_run
-                    .as_ref()
-                    .is_some_and(|r| r.status() != RunStatus::Running)
-            });
-            assert!(backup_summary(&state, &ro_backup_id).last_run.is_none());
-            assert!(
-                !state
-                    .recent_runs
-                    .iter()
-                    .any(|r| r.destination_id() == &ro_id)
-            );
+            let state = client.get_state().expect("GetState for read-only edit");
 
             assert!(client.list_destination_snapshots(ro_id.as_str()).is_ok());
             let mut moved = dest_summary(&state, &ro_id).destination.clone();

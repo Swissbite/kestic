@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use crate::service::state::DaemonRunConfig;
+use crate::service::state::isolated_unit_run_config;
 use kestic_core::model::DestinationKind;
 use std::sync::atomic::Ordering;
 
@@ -11,11 +11,7 @@ use std::sync::atomic::Ordering;
 #[test]
 fn ac_m1_12_3_meta_dispatch_guard_clears_claim_and_bails_when_stopping() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_unit_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let dest = Destination::new(
         "Local",
@@ -49,7 +45,6 @@ fn ac_m1_12_3_meta_dispatch_guard_clears_claim_and_bails_when_stopping() {
 #[test]
 fn ac_m9_706_3_recheck_listing_aborts_on_uuid_mismatch_without_restic() {
     use crate::removable_drives::probe_local_destination;
-    use kestic_core::clock::SystemClock;
     use kestic_core::model::{Backup, Source};
     use kestic_core::mount::MountInspector;
     use kestic_core::secrets::{InMemorySecretStore, SecretStore};
@@ -100,11 +95,7 @@ fn ac_m9_706_3_recheck_listing_aborts_on_uuid_mismatch_without_restic() {
         std::fs::set_permissions(&fake_restic, perms).expect("chmod");
     }
 
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_unit_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let inspector = MismatchMountInspector {
         mount_point: mount_dir.to_string_lossy().into_owned(),
@@ -135,13 +126,13 @@ fn ac_m9_706_3_recheck_listing_aborts_on_uuid_mismatch_without_restic() {
     let resolved =
         kestic_core::provider::resolved_from_report(&fake_restic.to_string_lossy(), "0.20.0")
             .expect("resolved");
-    let clock = SystemClock;
+    let clock = Arc::clone(&cfg.clock);
     let secrets = InMemorySecretStore::default();
     let runtime = ResticRuntime {
         resolved: &resolved,
         kestic_binary: Path::new("/bin/false"),
         secret_store: &secrets as &dyn SecretStore,
-        clock: &clock,
+        clock: clock.as_ref(),
         ssh_config: None,
         cache_dir: None,
         runtime_dir: None,

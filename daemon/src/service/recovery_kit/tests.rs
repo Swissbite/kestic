@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use crate::service::state::{DaemonRunConfig, isolated_unit_run_config};
 use kestic_core::model::DestinationKind;
 
 /// AC-M6-02-10: the key of a flow is recorded only for the destination and repository it was
@@ -36,19 +37,12 @@ fn ac_m6_02_10_destination_changes_during_flow() {
 /// restore is also waiting on the destination (no stranded queued backups).
 #[test]
 fn ac_m7_386_6_key_flow_mark_drop_drains_queued_backups_alongside_pending_restore() {
-    use crate::service::state::DaemonRunConfig;
     use kestic_core::model::{BackupId, ResticProvider};
-    use kestic_core::secrets::InMemorySecretStore;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
         kestic_binary: Some(dir.path().join("kestic-missing")),
-        secret_store: Some(Arc::new(InMemorySecretStore::new())),
-        enable_system_monitors: false,
-        enable_scheduler: false,
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     core.window_active = true;
@@ -95,11 +89,9 @@ fn ac_m9_478_1_finish_test_recovery_kit_publishes_not_busy_and_disarms_mark() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let now = datetime!(2026-12-22 10:00:00 UTC);
-    let cfg = super::super::state::DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
+    let cfg = DaemonRunConfig {
         clock: Arc::new(FakeClock::new(now)),
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     core.config.restic_provider = ResticProvider::Custom {
@@ -192,11 +184,9 @@ fn ac_m9_478_2_finish_test_recovery_kit_publishes_not_busy_on_non_matched_outcom
 
     let dir = tempfile::tempdir().expect("tempdir");
     let now = datetime!(2026-12-22 10:00:00 UTC);
-    let cfg = super::super::state::DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
+    let cfg = DaemonRunConfig {
         clock: Arc::new(FakeClock::new(now)),
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     core.config.restic_provider = ResticProvider::Custom {

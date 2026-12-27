@@ -91,9 +91,7 @@ fn ac_m9_706_4_startup_clears_stale_on_connect_pending_runs_and_backoff_state() 
         config_path: Some(config_path),
         state_dir: Some(state_dir),
         clock: Arc::new(FakeClock::new(now + time::Duration::seconds(30))),
-        enable_scheduler: false,
-        enable_system_monitors: false,
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&run_cfg).expect("restart core");
 
