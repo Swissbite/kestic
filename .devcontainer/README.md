@@ -279,7 +279,8 @@ polling the pod via `agent-state`, renew the GitHub App token with
 `KESTIC_AGENT_BACKEND=antigravity KESTIC_AGENT_MODEL=gemini-pro-orchestrator` as the default for
 high-risk PR reviews and the Milestone closing end-gate on `antigravity` pods (do not pass
 `gemini-pro-orchestrator` to `claude` pods or persist it into `watch-<name>.env`; omitting
-`KESTIC_AGENT_BACKEND` after `stop` defaults to `claude`). Note that `kestic-agent.sh`'s error
+`KESTIC_AGENT_BACKEND` after `stop` reads `backend=` from `.devcontainer/agent.conf` and falls back
+to `claude` only when unset). Note that `kestic-agent.sh`'s error
 message when reusing a non-readonly container still prints legacy `kestic-review-<pr>` wording.
 `KESTIC_AGENT_READONLY=1` with `git-hooks/pre-push` is a guardrail against accidental pushes,
 not a hard security boundary while the RW GitHub App token is mounted.

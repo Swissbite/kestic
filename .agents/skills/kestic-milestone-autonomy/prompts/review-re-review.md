@@ -29,7 +29,7 @@ Do not read commit messages (`git log`), the pull request, or notes of the autho
    remaining coverage.
 4. **Mandatory class 3 – Executable mutation checks.** In a disposable detached `/tmp` worktree,
    temporarily break the protected production line(s) for new or refactored tests:
-   - Clean up reliably (`trap 'git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune; if [[ -n "${WT_TARGET:-}" ]]; then _p="$(realpath -m -- "$WT_TARGET")"; if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi; fi' EXIT`).
+   - Capture `REPO_ROOT="$PWD"`, check out `"${HEAD_OID:-HEAD}"` into `"$WT"`, and clean up reliably (`trap 'cd "${REPO_ROOT:-/}" 2>/dev/null || cd /; git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune 2>/dev/null || true; if [[ -n "${WT_TARGET:-}" ]]; then _p="$(realpath -m -- "$WT_TARGET")"; if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi; fi' EXIT`).
    - In a standalone container read-only review pod (no concurrent `just verify` in `~/kestic/target`),
      reuse the warm `CARGO_TARGET_DIR=/home/kesticci/kestic/target` (never delete it on exit; only
      gitignored `target/` is touched). Set `WT_TARGET="$(mktemp -d -p /tmp)"` and

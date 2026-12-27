@@ -75,16 +75,19 @@ reading alone when execution gives an unambiguous answer. Run both proofs inside
 detached `/tmp` worktree (`no commit/push`):
 
 ```bash
+REPO_ROOT="$PWD"
 WT="$(mktemp -d -p /tmp)"
 WT_TARGET="" # set WT_TARGET="$(mktemp -d -p /tmp)" only when concurrent builds/subagents, parallel `just verify`, or host-side worktrees contend
-trap 'git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune; if [[ -n "${WT_TARGET:-}" ]]; then _p="$(realpath -m -- "$WT_TARGET")"; if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi; fi' EXIT
-git worktree add --detach "$WT" HEAD
+trap 'cd "${REPO_ROOT:-/}" 2>/dev/null || cd /; git worktree remove --force "$WT" 2>/dev/null || true; git worktree prune 2>/dev/null || true; if [[ -n "${WT_TARGET:-}" ]]; then _p="$(realpath -m -- "$WT_TARGET")"; if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi; fi' EXIT
+git worktree add --detach "$WT" "${HEAD_OID:-HEAD}"
 export CARGO_TARGET_DIR="${WT_TARGET:-/home/kesticci/kestic/target}"
 ```
 
 In a standalone container read-only review pod (no concurrent `just verify` in `~/kestic/target`),
-reuse the warm `CARGO_TARGET_DIR=/home/kesticci/kestic/target` (only gitignored `target/` is
-touched; never delete `/home/kesticci/kestic/target` on exit). Set `WT_TARGET="$(mktemp -d -p /tmp)"` so
+set `HEAD_OID` to the pinned PR head commit from `gh pr view` (verified against `origin/pr/<pr>`)
+so `$WT` checks out the PR head instead of `~/kestic`'s local `HEAD`, and reuse the warm
+`CARGO_TARGET_DIR=/home/kesticci/kestic/target` (only gitignored `target/` is touched; never delete
+`/home/kesticci/kestic/target` on exit). Set `WT_TARGET="$(mktemp -d -p /tmp)"` so
 `CARGO_TARGET_DIR="$WT_TARGET"` **only** when concurrent builds/subagents or parallel `just verify`
 in a coding pod would contend, when running on a host-side worktree without
 `/home/kesticci/kestic/target`, or when a mutation check must not risk leaving mutated artifacts in
