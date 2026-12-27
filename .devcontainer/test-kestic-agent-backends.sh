@@ -14,7 +14,9 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-failures=0
+fail_log="$tmp/failures.log"
+readonly fail_log
+: > "$fail_log"
 
 # Isolate all host state from the caller's real environment.
 mkdir -p "$tmp/xdg"/{home,cfg,data,cache,state,run}
@@ -27,7 +29,7 @@ export HOME="$tmp/xdg/home" \
 
 fail() {
     echo "FAIL: $*" >&2
-    failures=$((failures + 1))
+    printf '1\n' >> "$fail_log"
 }
 
 mkdir -p "$tmp/bin"
@@ -274,7 +276,9 @@ esac
 exit 0
 FAKE
     chmod +x "$tmp/agy-bin/tmux"
+    set +e
     (
+        set -euo pipefail
         export PATH="$tmp/agy-bin:$PATH" STATE_DIR="$agy_state" SESSION="agent" \
             KESTIC_AGENT_REMOTE_CONTROL=1 KESTIC_AGENT_PROMPT_WAIT=1 KESTIC_AGENT_PROMPT_POLL=1 \
             FAKE_TMUX_LOG="$agy_tmux_log" FAKE_TMUX_BUF="$tmp/agy-tmux.buf"
@@ -305,7 +309,12 @@ exit 0
 FAKE
         chmod +x "$tmp/agy-bin/tmux"
         agent_post_start start 55 "hello world" || fail "antigravity driver: post_start failed when send-keys failed"
-    ) || failures=$((failures + 1))
+    )
+    post_start_rc=$?
+    set -e
+    if ((post_start_rc != 0)); then
+        fail "antigravity driver: agent_post_start subshell aborted (rc=$post_start_rc)"
+    fi
 )
 
 # --- 6. Antigravity hook.sh + stale-idle nudge turn advancement ---------------
@@ -787,6 +796,7 @@ TRM
     rm -rf -- "$real_wt" "$real_wt_target" "$real_dossier" 2>/dev/null || true
 fi
 
+failures="$(wc -l < "$fail_log" | tr -d '[:space:]')"
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2
     exit 1

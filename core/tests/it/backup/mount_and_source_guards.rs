@@ -7,7 +7,8 @@ use crate::common;
 
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, build_backup_command_spec_with_home,
-    check_source_available_with, execute_backup_with_inspector,
+    check_source_available_with, exclude_file_path, execute_backup_with_inspector,
+    write_exclude_file_for_destination,
 };
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::excludes::form::ExcludeForm;
@@ -25,6 +26,7 @@ use kestic_core::mount::{
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::ResticRuntime;
 use kestic_test_support::config::load_config;
+use kestic_test_support::gui::run_with_temp_home;
 use kestic_test_support::tools::write_executable;
 use semver::Version;
 use std::collections::HashMap;
@@ -623,32 +625,157 @@ fn ac_m2_10_3_component_wise_comparison_does_not_warn_on_prefix_siblings() {
     );
 }
 
+/// AC-M6-46-2 (c): The automatic own-repository exclude rule is written into the generated
+/// exclude file (even with empty user rules and after user `!` negations), and is not persisted
+/// in `Backup.excludes` or returned by `ExcludeForm::to_rules`.
 #[test]
 fn ac_m6_46_2_auto_exclude_not_in_saved_rules() {
-    let dir = TempDir::new().expect("tempdir");
-    let home = dir.path().join("home");
+    run_with_temp_home(
+        "ac_m6_46_2_auto_exclude_not_in_saved_rules",
+        "KESTIC_M6_46_2_INNER",
+        auto_exclude_not_in_saved_rules,
+    );
+}
+
+fn auto_exclude_not_in_saved_rules(root: &Path) {
+    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set by run_with_temp_home"));
     let repo_dir = home.join("Backups/repo");
+    let state_dir = root.join("state");
+    let direct_state_dir = root.join("state-direct");
+    let config_path = root.join("config.toml");
     fs::create_dir_all(&repo_dir).expect("mkdir repo");
 
-    let dest = Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
-    let backup = Backup::new("Home", Source::folder(&home), dest.id.clone()).expect("backup");
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: repo_dir.clone(),
+        },
+    )
+    .expect("dest");
+    let mut backup = Backup::new("Home", Source::folder(&home), dest.id.clone()).expect("backup");
+    let resolved = ResolvedRestic {
+        binary: PathBuf::from("/usr/bin/restic"),
+        version: Version::new(0, 18, 1),
+    };
 
     let auto_rule =
         own_repository_exclude_rule(&backup.source.path, &dest, Some(&home)).expect("auto rule");
     assert_eq!(auto_rule, "$HOME/Backups/repo");
 
-    let form = ExcludeForm::from_rules(&backup.excludes);
-    let saved_rules = form.to_rules();
+    // Empty user rules: --exclude-file is still passed and contains the auto rule.
+    let spec_empty = build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        &state_dir,
+        &resolved,
+        Path::new("/usr/bin/kestic"),
+        Some(&home),
+    )
+    .expect("build spec with empty rules");
+    let exclude_path = exclude_file_path(&state_dir, &backup.id);
+    let exclude_path_str = exclude_path.to_string_lossy().into_owned();
     assert!(
-        !saved_rules.folders.contains(&auto_rule),
-        "(c) auto rule must not be in saved user folders: {:?}",
-        saved_rules.folders
+        spec_empty
+            .subcommand_args
+            .windows(2)
+            .any(|w| w[0] == "--exclude-file" && w[1] == exclude_path_str),
+        "(c) command spec must pass consecutive --exclude-file {exclude_path_str}: {:?}",
+        spec_empty.subcommand_args
     );
+    let empty_contents = fs::read_to_string(&exclude_path).expect("read generated exclude file");
+    assert_eq!(
+        empty_contents,
+        format!("{auto_rule}\n"),
+        "(c) empty user rules must still write auto rule to exclude file"
+    );
+
+    // Non-empty user rules including `!*`: auto rule is emitted last so negation cannot override it.
+    let user_folder = "$HOME/Downloads".to_string();
+    let user_negation = "!*".to_string();
+    backup.excludes.folders.push(user_folder.clone());
+    backup.excludes.lines.push(user_negation.clone());
+
+    build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        &state_dir,
+        &resolved,
+        Path::new("/usr/bin/kestic"),
+        Some(&home),
+    )
+    .expect("build spec with user rules");
+    let user_contents = fs::read_to_string(&exclude_path).expect("read updated exclude file");
+    let user_lines: Vec<&str> = user_contents
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(
+        user_lines,
+        vec![
+            user_folder.as_str(),
+            user_negation.as_str(),
+            auto_rule.as_str()
+        ],
+        "(c) auto rule must be emitted last after user rules and negations"
+    );
+
+    // Direct write_exclude_file_for_destination uses the isolated child HOME.
+    let direct_path = write_exclude_file_for_destination(&direct_state_dir, &backup, Some(&dest))
+        .expect("write exclude file for destination");
+    let direct_contents = fs::read_to_string(&direct_path).expect("read direct exclude file");
+    let direct_lines: Vec<&str> = direct_contents
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(
+        direct_lines,
+        vec![
+            user_folder.as_str(),
+            user_negation.as_str(),
+            auto_rule.as_str()
+        ],
+        "(c) write_exclude_file_for_destination must write $HOME/Backups/repo last"
+    );
+
+    // Persist and reload config: auto rule is absent from raw TOML, reloaded Backup.excludes,
+    // and ExcludeForm round-trip (while user rules are preserved).
+    let config = AppConfig {
+        destinations: vec![dest],
+        backups: vec![backup],
+        ..AppConfig::default()
+    };
+    save_config(&config_path, &config).expect("save config");
+    let raw_toml = fs::read_to_string(&config_path).expect("read raw config TOML");
     assert!(
-        !saved_rules.lines.contains(&auto_rule),
-        "(c) auto rule must not be in saved user lines: {:?}",
-        saved_rules.lines
+        !raw_toml.contains(&auto_rule),
+        "(c) raw config TOML must not persist auto rule `{auto_rule}`:\n{raw_toml}"
     );
+
+    let reloaded = load_config(&config_path).expect("reload config");
+    assert_eq!(reloaded.backups.len(), 1);
+    let reloaded_excludes = &reloaded.backups[0].excludes;
+    let expanded_repo = repo_dir.to_string_lossy().into_owned();
+    assert_eq!(
+        reloaded_excludes.folders,
+        vec![user_folder],
+        "(c) reloaded folders must retain only user rules"
+    );
+    assert_eq!(
+        reloaded_excludes.lines,
+        vec![user_negation],
+        "(c) reloaded lines must retain only user rules"
+    );
+    assert!(!reloaded_excludes.folders.contains(&auto_rule));
+    assert!(!reloaded_excludes.folders.contains(&expanded_repo));
+    assert!(!reloaded_excludes.lines.contains(&auto_rule));
+    assert!(!reloaded_excludes.lines.contains(&expanded_repo));
+
+    let form_rules = ExcludeForm::from_rules(reloaded_excludes).to_rules();
+    assert_eq!(form_rules, *reloaded_excludes);
+    assert!(!form_rules.folders.contains(&auto_rule));
+    assert!(!form_rules.folders.contains(&expanded_repo));
+    assert!(!form_rules.lines.contains(&auto_rule));
+    assert!(!form_rules.lines.contains(&expanded_repo));
 }
 
 /// AC-M6-46-3: Given the source contains the repository of another local Kestic destination,

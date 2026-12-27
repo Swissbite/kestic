@@ -10,6 +10,7 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, load_optional_config, parse_config_str, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::probe_repository;
+use kestic_core::destination::sftp::{KnownHostsPathError, KnownHostsPaths, restic_options_for};
 use kestic_core::model::{Destination, DestinationKind, ResticProvider, RunStatus};
 use kestic_core::provider::{
     MIN_RESTIC_VERSION, ResolvedRestic, ResticLocations, ResticProviderError, ResticSurvey,
@@ -697,16 +698,53 @@ fn ac_m1_04_3_invalid_custom_path_is_rejected() {
     assert!(matches!(err, ResticProviderError::InvalidCustomPath { .. }));
 }
 
+/// AC-M1-04-4: missing system and app-managed restic reports `NotFound` with minimum version
+/// 0.18.0 through `resolve_with` and `ResticSurvey::probe`.
 #[test]
 fn ac_m1_04_4_missing_system_restic_reports_not_found() {
-    // Only test parse_version_text + explicit check when binary missing;
-    // avoid mutating process-wide PATH in parallel unit tests.
-    let err = ResticProviderError::NotFound {
+    let dir = TempDir::new().expect("tempdir");
+    let empty = ResticLocations::default();
+    let expected = ResticProviderError::NotFound {
         min_version: MIN_RESTIC_VERSION.to_string(),
     };
-    let msg = err.to_string();
-    assert!(msg.contains("restic not found"));
-    assert!(msg.contains("0.18.0"));
+
+    for (label, provider, locations) in [
+        ("automatic + empty", ResticProvider::Automatic, &empty),
+        ("system + empty", ResticProvider::System, &empty),
+        ("app_managed + empty", ResticProvider::AppManaged, &empty),
+    ] {
+        let err = resolve_with(&provider, locations).expect_err(label);
+        assert_eq!(err, expected, "{label}");
+        let msg = err.to_string();
+        assert!(msg.contains("restic not found"), "{label}: {msg}");
+        assert!(msg.contains("0.18.0"), "{label}: {msg}");
+    }
+
+    let missing_app = ResticLocations {
+        system: None,
+        app_managed: Some(dir.path().join("missing-restic")),
+    };
+    for (label, provider) in [
+        ("automatic + missing app_managed", ResticProvider::Automatic),
+        (
+            "app_managed + missing app_managed",
+            ResticProvider::AppManaged,
+        ),
+    ] {
+        let err = resolve_with(&provider, &missing_app).expect_err(label);
+        assert_eq!(err, expected, "{label}");
+        let msg = err.to_string();
+        assert!(msg.contains("restic not found"), "{label}: {msg}");
+        assert!(msg.contains("0.18.0"), "{label}: {msg}");
+    }
+
+    let survey_err = ResticSurvey::probe(&empty)
+        .resolve(&ResticProvider::Automatic)
+        .expect_err("survey automatic + empty");
+    assert_eq!(survey_err, expected, "survey automatic + empty");
+    let survey_msg = survey_err.to_string();
+    assert!(survey_msg.contains("restic not found"), "{survey_msg}");
+    assert!(survey_msg.contains("0.18.0"), "{survey_msg}");
 }
 
 #[test]
@@ -1101,80 +1139,181 @@ fn migrates_config_3_to_4() {
 }
 
 // ---------------------------------------------------------------------------
-// M1-Q1: Isolated SSH/SFTP command construction
+// M1-Q1: Isolated SSH/SFTP command construction (real production builder)
 // ---------------------------------------------------------------------------
 
-/// Builds an SSH command string for restic `sftp.command` / `sftp.args` that always passes
-/// `-o UserKnownHostsFile=<path>` and optionally adds
-/// `-F <ssh_config>` and `-o IdentitiesOnly=yes` for isolated test environments.
-fn build_isolated_ssh_sftp_command(
-    known_hosts_path: &Path,
-    ssh_config_path: Option<&Path>,
-    strict_identities: bool,
-) -> String {
-    let mut parts = vec![
-        "ssh".to_string(),
-        "-o".to_string(),
-        format!(
-            "UserKnownHostsFile={}",
-            quote_arg(&known_hosts_path.to_string_lossy())
-        ),
-    ];
-    if let Some(cfg) = ssh_config_path {
-        parts.push("-F".to_string());
-        parts.push(quote_arg(&cfg.to_string_lossy()));
-    }
-    if strict_identities {
-        parts.push("-o".to_string());
-        parts.push("IdentitiesOnly=yes".to_string());
-    }
-    parts.join(" ")
-}
-
-fn quote_arg(raw: &str) -> String {
-    shlex::try_quote(raw).map_or_else(|_| format!("'{raw}'"), std::borrow::Cow::into_owned)
+fn parse_sftp_args_tokens(options: &[String]) -> Vec<String> {
+    assert_eq!(
+        options.len(),
+        2,
+        "expected [\"-o\", \"\\\"sftp.args=...\\\"\"]"
+    );
+    assert_eq!(options[0], "-o");
+    let unquoted = options[1]
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .expect("CSV-quoted -o value")
+        .replace("\"\"", "\"");
+    let args = unquoted
+        .strip_prefix("sftp.args=")
+        .expect("sftp.args= prefix");
+    shlex::split(args).expect("valid shell quoting in sftp.args")
 }
 
 #[test]
 fn ac_m1_q1_build_isolated_ssh_sftp_command_enforces_known_hosts_and_test_flags() {
     let dir = TempDir::new().expect("tempdir");
-    let known_hosts = dir.path().join("known_hosts");
+    let home = dir.path().join("home");
+    let xdg_data = dir.path().join("data");
     let ssh_config = dir.path().join("ssh_config");
 
-    let prod_cmd = build_isolated_ssh_sftp_command(&known_hosts, None, false);
-    assert!(
-        prod_cmd.contains(&format!("-o UserKnownHostsFile={}", known_hosts.display())),
-        "missing UserKnownHostsFile in `{prod_cmd}`"
+    // (a) Production paths leave ssh with user config and enforce known_hosts + strict options.
+    let prod_paths = KnownHostsPaths::from_vars(Some(home.as_os_str()), Some(xdg_data.as_os_str()))
+        .expect("prod paths");
+    assert_eq!(prod_paths.kestic, xdg_data.join("kestic/known_hosts"));
+    assert_eq!(prod_paths.user, home.join(".ssh/known_hosts"));
+    assert_eq!(prod_paths.ssh_config, None);
+
+    let prod_tokens = parse_sftp_args_tokens(&restic_options_for(&prod_paths).expect("prod opts"));
+    let prod_kh = format!(
+        "UserKnownHostsFile=\"{}\" \"{}\"",
+        prod_paths.kestic.display(),
+        prod_paths.user.display()
     );
     assert!(
-        !prod_cmd.contains("-F "),
-        "production command should not include test -F: `{prod_cmd}`"
+        prod_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == prod_kh),
+        "(a) missing UserKnownHostsFile in {prod_tokens:?}"
+    );
+    for strict in [
+        "StrictHostKeyChecking=yes",
+        "UpdateHostKeys=no",
+        "BatchMode=yes",
+        "ConnectTimeout=10",
+    ] {
+        assert!(
+            prod_tokens
+                .windows(2)
+                .any(|w| w[0] == "-o" && w[1] == strict),
+            "(a) missing strict option {strict} in {prod_tokens:?}"
+        );
+    }
+    assert!(
+        !prod_tokens.iter().any(|t| t == "-F"),
+        "(a) production options must not include -F: {prod_tokens:?}"
     );
     assert!(
-        !prod_cmd.contains("IdentitiesOnly=yes"),
-        "production command should not force IdentitiesOnly=yes: `{prod_cmd}`"
+        !prod_tokens.iter().any(|t| t == "IdentitiesOnly=yes"),
+        "(a) production options must not force IdentitiesOnly=yes: {prod_tokens:?}"
     );
 
-    let test_cmd = build_isolated_ssh_sftp_command(&known_hosts, Some(&ssh_config), true);
+    // (b) Isolated test paths add consecutive -F <cfg> and -o IdentitiesOnly=yes.
+    let test_paths = prod_paths.with_ssh_config(Some(&ssh_config));
+    let test_tokens = parse_sftp_args_tokens(&restic_options_for(&test_paths).expect("test opts"));
     assert!(
-        test_cmd.contains(&format!("-o UserKnownHostsFile={}", known_hosts.display())),
-        "missing UserKnownHostsFile in `{test_cmd}`"
+        test_tokens
+            .windows(2)
+            .any(|w| w[0] == "-F" && w[1] == ssh_config.to_string_lossy().as_ref()),
+        "(b) missing consecutive -F <ssh_config> in {test_tokens:?}"
     );
     assert!(
-        test_cmd.contains(&format!("-F {}", ssh_config.display())),
-        "missing -F in `{test_cmd}`"
+        test_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == "IdentitiesOnly=yes"),
+        "(b) missing -o IdentitiesOnly=yes in {test_tokens:?}"
     );
     assert!(
-        test_cmd.contains("-o IdentitiesOnly=yes"),
-        "missing -o IdentitiesOnly=yes in `{test_cmd}`"
+        test_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == prod_kh),
+        "(b) missing UserKnownHostsFile in {test_tokens:?}"
     );
 
-    // Paths containing spaces must remain properly shell-quoted.
-    let spaced_kh = dir.path().join("my known hosts");
+    // (c) Paths containing spaces remain single tokens after CSV unescaping and shlex::split.
+    let spaced_home = dir.path().join("my home");
+    let spaced_data = dir.path().join("my data");
     let spaced_cfg = dir.path().join("my ssh config");
-    let spaced_cmd = build_isolated_ssh_sftp_command(&spaced_kh, Some(&spaced_cfg), true);
-    let parsed = shlex::split(&spaced_cmd).expect("valid shell quoting");
-    assert!(parsed.contains(&format!("UserKnownHostsFile={}", spaced_kh.display())));
-    assert!(parsed.contains(&spaced_cfg.to_string_lossy().into_owned()));
-    assert!(parsed.contains(&"IdentitiesOnly=yes".to_string()));
+    let spaced_paths =
+        KnownHostsPaths::from_vars(Some(spaced_home.as_os_str()), Some(spaced_data.as_os_str()))
+            .expect("spaced paths")
+            .with_ssh_config(Some(&spaced_cfg));
+    let spaced_tokens =
+        parse_sftp_args_tokens(&restic_options_for(&spaced_paths).expect("spaced opts"));
+    let spaced_kh = format!(
+        "UserKnownHostsFile=\"{}\" \"{}\"",
+        spaced_paths.kestic.display(),
+        spaced_paths.user.display()
+    );
+    assert!(
+        spaced_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == spaced_kh),
+        "(c) spaced UserKnownHostsFile split unexpectedly: {spaced_tokens:?}"
+    );
+    assert!(
+        spaced_tokens
+            .windows(2)
+            .any(|w| w[0] == "-F" && w[1] == spaced_cfg.to_string_lossy().as_ref()),
+        "(c) spaced -F config split unexpectedly: {spaced_tokens:?}"
+    );
+    assert!(
+        spaced_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == "IdentitiesOnly=yes"),
+        "(c) missing -o IdentitiesOnly=yes for spaced paths: {spaced_tokens:?}"
+    );
+
+    // (d) Unquotable paths and missing/empty/relative HOME fail closed.
+    for bad_path in [
+        Path::new("/tmp/o'brien/ssh_config"),
+        Path::new("/tmp/a\"b/ssh_config"),
+        Path::new("/tmp/a\\b/ssh_config"),
+        Path::new("/tmp/a%hb/ssh_config"),
+        Path::new("/tmp/a$HOME/ssh_config"),
+        Path::new("/tmp/a\nb/ssh_config"),
+    ] {
+        let bad_cfg = spaced_paths.clone().with_ssh_config(Some(bad_path));
+        assert!(
+            matches!(
+                restic_options_for(&bad_cfg),
+                Err(KnownHostsPathError::Unquotable(_))
+            ),
+            "(d) expected Unquotable for ssh_config {bad_path:?}"
+        );
+        let bad_kestic = KnownHostsPaths {
+            kestic: bad_path.to_path_buf(),
+            ..spaced_paths.clone()
+        };
+        assert!(
+            matches!(
+                restic_options_for(&bad_kestic),
+                Err(KnownHostsPathError::Unquotable(_))
+            ),
+            "(d) expected Unquotable for kestic path {bad_path:?}"
+        );
+        let bad_user = KnownHostsPaths {
+            user: bad_path.to_path_buf(),
+            ..spaced_paths.clone()
+        };
+        assert!(
+            matches!(
+                restic_options_for(&bad_user),
+                Err(KnownHostsPathError::Unquotable(_))
+            ),
+            "(d) expected Unquotable for user path {bad_path:?}"
+        );
+    }
+
+    for bad_home in [
+        None,
+        Some(std::ffi::OsStr::new("")),
+        Some(std::ffi::OsStr::new("relative/home")),
+    ] {
+        assert_eq!(
+            KnownHostsPaths::from_vars(bad_home, Some(xdg_data.as_os_str())),
+            Err(KnownHostsPathError::NoHome),
+            "(d) expected NoHome for HOME={bad_home:?}"
+        );
+    }
 }
