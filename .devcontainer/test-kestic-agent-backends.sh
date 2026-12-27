@@ -682,7 +682,7 @@ for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock' 'foo.lock/bar' 'foo.' 'f
 done
 
 # Verify guarded trap logic under bash -euo pipefail in an isolated tempdir with stubbed git and rm
-# (run assertions in current shell so fail() always increments failures)
+# (run assertions in current shell and record failures via fail_log)
 trap_check_line="$(grep -oE "trap 'cd .*git worktree remove.*' EXIT" "$review_inner_tmp/tmux.log" | head -n 1 || true)"
 if [[ -z "$trap_check_line" ]]; then
     fail "kestic-agent-inner.sh review: could not extract trap line for execution check"

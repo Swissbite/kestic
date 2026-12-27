@@ -745,6 +745,23 @@ fn ac_m1_04_4_missing_system_restic_reports_not_found() {
     let survey_msg = survey_err.to_string();
     assert!(survey_msg.contains("restic not found"), "{survey_msg}");
     assert!(survey_msg.contains("0.18.0"), "{survey_msg}");
+
+    let survey_missing_err = ResticSurvey::probe(&missing_app)
+        .resolve(&ResticProvider::Automatic)
+        .expect_err("survey automatic + missing app_managed");
+    assert_eq!(
+        survey_missing_err, expected,
+        "survey automatic + missing app_managed"
+    );
+    let survey_missing_msg = survey_missing_err.to_string();
+    assert!(
+        survey_missing_msg.contains("restic not found"),
+        "{survey_missing_msg}"
+    );
+    assert!(
+        survey_missing_msg.contains("0.18.0"),
+        "{survey_missing_msg}"
+    );
 }
 
 #[test]
@@ -1149,15 +1166,45 @@ fn parse_sftp_args_tokens(options: &[String]) -> Vec<String> {
         "expected [\"-o\", \"\\\"sftp.args=...\\\"\"]"
     );
     assert_eq!(options[0], "-o");
-    let unquoted = options[1]
+    let inner = options[1]
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
-        .expect("CSV-quoted -o value")
-        .replace("\"\"", "\"");
+        .expect("CSV-quoted -o value");
+    let mut unquoted = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '"' {
+            assert_eq!(
+                chars.next(),
+                Some('"'),
+                "unescaped quote inside CSV-quoted sftp.args value: {}",
+                options[1]
+            );
+        }
+        unquoted.push(ch);
+    }
     let args = unquoted
         .strip_prefix("sftp.args=")
         .expect("sftp.args= prefix");
     shlex::split(args).expect("valid shell quoting in sftp.args")
+}
+
+fn assert_flag_value(tokens: &[String], flag: &str, value: &str, ctx: &str) {
+    assert!(
+        tokens.windows(2).any(|w| w[0] == flag && w[1] == value),
+        "{ctx}: missing consecutive {flag} {value:?} in {tokens:?}"
+    );
+}
+
+fn assert_strict_ssh_options(tokens: &[String], ctx: &str) {
+    for strict in [
+        "StrictHostKeyChecking=yes",
+        "UpdateHostKeys=no",
+        "BatchMode=yes",
+        "ConnectTimeout=10",
+    ] {
+        assert_flag_value(tokens, "-o", strict, ctx);
+    }
 }
 
 #[test]
@@ -1180,25 +1227,8 @@ fn ac_m1_q1_build_isolated_ssh_sftp_command_enforces_known_hosts_and_test_flags(
         prod_paths.kestic.display(),
         prod_paths.user.display()
     );
-    assert!(
-        prod_tokens
-            .windows(2)
-            .any(|w| w[0] == "-o" && w[1] == prod_kh),
-        "(a) missing UserKnownHostsFile in {prod_tokens:?}"
-    );
-    for strict in [
-        "StrictHostKeyChecking=yes",
-        "UpdateHostKeys=no",
-        "BatchMode=yes",
-        "ConnectTimeout=10",
-    ] {
-        assert!(
-            prod_tokens
-                .windows(2)
-                .any(|w| w[0] == "-o" && w[1] == strict),
-            "(a) missing strict option {strict} in {prod_tokens:?}"
-        );
-    }
+    assert_flag_value(&prod_tokens, "-o", &prod_kh, "(a)");
+    assert_strict_ssh_options(&prod_tokens, "(a)");
     assert!(
         !prod_tokens.iter().any(|t| t == "-F"),
         "(a) production options must not include -F: {prod_tokens:?}"
@@ -1208,27 +1238,18 @@ fn ac_m1_q1_build_isolated_ssh_sftp_command_enforces_known_hosts_and_test_flags(
         "(a) production options must not force IdentitiesOnly=yes: {prod_tokens:?}"
     );
 
-    // (b) Isolated test paths add consecutive -F <cfg> and -o IdentitiesOnly=yes.
+    // (b) Isolated test paths add consecutive -F <cfg> and -o IdentitiesOnly=yes plus strict options.
     let test_paths = prod_paths.with_ssh_config(Some(&ssh_config));
     let test_tokens = parse_sftp_args_tokens(&restic_options_for(&test_paths).expect("test opts"));
-    assert!(
-        test_tokens
-            .windows(2)
-            .any(|w| w[0] == "-F" && w[1] == ssh_config.to_string_lossy().as_ref()),
-        "(b) missing consecutive -F <ssh_config> in {test_tokens:?}"
+    assert_flag_value(
+        &test_tokens,
+        "-F",
+        ssh_config.to_string_lossy().as_ref(),
+        "(b)",
     );
-    assert!(
-        test_tokens
-            .windows(2)
-            .any(|w| w[0] == "-o" && w[1] == "IdentitiesOnly=yes"),
-        "(b) missing -o IdentitiesOnly=yes in {test_tokens:?}"
-    );
-    assert!(
-        test_tokens
-            .windows(2)
-            .any(|w| w[0] == "-o" && w[1] == prod_kh),
-        "(b) missing UserKnownHostsFile in {test_tokens:?}"
-    );
+    assert_flag_value(&test_tokens, "-o", "IdentitiesOnly=yes", "(b)");
+    assert_flag_value(&test_tokens, "-o", &prod_kh, "(b)");
+    assert_strict_ssh_options(&test_tokens, "(b)");
 
     // (c) Paths containing spaces remain single tokens after CSV unescaping and shlex::split.
     let spaced_home = dir.path().join("my home");
@@ -1245,24 +1266,15 @@ fn ac_m1_q1_build_isolated_ssh_sftp_command_enforces_known_hosts_and_test_flags(
         spaced_paths.kestic.display(),
         spaced_paths.user.display()
     );
-    assert!(
-        spaced_tokens
-            .windows(2)
-            .any(|w| w[0] == "-o" && w[1] == spaced_kh),
-        "(c) spaced UserKnownHostsFile split unexpectedly: {spaced_tokens:?}"
+    assert_flag_value(&spaced_tokens, "-o", &spaced_kh, "(c)");
+    assert_flag_value(
+        &spaced_tokens,
+        "-F",
+        spaced_cfg.to_string_lossy().as_ref(),
+        "(c)",
     );
-    assert!(
-        spaced_tokens
-            .windows(2)
-            .any(|w| w[0] == "-F" && w[1] == spaced_cfg.to_string_lossy().as_ref()),
-        "(c) spaced -F config split unexpectedly: {spaced_tokens:?}"
-    );
-    assert!(
-        spaced_tokens
-            .windows(2)
-            .any(|w| w[0] == "-o" && w[1] == "IdentitiesOnly=yes"),
-        "(c) missing -o IdentitiesOnly=yes for spaced paths: {spaced_tokens:?}"
-    );
+    assert_flag_value(&spaced_tokens, "-o", "IdentitiesOnly=yes", "(c)");
+    assert_strict_ssh_options(&spaced_tokens, "(c)");
 
     // (d) Unquotable paths and missing/empty/relative HOME fail closed.
     for bad_path in [

@@ -732,6 +732,14 @@ fn ac_m6_03_6_b_new_key_proven_first() {
         !proof_call.env.contains_key("RESTIC_PASSWORD_COMMAND"),
         "(b) proof must not use RESTIC_PASSWORD_COMMAND (old password)"
     );
+    assert!(
+        !proof_call.env.contains_key("RESTIC_PASSWORD"),
+        "(b) proof must not inherit RESTIC_PASSWORD"
+    );
+    assert!(
+        !proof_call.env.contains_key("RESTIC_PASSWORD_FILE"),
+        "(b) proof must not inherit RESTIC_PASSWORD_FILE"
+    );
 
     let rig = rig_with_old_kit();
     rig.inject("snapshots", json!({"hint": id(10), "exit": 12}));
