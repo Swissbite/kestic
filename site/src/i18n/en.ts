@@ -335,8 +335,19 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         summary:
           "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and automatic child shutdown with lock-release attempt on unexpected exit.",
       },
+      "v0.10.1": {
+        summary:
+          "D-Bus dependency security fix: updates Kestic's D-Bus library (zbus) to 6.9.0 to address RUSTSEC-2026-0724 and harden local D-Bus message handling between the desktop app and the background service.",
+      },
     },
     milestones: [
+      {
+        id: "v0.10.1",
+        name: "D-Bus dependency security fix",
+        scope:
+          "Updates Kestic's direct zbus dependency to 6.9.0 to address RUSTSEC-2026-0724 (GHSA-pw6x-mf6v-82h4) and harden local D-Bus message handling between the desktop app and the background service.",
+        state: "done",
+      },
       {
         id: "v0.10.0",
         name: "USB automation, excludes & reliability",
