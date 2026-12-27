@@ -153,7 +153,8 @@ void retention_command_and_save(const M2Scene& s) {
     // AC-M2-06-5 (0-snapshot removal clause): saving policy that removes 0 snapshots saves immediately without confirmation dialog.
     ret_page->setProperty("keepLastNum", 5);
     QMetaObject::invokeMethod(ret_page, "onFieldEdited");
-    wait_until([&] { return ret_page->property("dirty").toBool(); }, 1000);
+    SMOKE_CHECK("M2", wait_until([&] { return ret_page->property("dirty").toBool(); }, 1000),
+        "BackupRetentionPage did not become dirty after setting keepLastNum=5");
     trigger(save_act);
     wait_until([&] { return !ret_page->property("saveBusy").toBool() && !ret_page->property("dirty").toBool(); }, 6000);
     SMOKE_CHECK_CLOSED("M2", confirm_dlg, "confirmRetentionRemoveDialog must NOT open when 0 snapshots would be removed");
@@ -261,7 +262,8 @@ void scene_keyboard_nav(const M2Scene& s) {
     press_tab(window);
     SMOKE_CHECK3("M2", excl_area, window->activeFocusItem() != excl_area, excl_area->property("text").toString() == before_txt,
         "Tab trapped or inserted character inside excludesTextArea");
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000),
+        "Escape did not close backupExcludesEditPage");
 
     QMetaObject::invokeMethod(window, "openBackupRetentionPage", Q_ARG(QVariant, bid));
     wait_until([&] { return child_item(window, "backupRetentionPage") != nullptr; }, 2000);
@@ -609,7 +611,8 @@ void scene_drive_unmounted_nested_and_full_config(const M2Scene& s) {
 
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before BackupSourceEditPage closes");
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000),
+        "Escape did not close backupSourceEditPage");
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before BackupFullConfigPage opens");
     if (!check_full_config_page(s, nested_bid)) {

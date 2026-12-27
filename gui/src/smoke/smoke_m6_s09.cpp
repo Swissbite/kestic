@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QMetaType>
+#include <QPointer>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlProperty>
@@ -345,15 +346,22 @@ bool wait_bool_ready(QQuickWindow* w, const char* page_name, const char* screen_
     return true;
 }
 
-bool wait_model_state_done(QQuickWindow* w, const char* model_name, const char* screen_label,
-    int timeout_ms = 30000) {
-    QObject* model = w->findChild<QObject*>(QString::fromLatin1(model_name));
+bool wait_model_state_done(QQuickWindow* w, const char* page_name, const char* model_name,
+    const char* screen_label, int timeout_ms = 30000) {
+    QQuickItem* page = lookup(w, page_name);
+    QPointer<QObject> model = page
+        ? page->findChild<QObject*>(QString::fromLatin1(model_name))
+        : nullptr;
     if (!model) {
-        std::fprintf(stderr, "all_mvp_screens: '%s' missing model '%s'\n", screen_label, model_name);
+        std::fprintf(stderr, "all_mvp_screens: '%s' missing model '%s' on page '%s'\n",
+            screen_label, model_name, page_name);
         return false;
     }
     QString final_state;
     const bool settled = wait_until([&] {
+        if (!model) {
+            return false;
+        }
         const QString st = model->property("state").toString();
         if (st == QLatin1String("done") || st == QLatin1String("error")
             || st == QLatin1String("cancelled")) {
@@ -362,7 +370,7 @@ bool wait_model_state_done(QQuickWindow* w, const char* model_name, const char* 
         }
         return false;
     }, timeout_ms);
-    if (!settled || final_state != QLatin1String("done")) {
+    if (!model || !settled || final_state != QLatin1String("done")) {
         std::fprintf(stderr, "all_mvp_screens: '%s' model '%s' ended in state '%s' (expected 'done')\n",
             screen_label, model_name, qPrintable(final_state));
         return false;
@@ -382,7 +390,21 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         };
     };
     s << MvpScreen { QStringLiteral("overview"), open_tab(0, "overviewPage", "overview") };
-    s << MvpScreen { QStringLiteral("backups"), open_tab(1, "backupsListPage", "backups") };
+    s << MvpScreen { QStringLiteral("backups"), [w] {
+        switch_tab(w, 1);
+        if (!wait_active_page(w, "backupsListPage", "backups")) {
+            return false;
+        }
+        if (!w->property("narrowMode").toBool()) {
+            if (!wait_active_page(w, "backupDetailPage", "backups (backupDetailPage)")) {
+                return false;
+            }
+            return wait_bool_ready(w, "backupDetailPage", "backups",
+                "snapshotPreviewLoading", "snapshotPreviewLoaded");
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("backup detail"), [w, home] {
         call(w, "openBackupDetailById", { home });
         if (!wait_active_page(w, "backupDetailPage", "backup detail")) {
@@ -430,6 +452,8 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
                 settle(w);
             } else if (QLatin1String(page) == QLatin1String("backupConditionsEditPage")) {
                 return wait_bool_ready(w, page, label, "knownNetworksLoading", "knownNetworksLoaded");
+            } else if (QLatin1String(page) == QLatin1String("backupSourceEditPage")) {
+                return wait_bool_ready(w, page, label, "metadataLoading", nullptr);
             }
             return true;
         } };
@@ -549,6 +573,33 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
             std::fprintf(stderr, "all_mvp_screens: 'restore' timed out waiting for restore_overview_loading == false\n");
             return false;
         }
+        if (!w->property("narrowMode").toBool()) {
+            QAbstractItemModel* restore_backups = model_named(w, "restoreBackupsModel");
+            if (restore_backups && restore_backups->rowCount() == 1) {
+                if (!wait_active_page(w, "restoreSnapshotsPage", "restore (restoreSnapshotsPage)")) {
+                    return false;
+                }
+                QQuickItem* snap_page = lookup(w, "restoreSnapshotsPage");
+                bool snap_loading = true;
+                bool backend_snaps_loading = true;
+                if (!snap_page || !read_bool_prop(snap_page, "loading", &snap_loading)
+                    || !read_bool_prop(backend, "restore_snapshots_loading", &backend_snaps_loading)) {
+                    std::fprintf(stderr, "all_mvp_screens: 'restore' missing restoreSnapshotsPage loading flags\n");
+                    return false;
+                }
+                const bool snaps_done = wait_until([&] {
+                    bool cur_snap = true;
+                    bool cur_backend = true;
+                    return read_bool_prop(snap_page, "loading", &cur_snap)
+                        && read_bool_prop(backend, "restore_snapshots_loading", &cur_backend)
+                        && !cur_snap && !cur_backend;
+                }, 30000);
+                if (!snaps_done) {
+                    std::fprintf(stderr, "all_mvp_screens: 'restore' timed out waiting for restoreSnapshotsPage load\n");
+                    return false;
+                }
+            }
+        }
         settle(w);
         return true;
     } };
@@ -577,7 +628,7 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "restoreBrowsePage", "browse")) {
             return false;
         }
-        return wait_model_state_done(w, "snapshotBrowseModel", "browse");
+        return wait_model_state_done(w, "restoreBrowsePage", "snapshotBrowseModel", "browse");
     } };
     s << MvpScreen { QStringLiteral("restore compare"), [w] {
         QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
@@ -592,14 +643,14 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "restoreComparePage", "restore compare")) {
             return false;
         }
-        return wait_model_state_done(w, "snapshotDiffModel", "restore compare");
+        return wait_model_state_done(w, "restoreComparePage", "snapshotDiffModel", "restore compare");
     } };
     s << MvpScreen { QStringLiteral("restore search"), [w, home] {
         call(w, "openSnapshotSearch", { home, QStringLiteral("file") });
         if (!wait_active_page(w, "restoreSearchPage", "restore search")) {
             return false;
         }
-        return wait_model_state_done(w, "snapshotSearchModel", "restore search");
+        return wait_model_state_done(w, "restoreSearchPage", "snapshotSearchModel", "restore search");
     } };
     s << MvpScreen { QStringLiteral("settings"), [w] {
         if (!close_extra_and_wait(w, "settings")) {
@@ -631,8 +682,7 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "newBackupWizard", "new backup")) {
             return false;
         }
-        settle(w);
-        return true;
+        return wait_bool_ready(w, "newBackupWizard", "new backup", "metadataLoading", nullptr);
     } };
     s << MvpScreen { QStringLiteral("add destination"), [w] {
         call(w, "closeWizardLayer");
@@ -642,6 +692,16 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         }
         call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
         if (!wait_active_page(w, "addDestinationWizard", "add destination")) {
+            return false;
+        }
+        if (!wait_bool_ready(w, "wizDestTypeChooser", "add destination",
+                "cardsLoading", "cardsLoaded", 15000)) {
+            return false;
+        }
+        QQuickItem* loading_ind = lookup(w, "wizDestCardsLoading");
+        QQuickItem* folder_card = lookup(w, "wizDestTypeCard_folder");
+        if ((loading_ind && loading_ind->isVisible()) || !folder_card || !folder_card->isVisible()) {
+            std::fprintf(stderr, "all_mvp_screens: 'add destination' destination type cards not ready\n");
             return false;
         }
         settle(w);
@@ -835,6 +895,9 @@ bool expects_populated_view_tab_stop(QQuickItem* item) {
 // right-to-left, while pages whose leading actions flip visible dynamically after creation
 // (backupPreviewPage, restoreSnapshotsPage) instantiate delegates left-to-right.
 bool right_toolbar_expects_ltr(QQuickItem* tb) {
+    if (enclosing_inline_message(tb) != nullptr) {
+        return false;
+    }
     for (QQuickItem* p = tb; p; p = p->parentItem()) {
         const QString name = p->objectName();
         if (name == QLatin1String("backupPreviewPage")

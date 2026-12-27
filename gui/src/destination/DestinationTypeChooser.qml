@@ -12,6 +12,7 @@ import net.daester.kestic 1.0
 // and «Check Again».
 ColumnLayout {
     id: chooser
+    objectName: chooser.namePrefix + "TypeChooser"
 
     required property var draft
     // Prefix of the object names (`<prefix>TypeCard_<card>`, `<prefix>InstallPanel`, …).
@@ -44,6 +45,9 @@ ColumnLayout {
 
     // The request for the cards the chooser waits for.
     property int pendingCards: 0
+    property bool _cardsLoaded: false
+    readonly property bool cardsLoading: pendingCards !== 0
+    readonly property bool cardsLoaded: _cardsLoaded
 
     Connections {
         target: chooser.appBackend
@@ -51,13 +55,18 @@ ColumnLayout {
             if (request !== chooser.pendingCards) return;
             chooser.pendingCards = 0;
             chooser.showCards(result);
+            chooser._cardsLoaded = true;
         }
     }
 
     // Asks the daemon for the cards; they show once it has answered.
     function reload() {
         chooser.loadError = "";
+        chooser._cardsLoaded = false;
         chooser.pendingCards = chooser.appBackend.destinationTypeCardsJson();
+        if (chooser.pendingCards <= 0) {
+            chooser._cardsLoaded = true;
+        }
     }
 
     function showCards(json) {

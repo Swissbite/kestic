@@ -24,7 +24,8 @@ EditorPage {
     property var allowedNetworks: []
     property var knownNetworks: []
     property int _knownNetworksPending: 0
-    property bool knownNetworksLoaded: false
+    property bool _knownNetworksLoaded: false
+    readonly property bool knownNetworksLoaded: _knownNetworksLoaded
     readonly property bool knownNetworksLoading: _knownNetworksPending > 0
     // Network conditions only apply to network destinations, not to a local folder or drive.
     readonly property bool networkDestination: {
@@ -79,7 +80,7 @@ EditorPage {
             }
             knownNetworks = merged;
             if (_knownNetworksPending === 0) {
-                knownNetworksLoaded = true;
+                _knownNetworksLoaded = true;
             }
         });
     }

@@ -61,6 +61,7 @@ WizardPage {
     property string detectedDriveLabel: ""
     property var nestedWarnings: []
     property var otherRepoWarnings: []
+    readonly property bool metadataLoading: detectAnswer.waiting || nestedAnswer.waiting || mountsAnswer.waiting
 
     // Background draft dry-run size estimate on Summary.
     property string draftPreviewId: ""

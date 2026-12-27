@@ -28,7 +28,8 @@ ActionScrollablePage {
     property var otherRepoWarnings: []
     property var lintWarnings: []
     property var snapshotPreview: ({ loading: false, totalCount: 0, rows: [] })
-    property bool snapshotPreviewLoaded: false
+    property bool _snapshotPreviewLoaded: false
+    readonly property bool snapshotPreviewLoaded: _snapshotPreviewLoaded
     readonly property bool snapshotPreviewLoading: Boolean(snapshotPreview && snapshotPreview.loading)
     property int detectRequest: -1
 
@@ -63,7 +64,7 @@ ActionScrollablePage {
     }
 
     function requestSnapshotPreview() {
-        snapshotPreviewLoaded = false;
+        _snapshotPreviewLoaded = false;
         readSnapshotPreview();
         if (backupId !== "") {
             appBackend.loadBackupSnapshotPreview(backupId);
@@ -82,7 +83,7 @@ ActionScrollablePage {
             if (updatedBackupId === page.backupId) {
                 page.readSnapshotPreview();
                 if (!page.snapshotPreview.loading) {
-                    page.snapshotPreviewLoaded = true;
+                    page._snapshotPreviewLoaded = true;
                 }
             }
         }
