@@ -264,7 +264,8 @@ int layout_sweep_scene(QQuickWindow* w, const QString& lang, const QString& out_
         settle_for_layout(w);
 
         for (const MvpScreen& screen : screens) {
-            screen.open();
+            CHECK(screen.open(), qPrintable(QStringLiteral("[%1 | %2] failed to open MVP screen '%3'")
+                .arg(mode.label, lang, screen.label)));
             const ScreenExpectation* exp = expectation_for(screen.label);
             QQuickWindow* target_win = w;
             if (exp && exp->window_name) {

@@ -335,6 +335,210 @@ void scene_exit3_unreadable_and_add_exclude(const M2Scene& s) {
     smoke_finish("M2", s.warnings.get());
 }
 
+bool check_full_config_rich_excludes(const M2Scene& s, const QString& nested_bid,
+    QQuickItem* excl_row, const QString& orig_excludes_json, const QString& orig_excl_val,
+    const QString& expected_expert_hdr, const QString& expected_excl_file_line) {
+    QObject* backend = s.backend;
+    const bool de_run = s.lang == QLatin1String("de");
+    auto fetch_revision = [&]() {
+        QString rev;
+        const bool ok = QMetaObject::invokeMethod(backend, "backupRevision", Qt::DirectConnection,
+            Q_RETURN_ARG(QString, rev), Q_ARG(QString, nested_bid));
+        return ok ? rev : QString();
+    };
+    auto fail_if = [&](bool cond, int line, const QString& msg) {
+        if (!cond) {
+            smoke_fail_at("M2", __FILE__, line, msg);
+            return true;
+        }
+        return false;
+    };
+    const QString rev_before = fetch_revision();
+    if (fail_if(!rev_before.isEmpty(), __LINE__, QStringLiteral("AC-M2-11-1 failed to fetch backup revision"))) {
+        return false;
+    }
+    const QString rich_excludes_json = QStringLiteral(
+        R"({"folders":["/tmp/excluded-cache"],"lines":["*.tmp"],"exclude_caches":true,"exclude_trash":true,"one_file_system":true,"exclude_larger_than":"2G","ignore_case":true,"exclude_if_present":[".nobackup"]})");
+    backend->setProperty("last_action_error", QString());
+    int update_req = 0;
+    if (fail_if(QMetaObject::invokeMethod(backend, "updateBackupExcludes", Qt::DirectConnection,
+            Q_RETURN_ARG(int, update_req),
+            Q_ARG(QString, nested_bid), Q_ARG(QString, rich_excludes_json), Q_ARG(QString, rev_before)),
+            __LINE__, QStringLiteral("AC-M2-11-1 invokeMethod updateBackupExcludes failed"))
+        || fail_if(update_req > 0, __LINE__, QStringLiteral("AC-M2-11-1 updateBackupExcludes returned invalid request id"))) {
+        return false;
+    }
+    if (fail_if(wait_until([&] {
+            const QString err = backend->property("last_action_error").toString();
+            const QString rev_now = fetch_revision();
+            return !err.isEmpty() || (rev_now != rev_before
+                && excl_row->property("rowValue").toString().contains(QStringLiteral("/tmp/excluded-cache")));
+        }, 10000), __LINE__, QStringLiteral("AC-M2-11-1 timed out waiting for rich excludes update"))
+        || fail_if(backend->property("last_action_error").toString().isEmpty(), __LINE__,
+            QStringLiteral("AC-M2-11-1 updateBackupExcludes failed: '%1'")
+                .arg(backend->property("last_action_error").toString()))) {
+        return false;
+    }
+    const QString rev_after_rich = fetch_revision();
+    const QString rich_excl_val = excl_row->property("rowValue").toString();
+    const std::pair<QString, QString> expected_lines[] = {
+        { de_run ? QStringLiteral("Ordner: /tmp/excluded-cache") : QStringLiteral("Folders: /tmp/excluded-cache"),
+            QStringLiteral("folder rule") },
+        { de_run ? QStringLiteral("Cache-Ordner ausschließen (CACHEDIR.TAG)")
+                 : QStringLiteral("Exclude cache folders (CACHEDIR.TAG)"),
+            QStringLiteral("exclude_caches") },
+        { de_run ? QStringLiteral("Papierkorb-Ordner ausschließen")
+                 : QStringLiteral("Exclude trash folders"),
+            QStringLiteral("exclude_trash") },
+        { de_run ? QStringLiteral("Nur dieses Dateisystem") : QStringLiteral("Only this file system"),
+            QStringLiteral("one_file_system") },
+        { de_run ? QStringLiteral("Dateien größer als 2G") : QStringLiteral("Files larger than 2G"),
+            QStringLiteral("exclude_larger_than") },
+        { de_run ? QStringLiteral("Groß-/Kleinschreibung ignorieren (--iexclude)")
+                 : QStringLiteral("Case-insensitive (--iexclude)"),
+            QStringLiteral("ignore_case") },
+        { de_run ? QStringLiteral("Markierungsdateien: .nobackup")
+                 : QStringLiteral("Marker files: .nobackup"),
+            QStringLiteral("exclude_if_present") },
+        { expected_expert_hdr, QStringLiteral("expert rules alongside options") },
+        { expected_excl_file_line, QStringLiteral("exclude file path alongside options") },
+    };
+    for (const auto& [needle, what] : expected_lines) {
+        if (fail_if(rich_excl_val.contains(needle), __LINE__,
+                QStringLiteral("AC-M2-11-1 missing %1 in '%2'").arg(what, rich_excl_val))) {
+            return false;
+        }
+    }
+
+    // Restore original excludes so the screenshot and subsequent fixture runs see the seeded backup.
+    backend->setProperty("last_action_error", QString());
+    int restore_req = 0;
+    if (fail_if(QMetaObject::invokeMethod(backend, "updateBackupExcludes", Qt::DirectConnection,
+            Q_RETURN_ARG(int, restore_req),
+            Q_ARG(QString, nested_bid), Q_ARG(QString, orig_excludes_json), Q_ARG(QString, rev_after_rich)),
+            __LINE__, QStringLiteral("AC-M2-11-1 invokeMethod restore updateBackupExcludes failed"))
+        || fail_if(restore_req > 0, __LINE__, QStringLiteral("AC-M2-11-1 restore updateBackupExcludes returned invalid request id"))
+        || fail_if(wait_until([&] {
+            const QString err = backend->property("last_action_error").toString();
+            const QString rev_now = fetch_revision();
+            return !err.isEmpty() || (rev_now != rev_after_rich
+                && excl_row->property("rowValue").toString() == orig_excl_val);
+        }, 10000), __LINE__, QStringLiteral("AC-M2-11-1 timed out restoring original excludes"))
+        || fail_if(backend->property("last_action_error").toString().isEmpty(), __LINE__,
+            QStringLiteral("AC-M2-11-1 restoring excludes failed: '%1'")
+                .arg(backend->property("last_action_error").toString()))
+        || fail_if(excl_row->property("rowValue").toString() == orig_excl_val, __LINE__,
+            QStringLiteral("AC-M2-11-1 excludes row did not return to original value after restore"))) {
+        return false;
+    }
+    return true;
+}
+
+bool check_full_config_page(const M2Scene& s, const QString& nested_bid) {
+    QQuickWindow* window = s.window;
+    // AC-M2-11-1 & AC-M2-11-2: BackupFullConfigPage shows all summary rows (source & kind,
+    // destination & KWallet/Secret Service notice, exclude rules/options/file path, retention,
+    // schedule, conditions) and no plaintext secrets.
+    QMetaObject::invokeMethod(window, "openBackupFullConfigPage", Q_ARG(QVariant, nested_bid));
+    auto fail_if = [&](bool cond, int line, const QString& msg) {
+        if (!cond) {
+            smoke_fail_at("M2", __FILE__, line, msg);
+            return true;
+        }
+        return false;
+    };
+    if (fail_if(wait_until([&] { return child_item(window, "backupFullConfigPage") != nullptr; }, 2000),
+            __LINE__, QStringLiteral("BackupFullConfigPage did not open"))) {
+        return false;
+    }
+    QQuickItem* full_page = child_item(window, "backupFullConfigPage");
+    QQuickItem* src_row = child_item(window, "fullConfigSourceRow");
+    QQuickItem* dest_row = child_item(window, "fullConfigDestinationRow");
+    QQuickItem* excl_row = child_item(window, "fullConfigExcludesRow");
+    QQuickItem* ret_row = child_item(window, "fullConfigRetentionRow");
+    QQuickItem* sched_row = child_item(window, "fullConfigScheduleRow");
+    QQuickItem* cond_row = child_item(window, "fullConfigConditionsRow");
+    if (fail_if(full_page && src_row && dest_row && excl_row && ret_row && sched_row && cond_row,
+            __LINE__, QStringLiteral("BackupFullConfigPage summary rows missing"))) {
+        return false;
+    }
+
+    const bool de_run = s.lang == QLatin1String("de");
+    QAbstractItemModel* backups_model = model_named(window, "backupsModel");
+    const int nested_row = model_row(window, "backupsModel", "backupId", nested_bid);
+    if (fail_if(backups_model != nullptr && nested_row >= 0, __LINE__,
+            QStringLiteral("nested backup row missing in backupsModel"))) {
+        return false;
+    }
+    const QString expected_src_path = role_value(backups_model, nested_row, "sourcePath").toString();
+    const QString orig_excludes_json = role_value(backups_model, nested_row, "excludesJson").toString();
+    const QString expected_excl_file = role_value(backups_model, nested_row, "excludeFilePath").toString();
+    if (fail_if(expected_src_path.endsWith(QStringLiteral("/src-home/Bilder"))
+            && expected_excl_file.endsWith(QStringLiteral("/excludes/%1.txt").arg(nested_bid)), __LINE__,
+            QStringLiteral("nested backup fixture paths unexpected"))) {
+        return false;
+    }
+
+    const QString src_val = src_row->property("rowValue").toString();
+    const QString dest_val = dest_row->property("rowValue").toString();
+    const QString orig_excl_val = excl_row->property("rowValue").toString();
+    const QString ret_val = ret_row->property("rowValue").toString();
+    const QString sched_val = sched_row->property("rowValue").toString();
+    const QString cond_val = cond_row->property("rowValue").toString();
+    const QString expected_src = expected_src_path
+        + (de_run ? QStringLiteral(" (Ordner)") : QStringLiteral(" (Folder)"));
+    const QString expected_ret = de_run
+        ? QStringLiteral("Standard – reicht etwa 1 Jahr zurück (7 tägliche, 4 wöchentliche, 12 monatliche)")
+        : QStringLiteral("Standard – reaches back about 1 year (7 daily, 4 weekly, 12 monthly)");
+    const QString expected_sched = de_run ? QStringLiteral("Nur manuell") : QStringLiteral("Manual only");
+    const QString expected_cond = de_run ? QStringLiteral("Nur am Netzstrom") : QStringLiteral("AC power only");
+    const QString expected_expert_hdr = de_run
+        ? QStringLiteral("Expertenregeln:\n*.tmp")
+        : QStringLiteral("Expert rules:\n*.tmp");
+    const QString expected_excl_file_line = (de_run ? QStringLiteral("Ausschlussdatei: ") : QStringLiteral("Exclude file: "))
+        + expected_excl_file;
+
+    if (fail_if(src_val == expected_src, __LINE__,
+            QStringLiteral("AC-M2-11-1 source row mismatch: got '%1', expected '%2'").arg(src_val, expected_src))
+        || fail_if(dest_val.contains(QStringLiteral("NAS Backup")), __LINE__,
+            QStringLiteral("AC-M2-11-1 destination row missing destination name: '%1'").arg(dest_val))
+        || fail_if(dest_val.contains(QStringLiteral("KWallet")), __LINE__,
+            QStringLiteral("Full Config page missing KWallet hint"))
+        || fail_if(dest_val.contains(QStringLiteral("Secret Service")), __LINE__,
+            QStringLiteral("Full Config page missing Secret Service hint"))
+        || fail_if(ret_val == expected_ret, __LINE__,
+            QStringLiteral("AC-M2-11-1 retention row mismatch: got '%1', expected '%2'").arg(ret_val, expected_ret))
+        || fail_if(sched_val == expected_sched, __LINE__,
+            QStringLiteral("AC-M2-11-1 schedule row mismatch: got '%1', expected '%2'").arg(sched_val, expected_sched))
+        || fail_if(cond_val == expected_cond, __LINE__,
+            QStringLiteral("AC-M2-11-1 conditions row mismatch: got '%1', expected '%2'").arg(cond_val, expected_cond))
+        || fail_if(orig_excl_val.contains(expected_expert_hdr), __LINE__,
+            QStringLiteral("AC-M2-11-1 excludes row missing expert rules: '%1'").arg(orig_excl_val))
+        || fail_if(orig_excl_val.contains(expected_excl_file_line), __LINE__,
+            QStringLiteral("AC-M2-11-1 excludes row missing exclude file path: '%1'").arg(orig_excl_val))) {
+        return false;
+    }
+
+    if (!check_full_config_rich_excludes(s, nested_bid, excl_row, orig_excludes_json,
+            orig_excl_val, expected_expert_hdr, expected_excl_file_line)) {
+        return false;
+    }
+
+    const QString repo_password = qEnvironmentVariable("KESTIC_SMOKE_REPO_PASSWORD");
+    if (fail_if(!repo_password.isEmpty(), __LINE__, QStringLiteral("KESTIC_SMOKE_REPO_PASSWORD not set"))) {
+        return false;
+    }
+    QList<QQuickItem*> full_items;
+    collect_visual_descendants(full_page, full_items);
+    for (QQuickItem* it : std::as_const(full_items)) {
+        if (fail_if(!it->property("text").toString().contains(repo_password), __LINE__,
+                QStringLiteral("plaintext password leaked on BackupFullConfigPage"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // m2-drive-unmounted-nested-and-full-config
 void scene_drive_unmounted_nested_and_full_config(const M2Scene& s) {
     QQuickWindow* window = s.window;
@@ -398,29 +602,8 @@ void scene_drive_unmounted_nested_and_full_config(const M2Scene& s) {
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before BackupFullConfigPage opens");
-    // AC-M2-11-1 & AC-M2-11-2: BackupFullConfigPage shows summary rows (KWallet/Secret Service notice, expert rules, retention) and no plaintext secrets.
-    QMetaObject::invokeMethod(window, "openBackupFullConfigPage", Q_ARG(QVariant, nested_bid));
-    wait_until([&] { return child_item(window, "backupFullConfigPage") != nullptr; }, 2000);
-    QQuickItem* full_page = child_item(window, "backupFullConfigPage");
-    QQuickItem* dest_row = child_item(window, "fullConfigDestinationRow");
-    QQuickItem* excl_row = child_item(window, "fullConfigExcludesRow");
-    QQuickItem* ret_row = child_item(window, "fullConfigRetentionRow");
-    SMOKE_CHECK4("M2", full_page, dest_row, excl_row, ret_row, "BackupFullConfigPage summary rows missing");
-    const QString dest_val = dest_row->property("rowValue").toString();
-    const QString excl_val = excl_row->property("rowValue").toString();
-    const QString ret_val = ret_row->property("rowValue").toString();
-    SMOKE_CHECK("M2", dest_val.contains(QStringLiteral("KWallet")),
-        "Full Config page missing KWallet hint, expert rules, or retention summary");
-    SMOKE_CHECK("M2", dest_val.contains(QStringLiteral("Secret Service")), "Full Config page missing Secret Service hint");
-    SMOKE_CHECK2("M2", excl_val.contains(QStringLiteral("*.tmp")), !ret_val.isEmpty(),
-        "Full Config page missing KWallet hint, expert rules, or retention summary");
-    const QString repo_password = qEnvironmentVariable("KESTIC_SMOKE_REPO_PASSWORD");
-    SMOKE_CHECK("M2", !repo_password.isEmpty(), "KESTIC_SMOKE_REPO_PASSWORD not set");
-    QList<QQuickItem*> full_items;
-    collect_visual_descendants(full_page, full_items);
-    for (QQuickItem* it : std::as_const(full_items)) {
-        SMOKE_CHECK("M2", !it->property("text").toString().contains(repo_password),
-            "plaintext password leaked on BackupFullConfigPage");
+    if (!check_full_config_page(s, nested_bid)) {
+        return;
     }
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before the screenshot and the end of the run");

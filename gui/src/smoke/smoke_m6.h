@@ -134,8 +134,8 @@ void run_rest_login_scene(QQuickWindow* window, const std::shared_ptr<QStringLis
 void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-30-1, -2, -5, -6: the scenes `m6-form-edges`, `m6-form-result`, `m6-form-variables`
-// and `m6-form-host-key` of the destination forms; AC-M6-31-1, -2: the scenes
+// AC-M6-30-1, -2, -5, -6: the scenes `m6-form-layout-suite` (covering edges, result, and
+// variables) and `m6-form-host-key` of the destination forms; AC-M6-31-1, -2: the scenes
 // `m6-form-folder-drive` and `m6-form-folder-current` of the folder dialogs.
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
@@ -164,8 +164,8 @@ QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char
 void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-28-1 to -5: the scenes `m6-retention-table`, `m6-retention-narrow`,
-// `m6-retention-between`, `m6-retention-tab`, `m6-edit-pages-height` and `m6-window-size` of
+// AC-M6-28-1 to -5: the scenes `m6-retention-wide-suite`, `m6-retention-narrow-suite`,
+// `m6-edit-pages-height`, `m6-edit-pages-excludes-narrow` and `m6-window-size` of
 // the edit pages and the window size (in smoke_m6_layout.cpp).
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
@@ -187,9 +187,8 @@ void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::sha
 void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
 
-// AC-M6-26-2 to -7: the scenes `m6-keys-nav`, `m6-keys-back`, `m6-keys-rename-detail`,
-// `m6-keys-rename-row`, `m6-keys-find` and `m6-keys-menus` of the keys and menus of the main
-// window (in smoke_m6_keys.cpp).
+// AC-M6-26-2 to -7: the scenes `m6-keys-nav-back-rename`, `m6-keys-menus-and-find` and
+// `m6-keys-refresh` of the keys and menus of the main window (in smoke_m6_keys.cpp).
 void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
 
