@@ -25,28 +25,82 @@ namespace kestic::smoke {
 
 namespace {
 
-// AC-M6-18-2 in the form `prefix` (`wizDest` or `destEdit`): the address `login_url` shows
-// `message` below the field, and «Test Connection» and `locked` (Next or Save) are disabled; the
-// same address without the login (`plain_url`) enables «Test Connection» first.
+// Shared validation check for destination forms (`wizDest` wizard step 2 or `destEdit` edit page):
+// first enters an allowed value and asserts `detailsValid`, `Test Connection`, and `locked`
+// (Next/Save) are enabled (on the edit page, ensuring `dirty` and `needsVerification` are true and
+// setting `connectionVerified = true` after the edit since `onTextChanged` resets it); then enters
+// the rejected value and asserts the error message, `detailsValid == false`, `Test Connection`
+// disabled, and `locked` disabled (on the edit page, also while `connectionAccepted == true`).
+int check_rejected_destination_field(QQuickWindow* w, const char* page, QObject* locked,
+    const char* field_name, const char* error_name, const char* test_name,
+    const QString& allowed_value, const QString& rejected_value, const QString& message) {
+    QQuickItem* page_item = lookup(w, page);
+    QObject* draft = page_item ? page_item->property("draft").value<QObject*>() : nullptr;
+    QQuickItem* field = lookup(w, field_name);
+    QQuickItem* test = lookup(w, test_name);
+    CHECK2(page_item != nullptr, draft != nullptr, "page or destDraft missing");
+    CHECK2(field != nullptr, test != nullptr, "destination field or «Test Connection» missing");
+    CHECK(locked != nullptr, "«Next» or «Save» action missing");
+
+    const bool is_edit_page = QLatin1String(page) == QLatin1String("destinationEditPage");
+    field->setProperty("text", allowed_value);
+    CHECK(wait_until([&] { return draft->property("detailsValid").toBool(); }, 2000),
+        "destDraft.detailsValid is false for allowed value");
+    CHECK(wait_until([&] { return test->isEnabled(); }, 2000),
+        "«Test Connection» not enabled for allowed value");
+    CHECK(m3::count_visible(w, error_name) == 0, "validation error shown for allowed value");
+    if (is_edit_page) {
+        CHECK(page_item->property("dirty").toBool(), "edit page must be dirty for allowed value");
+        CHECK(page_item->property("needsVerification").toBool(),
+            "edit page must require verification for distinct allowed value");
+        CHECK(draft->property("testNote").toString().isEmpty(),
+            "destDraft.testNote must be empty before verifying allowed value");
+        draft->setProperty("connectionVerified", true);
+        CHECK(wait_until([&] { return draft->property("connectionAccepted").toBool(); }, 2000),
+            "destDraft.connectionAccepted did not become true for allowed value");
+    }
+    CHECK(wait_until([&] { return locked->property("enabled").toBool(); }, 2000),
+        "«Next» or «Save» not enabled for allowed value before entering rejected value");
+
+    field->setProperty("text", rejected_value);
+    QQuickItem* error = lookup(w, error_name);
+    CHECK(wait_until([&] { return error && error->isVisible(); }, 2000),
+        "(a) no validation message below the field");
+    CHECK_EQ(error->property("text").toString(), message, "(a) validation message text");
+    CHECK(!draft->property("detailsValid").toBool(),
+        "(b) destDraft.detailsValid must be false for rejected value");
+    CHECK(!test->isEnabled(), "(b) «Test Connection» enabled for rejected value");
+    CHECK(!locked->property("enabled").toBool(), "(b) «Next» or «Save» enabled for rejected value");
+    if (is_edit_page) {
+        draft->setProperty("connectionVerified", true);
+        CHECK(wait_until([&] { return draft->property("connectionAccepted").toBool(); }, 2000),
+            "(b) could not set connectionAccepted while checking detailsValid gate on Save");
+        CHECK(!locked->property("enabled").toBool(),
+            "(b) «Save» enabled for rejected value even when connectionAccepted is true");
+        draft->setProperty("connectionVerified", false);
+    }
+    show_on_page(w, page, error);
+    return 0;
+}
+
+// AC-M6-18-2 in the form `prefix` (`wizDest` or `destEdit`).
 int check_rest_login_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
     const QString& plain_url, const QString& login_url, const QString& message) {
     const QByteArray field_name = QByteArray(prefix) + "LocationField";
     const QByteArray error_name = QByteArray(prefix) + "LocationError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
-    QQuickItem* field = lookup(w, field_name.constData());
-    QQuickItem* test = lookup(w, test_name.constData());
-    CHECK2(field != nullptr, test != nullptr, "address field or «Test Connection» missing");
-    field->setProperty("text", plain_url);
-    CHECK(wait_until([&] { return test->isEnabled(); }, 2000), "«Test Connection» not enabled without a login");
-    CHECK(m3::count_visible(w, error_name.constData()) == 0, "address error shown without a login");
-    field->setProperty("text", login_url);
-    QQuickItem* error = lookup(w, error_name.constData());
-    CHECK(wait_until([&] { return error && error->isVisible(); }, 2000), "(a) no message below the address");
-    CHECK_EQ(error->property("text").toString(), message, "(a) the message of the daemon");
-    CHECK(!test->isEnabled(), "(b) «Test Connection» enabled");
-    CHECK(locked != nullptr && !locked->property("enabled").toBool(), "(b) «Next» or «Save» enabled");
-    show_on_page(w, page, error);
-    return 0;
+    QString allowed_url = plain_url;
+    if (QLatin1String(page) == QLatin1String("destinationEditPage")) {
+        QQuickItem* page_item = lookup(w, page);
+        QObject* draft = page_item ? page_item->property("draft").value<QObject*>() : nullptr;
+        CHECK(draft != nullptr, "destDraft missing on edit page");
+        if (allowed_url == draft->property("location").toString()) {
+            allowed_url = QStringLiteral("http://127.0.0.1:10/");
+        }
+    }
+    return check_rejected_destination_field(w, page, locked,
+        field_name.constData(), error_name.constData(), test_name.constData(),
+        allowed_url, login_url, message);
 }
 
 int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
@@ -89,28 +143,15 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     return shot(w, other_shot(out_path, "-wizard-", "-edit-"));
 }
 
-// AC-M6-19-2 in the SFTP form `prefix` (`wizDest` or `destEdit`): the path `parent_path` shows
-// `message` below the path field, and «Test Connection» and `locked` (Next or Save) are disabled;
-// a path with `..` inside a folder name (`dotted_path`) enables «Test Connection» first.
+// AC-M6-19-2 in the SFTP form `prefix` (`wizDest` or `destEdit`).
 int check_sftp_parent_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
     const QString& dotted_path, const QString& parent_path, const QString& message) {
     const QByteArray field_name = QByteArray(prefix) + "SftpPathField";
     const QByteArray error_name = QByteArray(prefix) + "SftpPathError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
-    QQuickItem* field = lookup(w, field_name.constData());
-    QQuickItem* test = lookup(w, test_name.constData());
-    CHECK2(field != nullptr, test != nullptr, "path field or «Test Connection» missing");
-    field->setProperty("text", dotted_path);
-    CHECK(wait_until([&] { return test->isEnabled(); }, 2000), "«Test Connection» not enabled for a name with '..' in it");
-    CHECK(m3::count_visible(w, error_name.constData()) == 0, "path error shown for a name with '..' in it");
-    field->setProperty("text", parent_path);
-    QQuickItem* error = lookup(w, error_name.constData());
-    CHECK(wait_until([&] { return error && error->isVisible(); }, 2000), "(a) no message below the path");
-    CHECK_EQ(error->property("text").toString(), message, "(a) the message");
-    CHECK(!test->isEnabled(), "(b) «Test Connection» enabled");
-    CHECK(locked != nullptr && !locked->property("enabled").toBool(), "(b) «Next» or «Save» enabled");
-    show_on_page(w, page, error);
-    return 0;
+    return check_rejected_destination_field(w, page, locked,
+        field_name.constData(), error_name.constData(), test_name.constData(),
+        dotted_path, parent_path, message);
 }
 
 int sftp_parent_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
@@ -240,12 +281,6 @@ int form_edges_on_page(QQuickWindow* w, QQuickItem* banner, QQuickItem* add_new,
     return 0;
 }
 
-int form_edges_checks(QQuickWindow* w, const QString& out_path) {
-    QQuickItem *test = nullptr, *banner = nullptr, *add_new = nullptr;
-    CHECK_RC(open_edit_page_with_result(w, &test, &banner, &add_new));
-    return form_edges_on_page(w, banner, add_new, out_path);
-}
-
 // AC-M6-30-2 (a): the result of the connection test stands right below «Test Connection».
 int form_result_on_page(QQuickWindow* w, QQuickItem* test, QQuickItem* banner, const QString& out_path) {
     const double test_bottom = scene_top(test) + test->height();
@@ -254,12 +289,6 @@ int form_result_on_page(QQuickWindow* w, QQuickItem* test, QQuickItem* banner, c
     CHECK(gap <= 24.0, qPrintable(QStringLiteral("(a) the result is %1 px below «Test Connection»").arg(gap)));
     show_on_page(w, "destinationEditPage", banner);
     return shot(w, out_path);
-}
-
-int form_result_checks(QQuickWindow* w, const QString& out_path) {
-    QQuickItem *test = nullptr, *banner = nullptr, *add_new = nullptr;
-    CHECK_RC(open_edit_page_with_result(w, &test, &banner, &add_new));
-    return form_result_on_page(w, test, banner, out_path);
 }
 
 // AC-M6-30-5 (a): the header «Name»/«Value» of the variables sits right above the first row.
@@ -507,9 +536,6 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
 }
 
 
-int form_edges_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_edges_checks(w, out_path); }
-int form_result_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_result_checks(w, out_path); }
-
 // Combined M6-S30 destination form layout suite (AC-M6-30-1, -2, -5) in one Qt launch.
 int form_layout_suite_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK_RC(form_variables_checks(w, lang, QString()));
@@ -546,9 +572,6 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
-        { "m6-form-edges", form_edges_scene },
-        { "m6-form-result", form_result_scene },
-        { "m6-form-variables", form_variables_checks },
         { "m6-form-layout-suite", form_layout_suite_checks },
         { "m6-form-host-key", form_host_key_checks },
         { "m6-form-folder-drive", folder_drive_checks },

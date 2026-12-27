@@ -1026,11 +1026,9 @@ int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, co
 int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
     const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenes[] = {
-        { "m6-a11y-names", names_scene },
         { "m6-a11y-rows", rows_scene },
         { "m6-a11y-detail-focus", detail_focus_scene },
         { "m6-a11y-choices", choices_scene },
-        { "m6-a11y-unique", unique_scene },
         { "m6-a11y-pages-suite", pages_suite_scene },
         { "m6-a11y-announce", announce_scene },
     };

@@ -7,6 +7,7 @@
 // across every MVP screen (AC-M6-09-3).
 
 #include "src/smoke/smoke_m6_a11y.h"
+#include "src/smoke/smoke_layout_invariants.h"
 #include "src/smoke/smoke_m3_util.h"
 #include <QAbstractItemModel>
 #include <QAccessibleInterface>
@@ -15,7 +16,10 @@
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QVariantList>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace kestic::smoke {
@@ -258,118 +262,263 @@ void close_extra_windows(QQuickWindow* main_w) {
     }
 }
 
+namespace {
+
+bool wait_active_page(QQuickWindow* w, const char* item_name, const char* screen_label, int timeout_ms = 5000) {
+    const QLatin1String target(item_name);
+    const bool ok = wait_until([&] {
+        const QList<QQuickItem*> pages = visible_active_pages(w);
+        for (QQuickItem* pg : pages) {
+            if (pg && pg->objectName() == target && pg->isVisible() && pg->width() > 0.0) {
+                return true;
+            }
+        }
+        return false;
+    }, timeout_ms);
+    if (!ok) {
+        std::fprintf(stderr, "all_mvp_screens: '%s' did not activate page '%s'\n", screen_label, item_name);
+    }
+    return ok;
+}
+
+QQuickWindow* find_window_named(const char* object_name) {
+    const QLatin1String target(object_name);
+    const QList<QQuickWindow*> wins = visible_windows();
+    for (QQuickWindow* win : wins) {
+        if (win && win->objectName() == target) {
+            return win;
+        }
+    }
+    return nullptr;
+}
+
+bool close_extra_and_wait(QQuickWindow* w, const char* screen_label) {
+    close_extra_windows(w);
+    const bool ok = wait_until([] { return visible_windows().size() == 1; }, 5000);
+    if (!ok) {
+        std::fprintf(stderr, "all_mvp_screens: '%s' timed out closing extra windows\n", screen_label);
+    }
+    return ok;
+}
+
+} // namespace
+
 QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas) {
     QList<MvpScreen> s;
-    s << MvpScreen { QStringLiteral("overview"), [w] { switch_tab(w, 0); } };
-    s << MvpScreen { QStringLiteral("backups"), [w] { switch_tab(w, 1); } };
-    s << MvpScreen { QStringLiteral("backup detail"), [w, home] { call(w, "openBackupDetailById", { home }); } };
-    const std::pair<const char*, const char*> editors[] = {
-        { "source", "openBackupSourcePage" },
-        { "excludes", "openBackupExcludesPage" },
-        { "retention", "openBackupRetentionPage" },
-        { "schedule", "openBackupSchedulePage" },
-        { "conditions", "openBackupConditionsPage" },
-        { "reassign", "openBackupReassignPage" },
-        { "full config", "openBackupFullConfigPage" },
+    auto open_tab = [w](int tab, const char* page, const char* label) {
+        return [w, tab, page, label] {
+            switch_tab(w, tab);
+            return wait_active_page(w, page, label);
+        };
     };
-    for (const auto& [label, open] : editors) {
-        const char* fn = open;
-        s << MvpScreen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
+    s << MvpScreen { QStringLiteral("overview"), open_tab(0, "overviewPage", "overview") };
+    s << MvpScreen { QStringLiteral("backups"), open_tab(1, "backupsListPage", "backups") };
+    s << MvpScreen { QStringLiteral("backup detail"), [w, home] {
+        call(w, "openBackupDetailById", { home });
+        return wait_active_page(w, "backupDetailPage", "backup detail");
+    } };
+    const struct {
+        const char* label;
+        const char* open_fn;
+        const char* page;
+    } editors[] = {
+        { "source", "openBackupSourcePage", "backupSourceEditPage" },
+        { "excludes", "openBackupExcludesPage", "backupExcludesEditPage" },
+        { "retention", "openBackupRetentionPage", "backupRetentionPage" },
+        { "schedule", "openBackupSchedulePage", "backupScheduleEditPage" },
+        { "conditions", "openBackupConditionsPage", "backupConditionsEditPage" },
+        { "reassign", "openBackupReassignPage", "backupReassignPage" },
+        { "full config", "openBackupFullConfigPage", "backupFullConfigPage" },
+    };
+    for (const auto& ed : editors) {
+        const char* label = ed.label;
+        const char* fn = ed.open_fn;
+        const char* page = ed.page;
+        s << MvpScreen { QString::fromLatin1(label), [w, home, label, fn, page] {
+            call(w, fn, { home });
+            return wait_active_page(w, page, label);
+        } };
     }
     s << MvpScreen { QStringLiteral("backup preview"), [w, home] {
-                     call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
-                     wait_until([&] {
-                         QQuickItem* page = lookup(w, "backupPreviewPage");
-                         return page && page->property("dryRunState").toString() == QLatin1String("done");
-                     }, 30000);
-                     settle(w);
-                 } };
-    s << MvpScreen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
-    s << MvpScreen { QStringLiteral("destination detail"),
-        [w, nas] { call(w, "openDestinationDetailById", { nas }); } };
-    s << MvpScreen { QStringLiteral("destination edit"), [w, nas] { call(w, "openDestinationEditPage", { nas }); } };
-    s << MvpScreen { QStringLiteral("maintenance"), [w, nas] { call(w, "openDestinationMaintenancePage", { nas }); } };
+        call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
+        if (!wait_active_page(w, "backupPreviewPage", "backup preview")) {
+            return false;
+        }
+        const bool done = wait_until([&] {
+            QQuickItem* page = lookup(w, "backupPreviewPage");
+            return page && page->property("dryRunState").toString() == QLatin1String("done");
+        }, 30000);
+        if (!done) {
+            std::fprintf(stderr, "all_mvp_screens: 'backup preview' timed out waiting for dryRunState == done\n");
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
+    s << MvpScreen { QStringLiteral("destinations"), open_tab(2, "destinationsListPage", "destinations") };
+    s << MvpScreen { QStringLiteral("destination detail"), [w, nas] {
+        call(w, "openDestinationDetailById", { nas });
+        return wait_active_page(w, "destinationDetailPage", "destination detail");
+    } };
+    s << MvpScreen { QStringLiteral("destination edit"), [w, nas] {
+        call(w, "openDestinationEditPage", { nas });
+        return wait_active_page(w, "destinationEditPage", "destination edit");
+    } };
+    s << MvpScreen { QStringLiteral("maintenance"), [w, nas] {
+        call(w, "openDestinationMaintenancePage", { nas });
+        return wait_active_page(w, "destinationMaintenancePage", "maintenance");
+    } };
     s << MvpScreen { QStringLiteral("adopt backups"), [w, nas] {
-                     call(w, "openDestinationDetailById", { nas });
-                     QQuickItem* page = lookup(w, "destinationDetailPage");
-                     if (page) {
-                         QMetaObject::invokeMethod(page, "openAdoptBackups");
-                     }
-                     wait_until([&] { return lookup(w, "adoptBackupsPage") != nullptr; }, 5000);
-                     settle(w);
-                 } };
+        call(w, "openDestinationDetailById", { nas });
+        if (!wait_active_page(w, "destinationDetailPage", "adopt backups (detail)")) {
+            return false;
+        }
+        QQuickItem* page = lookup(w, "destinationDetailPage");
+        if (!page || !QMetaObject::invokeMethod(page, "openAdoptBackups")) {
+            std::fprintf(stderr, "all_mvp_screens: 'adopt backups' failed to invoke openAdoptBackups\n");
+            return false;
+        }
+        if (!wait_active_page(w, "adoptBackupsPage", "adopt backups")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("recovery kit"), [w, nas] {
-                     call(w, "openDestinationDetailById", { nas });
-                     QQuickItem* page = lookup(w, "destinationDetailPage");
-                     if (page) {
-                         QMetaObject::invokeMethod(page, "openRecoveryKit");
-                     }
-                     wait_until([&] { return lookup(w, "recoveryKitPage") != nullptr; }, 5000);
-                     settle(w);
-                 } };
+        call(w, "openDestinationDetailById", { nas });
+        if (!wait_active_page(w, "destinationDetailPage", "recovery kit (detail)")) {
+            return false;
+        }
+        QQuickItem* page = lookup(w, "destinationDetailPage");
+        if (!page || !QMetaObject::invokeMethod(page, "openRecoveryKit")) {
+            std::fprintf(stderr, "all_mvp_screens: 'recovery kit' failed to invoke openRecoveryKit\n");
+            return false;
+        }
+        if (!wait_active_page(w, "recoveryKitPage", "recovery kit")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("history"), [w] {
-                     switch_tab(w, 3);
-                     if (!w->property("narrowMode").toBool()) {
-                         wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
-                     }
-                     settle(w);
-                 } };
-    s << MvpScreen { QStringLiteral("restore"), [w] { switch_tab(w, 4); } };
+        switch_tab(w, 3);
+        if (!wait_active_page(w, "historyPage", "history")) {
+            return false;
+        }
+        if (!w->property("narrowMode").toBool()
+            && !wait_active_page(w, "runDetailPage", "history (runDetailPage)")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
+    s << MvpScreen { QStringLiteral("restore"), open_tab(4, "restorePage", "restore") };
     s << MvpScreen { QStringLiteral("restore snapshots"), [w, home] {
-                     call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
-                     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-                     wait_until([&] { return snaps && snaps->rowCount() >= 2; }, 30000);
-                     settle(w);
-                 } };
+        call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
+        if (!wait_active_page(w, "restoreSnapshotsPage", "restore snapshots")) {
+            return false;
+        }
+        QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+        const bool ok = snaps && wait_until([&] { return snaps->rowCount() >= 2; }, 30000);
+        if (!ok) {
+            std::fprintf(stderr, "all_mvp_screens: 'restore snapshots' expected >= 2 snapshots\n");
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("browse"), [w] {
-                     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-                     if (snaps && snaps->rowCount() > 0) {
-                         call(w, "openSnapshotBrowser",
-                             { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
-                         wait_until([&] { return lookup(w, "restoreBrowsePage") != nullptr; }, 5000);
-                         settle(w);
-                     }
-                 } };
+        QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+        if (!snaps || snaps->rowCount() < 1) {
+            std::fprintf(stderr, "all_mvp_screens: 'browse' requires >= 1 snapshot in restoreSnapshotsModel\n");
+            return false;
+        }
+        call(w, "openSnapshotBrowser",
+            { role_value(snaps, 0, "destinationId"), role_value(snaps, 0, "snapshotId") });
+        if (!wait_active_page(w, "restoreBrowsePage", "browse")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("restore compare"), [w] {
-                     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-                     if (snaps && snaps->rowCount() >= 2) {
-                         call(w, "openSnapshotCompare",
-                             { role_value(snaps, 0, "destinationId"),
-                               role_value(snaps, 1, "snapshotId"),
-                               role_value(snaps, 0, "snapshotId") });
-                         wait_until([&] { return lookup(w, "restoreComparePage") != nullptr; }, 5000);
-                         settle(w);
-                     }
-                 } };
+        QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+        if (!snaps || snaps->rowCount() < 2) {
+            std::fprintf(stderr, "all_mvp_screens: 'restore compare' requires >= 2 snapshots in restoreSnapshotsModel\n");
+            return false;
+        }
+        call(w, "openSnapshotCompare",
+            { role_value(snaps, 0, "destinationId"),
+              role_value(snaps, 1, "snapshotId"),
+              role_value(snaps, 0, "snapshotId") });
+        if (!wait_active_page(w, "restoreComparePage", "restore compare")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("restore search"), [w, home] {
-                     call(w, "openSnapshotSearch", { home, QStringLiteral("file") });
-                     wait_until([&] { return lookup(w, "restoreSearchPage") != nullptr; }, 5000);
-                     settle(w);
-                 } };
+        call(w, "openSnapshotSearch", { home, QStringLiteral("file") });
+        if (!wait_active_page(w, "restoreSearchPage", "restore search")) {
+            return false;
+        }
+        QObject* search_model = w->findChild<QObject*>(QStringLiteral("snapshotSearchModel"));
+        const bool done = search_model && wait_until([&] {
+            return search_model->property("state").toString() == QLatin1String("done");
+        }, 30000);
+        if (!done) {
+            std::fprintf(stderr, "all_mvp_screens: 'restore search' timed out waiting for snapshotSearchModel state == done\n");
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("settings"), [w] {
-                     call(w, "openSettingsWindow");
-                     wait_until([] { return visible_windows().size() > 1; }, 5000);
-                 } };
+        if (!close_extra_and_wait(w, "settings")) {
+            return false;
+        }
+        call(w, "openSettingsWindow");
+        const bool ok = wait_until([] { return find_window_named("settingsWindow") != nullptr; }, 5000);
+        if (!ok) {
+            std::fprintf(stderr, "all_mvp_screens: 'settings' did not open settingsWindow\n");
+        }
+        return ok;
+    } };
     s << MvpScreen { QStringLiteral("about"), [w] {
-                     close_extra_windows(w);
-                     wait_until([] { return visible_windows().size() == 1; }, 5000);
-                     call(w, "openAboutPage");
-                     wait_until([] { return visible_windows().size() > 1; }, 5000);
-                 } };
+        if (!close_extra_and_wait(w, "about")) {
+            return false;
+        }
+        call(w, "openAboutPage");
+        const bool ok = wait_until([] { return find_window_named("aboutWindow") != nullptr; }, 5000);
+        if (!ok) {
+            std::fprintf(stderr, "all_mvp_screens: 'about' did not open aboutWindow\n");
+        }
+        return ok;
+    } };
     s << MvpScreen { QStringLiteral("new backup"), [w] {
-                     close_extra_windows(w);
-                     wait_until([] { return visible_windows().size() == 1; }, 5000);
-                     call(w, "openNewBackupWizard", { false });
-                     wait_until([&] { return lookup(w, "newBackupWizard") != nullptr; }, 5000);
-                     settle(w);
-                 } };
+        if (!close_extra_and_wait(w, "new backup")) {
+            return false;
+        }
+        call(w, "openNewBackupWizard", { false });
+        if (!wait_active_page(w, "newBackupWizard", "new backup")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     s << MvpScreen { QStringLiteral("add destination"), [w] {
-                     call(w, "closeWizardLayer");
-                     wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 5000);
-                     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
-                     wait_until([&] { return lookup(w, "addDestinationWizard") != nullptr; }, 5000);
-                     settle(w);
-                 } };
+        call(w, "closeWizardLayer");
+        if (!wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 5000)) {
+            std::fprintf(stderr, "all_mvp_screens: 'add destination' timed out closing previous wizard layer\n");
+            return false;
+        }
+        call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+        if (!wait_active_page(w, "addDestinationWizard", "add destination")) {
+            return false;
+        }
+        settle(w);
+        return true;
+    } };
     return s;
 }
 
@@ -388,7 +537,7 @@ int names_all_screens_scene(QQuickWindow* w, QObject* /*backend*/, const QString
     QStringList missing;
     const auto screens = all_mvp_screens(w, home, nas);
     for (const MvpScreen& screen : screens) {
-        screen.open();
+        CHECK(screen.open(), qPrintable(QStringLiteral("AC-M6-09-3: failed to open screen '%1'").arg(screen.label)));
         const auto wins = visible_windows();
         for (QQuickWindow* win : wins) {
             const auto controls = shown_controls(win);
@@ -457,8 +606,19 @@ int names_all_screens_scene(QQuickWindow* w, QObject* /*backend*/, const QString
     return 0;
 }
 
+bool is_container_internal_listview(QQuickItem* item) {
+    if (!item || !item->inherits("QQuickListView")) {
+        return false;
+    }
+    QQuickItem* parent = item->parentItem();
+    return parent && (parent->inherits("QQuickTabBar") || parent->inherits("QQuickDialogButtonBox"));
+}
+
 bool is_inside_list_or_table_row(QQuickItem* item) {
     for (QQuickItem* p = item ? item->parentItem() : nullptr; p; p = p->parentItem()) {
+        if (is_container_internal_listview(p)) {
+            continue;
+        }
         if (p->inherits("QQuickListView") || p->inherits("QQuickTableView")) {
             return true;
         }
@@ -466,8 +626,188 @@ bool is_inside_list_or_table_row(QQuickItem* item) {
     return false;
 }
 
+bool is_composite_tab_owner(QQuickItem* item) {
+    return item && !is_container_internal_listview(item)
+        && (item->inherits("QQuickListView") || item->inherits("QQuickTableView")
+            || item->inherits("QQuickSpinBox") || item->inherits("QQuickComboBox"));
+}
+
+bool shown_in_window(QQuickItem* item, QQuickWindow* win) {
+    if (!item || !win || !item->isVisible() || !item->isEnabled()
+        || item->width() <= 0.0 || item->height() <= 0.0) {
+        return false;
+    }
+    bool in_vertical_flickable = false;
+    for (QQuickItem* p = item; p; p = p->parentItem()) {
+        if (!p->isVisible() || p->opacity() <= 0.01) {
+            return false;
+        }
+        if (p != item && p->inherits("QQuickFlickable")
+            && p->property("contentHeight").toDouble() > p->height() + 1.0) {
+            in_vertical_flickable = true;
+        }
+    }
+    const QRectF item_rect = item->mapRectToScene(QRectF(0.0, 0.0, item->width(), item->height()));
+    const QRectF win_rect(0.0, 0.0, win->width(), win->height());
+    if (in_vertical_flickable) {
+        // Items below the fold in a scrollable Flickable become visible when Tab scrolls to them.
+        return item_rect.right() > win_rect.left() && item_rect.left() < win_rect.right();
+    }
+    return item_rect.intersects(win_rect);
+}
+
+QQuickItem* enclosing_action_toolbar(QQuickItem* item) {
+    for (QQuickItem* p = item; p; p = p->parentItem()) {
+        const QLatin1String cls(p->metaObject()->className());
+        if (cls.contains(QLatin1String("ActionToolBar"))
+            || p->objectName() == QLatin1String("pageActionsToolBar")) {
+            return p;
+        }
+    }
+    return nullptr;
+}
+
+QQuickItem* enclosing_inline_message(QQuickItem* item) {
+    for (QQuickItem* p = item; p; p = p->parentItem()) {
+        if (QLatin1String(p->metaObject()->className()).contains(QLatin1String("InlineMessage"))) {
+            return p;
+        }
+    }
+    return nullptr;
+}
+
+bool same_visual_row(const QRectF& ra, const QRectF& rb) {
+    return (ra.top() < rb.bottom() - 2.0 && rb.top() < ra.bottom() - 2.0)
+        || std::abs(ra.center().y() - rb.center().y()) <= 12.0;
+}
+
+bool belongs_to_active_page_or_chrome(QQuickItem* item, QQuickWindow* win, const QList<QQuickItem*>& active_pages) {
+    if (win->objectName() != QLatin1String("mainWindow") && active_pages.isEmpty()) {
+        return true;
+    }
+    QQuickItem* owning_page = nullptr;
+    for (QQuickItem* p = item; p; p = p->parentItem()) {
+        if (active_pages.contains(p)) {
+            return true;
+        }
+        if (!owning_page && p->inherits("QQuickPage")) {
+            owning_page = p;
+        }
+    }
+    if (!owning_page) {
+        return true;
+    }
+    return false;
+}
+
+QQuickItem* match_expected_tab_item(QQuickItem* cur, const QList<QQuickItem*>& expected) {
+    if (!cur) {
+        return nullptr;
+    }
+    if (expected.contains(cur)) {
+        return cur;
+    }
+    for (QQuickItem* p = cur->parentItem(); p; p = p->parentItem()) {
+        if (is_composite_tab_owner(p) && expected.contains(p)) {
+            return p;
+        }
+    }
+    return nullptr;
+}
+
+QQuickWindow* target_window_for_screen(QQuickWindow* main_w, const QString& label) {
+    if (label == QLatin1String("settings")) {
+        return find_window_named("settingsWindow");
+    }
+    if (label == QLatin1String("about")) {
+        return find_window_named("aboutWindow");
+    }
+    return main_w;
+}
+
+QRectF scene_box(QQuickItem* item) {
+    return item->mapRectToScene(QRectF(0.0, 0.0, item->width(), item->height()));
+}
+
+int tab_region_for_item(QQuickItem* item, const QList<QQuickItem*>& sorted_pages) {
+    if (sorted_pages.isEmpty()) {
+        return 0;
+    }
+    for (QQuickItem* p = item; p; p = p->parentItem()) {
+        const int idx = sorted_pages.indexOf(p);
+        if (idx >= 0) {
+            return 1 + idx;
+        }
+    }
+    const double item_top = scene_box(item).top();
+    double first_page_top = scene_box(sorted_pages.first()).top();
+    for (QQuickItem* pg : sorted_pages) {
+        first_page_top = std::min(first_page_top, scene_box(pg).top());
+    }
+    return item_top < first_page_top - 1.0 ? 0 : 100;
+}
+
+bool visual_order_ok(const QRectF& ra, const QRectF& rb) {
+    return same_visual_row(ra, rb) ? (rb.left() >= ra.left() - 2.0) : (rb.top() >= ra.top() - 2.0);
+}
+
+QList<QQuickItem*> collect_expected_tab_items(QQuickWindow* target_win,
+    const QList<Control>& controls, const QList<QQuickItem*>& sorted_pages) {
+    QList<QQuickItem*> expected;
+    auto has_composite_ancestor = [](QQuickItem* item, const QList<QQuickItem*>& list) {
+        for (QQuickItem* p = item->parentItem(); p; p = p->parentItem()) {
+            if (is_composite_tab_owner(p) && list.contains(p)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto add_if_eligible = [&](QQuickItem* item) {
+        if (!item || !item->activeFocusOnTab() || is_container_internal_listview(item)
+            || is_inside_list_or_table_row(item)
+            || !shown_in_window(item, target_win)
+            || !belongs_to_active_page_or_chrome(item, target_win, sorted_pages)
+            || expected.contains(item)) {
+            return;
+        }
+        expected << item;
+    };
+
+    for (const Control& c : controls) {
+        add_if_eligible(c.item);
+    }
+    QList<QQuickItem*> visual;
+    collect_visual_descendants(target_win->contentItem(), visual);
+    for (QQuickItem* item : std::as_const(visual)) {
+        add_if_eligible(item);
+    }
+    // Remove internal children of composite controls (ListView/TableView/SpinBox/ComboBox).
+    QList<QQuickItem*> deduped;
+    for (QQuickItem* item : std::as_const(expected)) {
+        if (!has_composite_ancestor(item, expected)) {
+            deduped << item;
+        }
+    }
+    std::sort(deduped.begin(), deduped.end(), [&](QQuickItem* a, QQuickItem* b) {
+        const int reg_a = tab_region_for_item(a, sorted_pages);
+        const int reg_b = tab_region_for_item(b, sorted_pages);
+        if (reg_a != reg_b) {
+            return reg_a < reg_b;
+        }
+        QQuickItem* tb_a = enclosing_action_toolbar(a);
+        if (tb_a && tb_a == enclosing_action_toolbar(b)
+            && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
+            return scene_box(a).left() > scene_box(b).left();
+        }
+        const QRectF ra = scene_box(a);
+        const QRectF rb = scene_box(b);
+        return same_visual_row(ra, rb) ? (ra.left() < rb.left()) : (ra.top() < rb.top());
+    });
+    return deduped;
+}
+
 // AC-M6-09-2 (a), (b): Tab focus chain traverses every Tab-reachable activatable control once
-// in visible order on every MVP screen, and Enter/Space activates controls.
+// in visible order on every MVP screen, wraps around, and Enter/Space activates controls.
 int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_path*/,
     const QString& /*lang*/) {
     const QString home = backup_id(w, QStringLiteral("Home"));
@@ -475,43 +815,74 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
     CHECK(!home.isEmpty() && !nas.isEmpty(), "Home and NAS exist");
 
     QStringList issues;
+    int visited_list_views = 0;
     const auto screens = all_mvp_screens(w, home, nas);
     for (const MvpScreen& screen : screens) {
-        screen.open();
-        const auto wins = visible_windows();
-        QQuickWindow* target_win = wins.size() > 1 ? wins.last() : w;
+        CHECK(screen.open(), qPrintable(QStringLiteral("AC-M6-09-2: failed to open screen '%1'").arg(screen.label)));
+        QQuickWindow* target_win = target_window_for_screen(w, screen.label);
+        CHECK(target_win != nullptr,
+            qPrintable(QStringLiteral("AC-M6-09-2: missing window for screen '%1'").arg(screen.label)));
         const auto controls = shown_controls(target_win);
-
-        QList<QQuickItem*> expected_tab_items;
-        for (const Control& c : controls) {
-            if (c.item && c.item->activeFocusOnTab() && !is_inside_list_or_table_row(c.item)) {
-                expected_tab_items << c.item;
-            }
-        }
+        QList<QQuickItem*> sorted_pages = visible_active_pages(target_win);
+        std::sort(sorted_pages.begin(), sorted_pages.end(), [](QQuickItem* a, QQuickItem* b) {
+            return scene_box(a).left() < scene_box(b).left();
+        });
+        const QList<QQuickItem*> expected_tab_items = collect_expected_tab_items(target_win, controls, sorted_pages);
         if (expected_tab_items.isEmpty()) {
+            issues << QStringLiteral("%1: no Tab-focusable controls found").arg(screen.label);
             continue;
         }
 
-        // Start from the first expected item and traverse one full Tab cycle.
+        // Start from the visually first expected item and traverse one full Tab cycle.
         expected_tab_items.first()->forceActiveFocus(Qt::TabFocusReason);
         QList<QQuickItem*> visited;
         QList<QQuickItem*> revisited;
-        const int max_steps = static_cast<int>(controls.size()) * 2 + 25;
+        QQuickItem* prev_raw_cur = nullptr;
+        QQuickItem* prev_matched = nullptr;
+        bool wrapped = false;
+        const int max_steps = static_cast<int>(expected_tab_items.size()) * 2
+            + static_cast<int>(controls.size()) + 25;
         for (int step = 0; step < max_steps; ++step) {
             QQuickItem* cur = target_win->activeFocusItem();
-            if (cur && expected_tab_items.contains(cur)) {
-                if (visited.contains(cur)) {
-                    if (cur == visited.first()) {
-                        break;
-                    }
-                    revisited << cur;
-                } else {
-                    visited << cur;
+            if (!cur) {
+                issues << QStringLiteral("%1: Tab moved focus to null at step %2").arg(screen.label).arg(step);
+                break;
+            }
+            QQuickItem* matched = match_expected_tab_item(cur, expected_tab_items);
+            if (!matched) {
+                issues << QStringLiteral("%1: Tab stopped on unexpected control %2 (%3)")
+                              .arg(screen.label, cur->objectName(),
+                                  QString::fromLatin1(cur->metaObject()->className()));
+            } else if (matched == prev_matched) {
+                if (cur != prev_raw_cur && expected_tab_items.size() > 1) {
+                    issues << QStringLiteral("%1: Tab moved within composite control %2 to %3")
+                                  .arg(screen.label, matched->objectName(), cur->objectName());
+                }
+            } else if (visited.contains(matched)) {
+                if (matched == visited.first()) {
+                    wrapped = true;
+                    break;
+                }
+                revisited << matched;
+            } else {
+                visited << matched;
+                if (matched->inherits("QQuickListView") && !is_container_internal_listview(matched)) {
+                    ++visited_list_views;
                 }
             }
+            if (expected_tab_items.size() == 1 && step > 0 && matched == visited.first()) {
+                wrapped = true;
+                break;
+            }
+            prev_raw_cur = cur;
+            prev_matched = matched;
             press_tab(target_win);
         }
 
+        if (!wrapped) {
+            issues << QStringLiteral("%1: Tab focus chain did not wrap back to %2")
+                          .arg(screen.label, visited.isEmpty() ? QStringLiteral("<none>") : visited.first()->objectName());
+        }
         for (QQuickItem* exp : std::as_const(expected_tab_items)) {
             if (!visited.contains(exp)) {
                 issues << QStringLiteral("%1: Tab never reached %2 (%3)")
@@ -522,6 +893,44 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
         for (QQuickItem* rev : std::as_const(revisited)) {
             issues << QStringLiteral("%1: Tab visited %2 twice before wrapping")
                           .arg(screen.label, rev->objectName());
+        }
+        for (int i = 1; i < visited.size(); ++i) {
+            QQuickItem* a = visited.at(i - 1);
+            QQuickItem* b = visited.at(i);
+            const int reg_a = tab_region_for_item(a, sorted_pages);
+            const int reg_b = tab_region_for_item(b, sorted_pages);
+            if (reg_b < reg_a) {
+                issues << QStringLiteral("%1: Tab jumped backwards across regions from %2 (r%3) to %4 (r%5)")
+                              .arg(screen.label, a->objectName()).arg(reg_a)
+                              .arg(b->objectName()).arg(reg_b);
+            } else if (reg_a == reg_b) {
+                const QRectF ra = scene_box(a);
+                const QRectF rb = scene_box(b);
+                QQuickItem* tb_a = enclosing_action_toolbar(a);
+                QQuickItem* im_a = enclosing_inline_message(a);
+                if (tb_a && tb_a == enclosing_action_toolbar(b)
+                    && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
+                    // Upstream Kirigami ActionToolBar with Qt.AlignRight places actions right-to-left
+                    // with a trailing far-right overflow button (or left-to-right depending on overflow);
+                    // require every button inside the toolbar to stay on the same visual row.
+                    if (!same_visual_row(ra, rb)) {
+                        issues << QStringLiteral("%1: right-aligned ActionToolBar items not on same row from %2 (%3,%4) to %5 (%6,%7)")
+                                      .arg(screen.label, a->objectName())
+                                      .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                                      .arg(b->objectName())
+                                      .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                    }
+                } else if (im_a && im_a == enclosing_inline_message(b)) {
+                    // Upstream Kirigami InlineMessage orders its right-aligned actions before its top-right close button.
+                    continue;
+                } else if (!visual_order_ok(ra, rb)) {
+                    issues << QStringLiteral("%1: Tab out of visual order from %2 (%3,%4) to %5 (%6,%7)")
+                                  .arg(screen.label, a->objectName())
+                                  .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                                  .arg(b->objectName())
+                                  .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                }
+            }
         }
 
         // Also verify cancelDryRunButton is reachable via Tab while dryRunState is "running".
@@ -568,18 +977,8 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
     // (b) Enter/Space activates controls (test CheckBox Space toggle & TabBar Return/Space).
     switch_tab(w, 0);
     call(w, "openBackupConditionsPage", { home });
-    QQuickItem* ac_box = lookup(w, "conditionsAcPowerCheck");
-    if (!ac_box) {
-        // Fallback: find any CheckBox on BackupConditionsEditPage.
-        const auto controls = shown_controls(w);
-        for (const Control& c : controls) {
-            if (c.role == QAccessible::CheckBox && c.item) {
-                ac_box = c.item;
-                break;
-            }
-        }
-    }
-    CHECK(ac_box != nullptr, "checkbox found for Space activation test");
+    QQuickItem* ac_box = lookup(w, "requireAcCheck");
+    CHECK(ac_box != nullptr, "requireAcCheck found for Space activation test");
     const bool before_checked = ac_box->property("checked").toBool();
     ac_box->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Space);
@@ -604,6 +1003,7 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
     CHECK(wait_until([&] { return lookup(w, "overviewPage") != nullptr; }, 3000),
         "AC-M6-09-2 (b) Return activates PageTab");
 
+    CHECK(visited_list_views > 0, "AC-M6-09-2 (a) Tab traversal covered at least one ListView");
     for (const QString& iss : std::as_const(issues)) {
         std::fprintf(stderr, "AC-M6-09-2 tab-chain: %s\n", qPrintable(iss));
     }

@@ -1149,16 +1149,6 @@ int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenarios[] = {
-        { "m6-keys-nav", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return nav_checks(w, b, out); } },
-        { "m6-keys-back", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return back_checks(w, b, out); } },
-        { "m6-keys-rename-detail", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
-            return rename_detail_scene(w, b, out);
-        } },
-        { "m6-keys-rename-row", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
-            return rename_row_scene(w, b, out);
-        } },
-        { "m6-keys-find", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return find_checks(w, b, out); } },
-        { "m6-keys-menus", menus_checks },
         { "m6-keys-nav-back-rename", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
             CHECK_RC(rename_row_scene(w, b, QString()));
             CHECK_RC(rename_detail_scene(w, b, QString()));

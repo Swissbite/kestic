@@ -374,8 +374,11 @@ int read_only_ui_checks(QQuickWindow* w, const QString& lang, const QString& out
 
     QQuickItem* ro_notice = lookup(w, "wizDestSummaryReadOnlyNotice");
     CHECK(ro_notice && ro_notice->isVisible(), "read-only notice visible on summary");
-    CHECK(lookup(w, "oldDailyKeyDialog") == nullptr || !is_open(lookup<QObject>(w, "oldDailyKeyDialog")),
-        "no old-daily-key dialog for read-only destination");
+    QObject* old_key_dlg = lookup<QObject>(w, "oldDailyKeyDialog");
+    CHECK(old_key_dlg != nullptr, "oldDailyKeyDialog exists in AddDestinationWizard");
+    CHECK(!is_open(old_key_dlg), "no old-daily-key dialog opened for read-only destination");
+    CHECK(!old_key_dlg->property("visible").toBool(),
+        "old-daily-key dialog not visible for read-only destination");
 
     QQuickItem* close_btn = lookup(w, "wizDestCloseButton");
     CHECK(close_btn && click_ui_item(w, close_btn, "Close"), "click Close");

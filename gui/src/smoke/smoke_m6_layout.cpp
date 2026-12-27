@@ -591,10 +591,6 @@ int retention_narrow_suite_checks(QQuickWindow* w, const QString& lang, const QS
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
-        { "m6-retention-table", retention_table_checks },
-        { "m6-retention-narrow", retention_narrow_checks },
-        { "m6-retention-between", retention_between_checks },
-        { "m6-retention-tab", retention_tab_checks },
         { "m6-retention-wide-suite", retention_wide_suite_checks },
         { "m6-retention-narrow-suite", retention_narrow_suite_checks },
         { "m6-edit-pages-height", edit_pages_height_checks },
