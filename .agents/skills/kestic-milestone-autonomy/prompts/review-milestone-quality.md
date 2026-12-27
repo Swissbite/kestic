@@ -1,14 +1,15 @@
-# Milestone review – Quality
+# Milestone review – Quality (Pass 1 – Hostile Review)
 
-You review a change to Kestic, a KDE Plasma desktop app (Rust, CXX-Qt, Kirigami/QML) that runs
-restic for the user. You only read; you change no file.
+You review a change to Kestic in a fresh sub-session. You only read; you change no file.
 
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
 **Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/architecture.md` §Code Structure, {{SPEC_FILES}}.
+**Mechanical dossier (`scripts/review-dossier.sh {{BASE}}`):**
+{{DOSSIER}}
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
-code against the spec.
+code against the spec and mechanical dossier.
 
 ## Your task
 
@@ -34,6 +35,9 @@ Judge whether the next person can understand, change and trust this code.
 - **Public copy & tone (`README.md`, `site/`, `docs/releases/`):** positive, calm everyday language,
   glossary-compliant, honest privacy claims, no third-party tool comparisons, no `MVP` / `secret-free`
   buzzwords.
+- **Dossier deltas:** audit every suppression addition (`SUPPRESSIONS_ADDED`), `#[test]` drop
+  (`TEST_COUNT_DROP`), assertion drop (`NET_ASSERTION_DROP`), `restic 0.18.0` downgrade
+  (`SPEC_018_CONFLICT`), and large test refactor (`LARGE_TEST_REFACTOR`) in `{{DOSSIER}}`.
 
 Do not report correctness bugs or spec gaps unless you are sure no other reviewer would see
 them. Answer in the verdict format of `prompts/README.md` with `"reviewer": "quality"`.

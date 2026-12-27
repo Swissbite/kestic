@@ -209,6 +209,130 @@ elif ! grep -qF "gui/src/smoke_a.cpp:5:" "$tmp/out"; then
 fi
 if printf '{"reason":"build-finished","success":true}\n' | "$check" --root "$ws" - > "$tmp/out" 2>&1; then
     fail "Cargo's messages without kestic-gui's build script pass"
+elif ! grep -qF "clazy: no single build script run of kestic-gui in Cargo's messages" "$tmp/out"; then
+    fail "missing build script is not named: $(cat "$tmp/out")"
+fi
+
+# Smoke manifest.txt checks: comment/whitespace handling, missing-from-manifest, missing-from-db.
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '%s\n' "$CLEAN_LOOP" > "$ws/gui/src/smoke/smoke_x.cpp"
+database "$tmp/db.json" qt_bridge.cpp smoke_a.cpp smoke/smoke_x.cpp
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "smoke/*.cpp without manifest.txt passes"
+elif ! grep -qF "clazy: gui/src/smoke/smoke_x.cpp exists but gui/src/smoke/manifest.txt is missing" "$tmp/out"; then
+    fail "missing manifest.txt for smoke/*.cpp is not named: $(cat "$tmp/out")"
+fi
+printf '# src/smoke/removed.cpp\n  src/smoke/smoke_x.cpp  \n' > "$ws/gui/src/smoke/manifest.txt"
+if ! "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "valid manifest.txt with comment and whitespace fails: $(cat "$tmp/out")"
+fi
+printf '#pragma once\n' > "$ws/gui/src/smoke/smoke_unlisted.h"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted gui/src/smoke/smoke_unlisted.h passes"
+elif ! grep -qF "gui/src/smoke/smoke_unlisted.h is missing from gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing header smoke_unlisted.h is not named: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_unlisted.h\n' >> "$ws/gui/src/smoke/manifest.txt"
+if ! "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "listed gui/src/smoke/smoke_unlisted.h fails: $(cat "$tmp/out")"
+fi
+printf '#pragma once\n' > "$ws/gui/src/smoke/extra.hpp"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted gui/src/smoke/extra.hpp passes"
+elif ! grep -qF "gui/src/smoke/extra.hpp is missing from gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing header extra.hpp is not named: $(cat "$tmp/out")"
+fi
+rm "$ws/gui/src/smoke/extra.hpp"
+printf 'src/smoke/missing.h\n' >> "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt header missing on disk passes"
+elif ! grep -qF "gui/src/smoke/missing.h in manifest.txt does not exist on disk" "$tmp/out"; then
+    fail "missing-on-disk header missing.h is not named: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsmoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt entry without src/smoke/ prefix passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "missing src/smoke/ prefix not rejected by path check: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/../smoke_a.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt path-traversal entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "path-traversal entry not rejected by path check: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/./smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt non-canonical ./ entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "non-canonical ./ entry not rejected by path check: $(cat "$tmp/out")"
+fi
+printf '#pragma once\n' > "$ws/gui/src/smoke/.hidden.h"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/.hidden.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt dotfile entry passes"
+elif ! grep -qF "invalid path or extension in gui/src/smoke/manifest.txt" "$tmp/out"; then
+    fail "dotfile entry not rejected by path check: $(cat "$tmp/out")"
+fi
+rm "$ws/gui/src/smoke/.hidden.h"
+ln -s ../smoke_a.h "$ws/gui/src/smoke/link.h"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unlisted symlink gui/src/smoke/link.h passes"
+elif ! grep -qF "clazy: symlinks are not allowed under gui/src/smoke/" "$tmp/out"; then
+    fail "unlisted symlink is not rejected by symlink check: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/link.h\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "listed symlink gui/src/smoke/link.h passes"
+elif ! grep -qF "clazy: symlinks are not allowed under gui/src/smoke/" "$tmp/out"; then
+    fail "listed symlink is not rejected by symlink check: $(cat "$tmp/out")"
+fi
+rm "$ws/gui/src/smoke/link.h"
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/smoke_missing.cpp\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "manifest.txt entry missing from compilation database passes"
+elif ! grep -qF "clazy: gui/src/smoke/smoke_missing.cpp in manifest.txt is missing from the compilation database" "$tmp/out"; then
+    fail "missing-from-db entry smoke_missing.cpp is not named: $(cat "$tmp/out")"
+fi
+printf '# duplicate and unknown extension\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/smoke_x.cpp\nsrc/smoke/smoke_x.cpp\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "duplicate entry in manifest.txt passes"
+elif ! grep -qF "clazy: duplicate entry in gui/src/smoke/manifest.txt: src/smoke/smoke_x.cpp" "$tmp/out"; then
+    fail "duplicate entry smoke_x.cpp is not named: $(cat "$tmp/out")"
+fi
+printf 'src/smoke/smoke_x.cpp\nsrc/smoke/smoke_unlisted.h\nsrc/smoke/bogus.cc\n' > "$ws/gui/src/smoke/manifest.txt"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "unknown extension in manifest.txt passes"
+elif ! grep -qF "clazy: invalid path or extension in gui/src/smoke/manifest.txt: src/smoke/bogus.cc" "$tmp/out"; then
+    fail "unknown extension bogus.cc is not rejected by path check: $(cat "$tmp/out")"
+fi
+
+# Header-only smoke directory without manifest.txt must fail (including .hpp).
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '#pragma once\n' > "$ws/gui/src/smoke/only.h"
+if run; then
+    fail "smoke/*.h without manifest.txt passes"
+elif ! grep -qF "clazy: gui/src/smoke/only.h exists but gui/src/smoke/manifest.txt is missing" "$tmp/out"; then
+    fail "missing manifest.txt for smoke/*.h is not named: $(cat "$tmp/out")"
+fi
+new_workspace
+mkdir -p "$ws/gui/src/smoke"
+printf '#pragma once\n' > "$ws/gui/src/smoke/only.hpp"
+if run; then
+    fail "smoke/*.hpp without manifest.txt passes"
+elif ! grep -qF "clazy: gui/src/smoke/only.hpp exists but gui/src/smoke/manifest.txt is missing" "$tmp/out"; then
+    fail "missing manifest.txt for smoke/*.hpp is not named: $(cat "$tmp/out")"
+fi
+
+# Workspace with zero header files passes cleanly under set -euo pipefail.
+new_workspace
+rm -f "$ws/gui/src/smoke_a.h"
+printf '%s\n' "$CLEAN_LOOP" > "$ws/gui/src/smoke_a.cpp"
+if ! run; then
+    fail "workspace with zero header files fails: $(cat "$tmp/out")"
 fi
 
 if [[ "$failures" -ne 0 ]]; then

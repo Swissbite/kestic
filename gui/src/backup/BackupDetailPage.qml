@@ -28,6 +28,9 @@ ActionScrollablePage {
     property var otherRepoWarnings: []
     property var lintWarnings: []
     property var snapshotPreview: ({ loading: false, totalCount: 0, rows: [] })
+    property bool _snapshotPreviewLoaded: false
+    readonly property bool snapshotPreviewLoaded: _snapshotPreviewLoaded
+    readonly property bool snapshotPreviewLoading: Boolean(snapshotPreview && snapshotPreview.loading)
     property int detectRequest: -1
 
     function pauseMenuAnchor(source) {
@@ -42,7 +45,7 @@ ActionScrollablePage {
         if (found) {
             nestedWarnings = rootWindow.parseJsonOr(found.nestedWarningsJson, []);
             otherRepoWarnings = rootWindow.parseJsonOr(
-                appBackend.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
+                GuiHelpers.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
                 []
             );
             lintWarnings = rootWindow.parseJsonOr(found.excludeLintJson, []);
@@ -55,12 +58,13 @@ ActionScrollablePage {
 
     function readSnapshotPreview() {
         snapshotPreview = rootWindow.parseJsonOr(
-            appBackend.backupSnapshotPreviewJson(backupId),
+            GuiHelpers.backupSnapshotPreviewJson(backupId),
             { loading: false, totalCount: 0, rows: [] }
         );
     }
 
     function requestSnapshotPreview() {
+        _snapshotPreviewLoaded = false;
         readSnapshotPreview();
         if (backupId !== "") {
             appBackend.loadBackupSnapshotPreview(backupId);
@@ -78,6 +82,9 @@ ActionScrollablePage {
         function onBackupSnapshotPreviewUpdated(updatedBackupId) {
             if (updatedBackupId === page.backupId) {
                 page.readSnapshotPreview();
+                if (!page.snapshotPreview.loading) {
+                    page._snapshotPreviewLoaded = true;
+                }
             }
         }
     }
@@ -105,7 +112,7 @@ ActionScrollablePage {
             text: currentData && currentData.isRunning
                 ? Texts.label("cancel")
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    ? appBackend.recoveryActionLabel("update_stored_password")
+                    ? GuiHelpers.recoveryActionLabel("update_stored_password")
                     : Texts.label("back_up_now"))
             enabled: currentData !== null && ((currentData.isRunning && appBackend.daemon_usable)
                 || (currentData.hasError && currentData.errorAction === "update_stored_password" && appBackend.blocking_kind === "")
@@ -276,7 +283,7 @@ ActionScrollablePage {
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
                         : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
-                        : appBackend.recoveryActionLabel(currentData.errorAction)
+                        : GuiHelpers.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;
                         if (currentData.errorAction === "update_stored_password") {

@@ -34,8 +34,8 @@ Kirigami.ApplicationWindow {
     property string handbookUrlText: ""
 
     function openHandbookUrlDialog(url) {
-        if (appBackend.hasOpenModalPopup() || resticSourceDialog.opened || settingsCommandDialog.opened || settingsHandbookUrlDialog.opened) {
-            appBackend.copyToClipboard(url);
+        if (GuiHelpers.hasOpenModalPopup() || resticSourceDialog.opened || settingsCommandDialog.opened || settingsHandbookUrlDialog.opened) {
+            GuiHelpers.copyToClipboard(url);
             showToast(Texts.label("address_copied") + ": " + url);
             return;
         }
@@ -61,12 +61,12 @@ Kirigami.ApplicationWindow {
         appBackend: settingsWindow.appBackend
     }
 
-    onVisibleChanged: if (visible) systemSettingsAvailable = appBackend.systemSettingsAvailable()
+    onVisibleChanged: if (visible) systemSettingsAvailable = GuiHelpers.systemSettingsAvailable()
 
     // A program removed since the window opened: the buttons turn off and the hints show.
     function openSystemSettings(module) {
-        if (!appBackend.openSystemSettings(module)) {
-            systemSettingsAvailable = appBackend.systemSettingsAvailable();
+        if (!GuiHelpers.openSystemSettings(module)) {
+            systemSettingsAvailable = GuiHelpers.systemSettingsAvailable();
         }
     }
 
@@ -262,7 +262,7 @@ Kirigami.ApplicationWindow {
             Controls.Label {
                 id: automaticHint
                 textFormat: Text.PlainText
-                text: i18n("The system restic from %1 on, otherwise the restic managed by Kestic.", appBackend.resticMinimumVersion())
+                text: i18n("The system restic from %1 on, otherwise the restic managed by Kestic.", GuiHelpers.resticMinimumVersion())
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -425,7 +425,7 @@ Kirigami.ApplicationWindow {
                         icon.name: "help-contents-symbolic"
                         text: Texts.label("help")
                         onTriggered: {
-                            const fallback = appBackend.openHelpForErrorKind("restic_unavailable");
+                            const fallback = GuiHelpers.openHelpForErrorKind("restic_unavailable");
                             if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
                         }
                     }
@@ -774,7 +774,7 @@ Kirigami.ApplicationWindow {
                     objectName: "resticMinimumLabel"
                     visible: appBackend.restic_explain_minimum
                     textFormat: Text.PlainText
-                    text: Texts.labelArgs("restic_explain_minimum", [appBackend.resticMinimumVersion()])
+                    text: Texts.labelArgs("restic_explain_minimum", [GuiHelpers.resticMinimumVersion()])
                     opacity: 0.75
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

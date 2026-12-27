@@ -201,3 +201,16 @@ fn ac_m5_07_5_evaluate_restic_source_rules() {
         assert!(!shown.offer_remove);
     }
 }
+
+/// AC-M6-33-5: (a) the reported path and version give the restic of the shown command; an
+/// unreadable version gives none, so the GUI falls back to the short form.
+#[test]
+fn ac_m6_33_5_reported_restic_is_used_as_is() {
+    let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("readable report");
+    assert_eq!(resolved.binary, std::path::PathBuf::from("/usr/bin/restic"));
+    assert_eq!(resolved.version, semver::Version::new(0, 18, 0));
+    assert!(
+        resolved_from_report("/usr/bin/restic", "not a version").is_none(),
+        "an unreadable version gives no restic"
+    );
+}

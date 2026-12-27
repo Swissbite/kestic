@@ -317,12 +317,12 @@ namespace {
 using namespace a11y;
 using m3::loc;
 
-// Prints each finding of a scene and fails with `code` when there is one.
-int report(int code, const char* what, const QStringList& found) {
+// Prints each finding of a scene and fails when there is one.
+int report(const char* what, const QStringList& found) {
     for (const QString& f : found) {
         std::fprintf(stderr, "M6-S41 %s: %s\n", what, qPrintable(f));
     }
-    CHECK(code, found.isEmpty(), what);
+    CHECK(found.isEmpty(), what);
     return 0;
 }
 
@@ -436,7 +436,7 @@ void open_screen(const QList<Screen>& screens, const QString& label) {
 int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
-    CHECK2(1400, !home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
+    CHECK2(!home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
     QStringList described;
     const auto rows = [&](const QString& where, const QStringList& names) {
         for (const QString& name : names) {
@@ -473,17 +473,17 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
     }
     call(w, "openDestinationDetailById", { nas });
     rows(QStringLiteral("destination detail"), { QStringLiteral("editMaintenanceRow") });
-    CHECK_RC(report(1401, "AC-M6-41-1 (a) name lacks the visible text", found));
-    CHECK_RC(report(1402, "AC-M6-41-1 (b) no description of the effect", described));
-    CHECK_RC(report(1404, "AC-M7-702-1 ProgressBar accessibility", pb_found));
-    return shot(w, out_path, 1403);
+    CHECK_RC(report("AC-M6-41-1 (a) name lacks the visible text", found));
+    CHECK_RC(report("AC-M6-41-1 (b) no description of the effect", described));
+    CHECK_RC(report("AC-M7-702-1 ProgressBar accessibility", pb_found));
+    return shot(w, out_path);
 }
 
 // AC-M6-41-8 (a) on every screen of the wide window, (b) the filter fields.
 int unique_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
-    CHECK2(1410, !home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
+    CHECK2(!home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
     QStringList filters;
     const auto filter_named = [&](const char* field, const QString& expected) {
         QObject* f = lookup<QObject>(w, field);
@@ -501,9 +501,9 @@ int unique_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& 
         open_screen(screens, QString::fromLatin1(label));
     }
     filter_named("browseFilterField", loc(lang, "Filter files", "Dateien filtern"));
-    CHECK_RC(report(1411, "AC-M6-41-8 (a) name shown twice", found));
-    CHECK_RC(report(1412, "AC-M6-41-8 (b) filter field not named for what it filters", filters));
-    return shot(w, out_path, 1413);
+    CHECK_RC(report("AC-M6-41-8 (a) name shown twice", found));
+    CHECK_RC(report("AC-M6-41-8 (b) filter field not named for what it filters", filters));
+    return shot(w, out_path);
 }
 
 // What a screen reader reads for a row: its name and its description.
@@ -572,8 +572,8 @@ QStringList rows_lacking_roles(QQuickWindow* w, const char* name, const char* mo
 // snapshot and run rows.
 int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK(1420, !home.isEmpty(), "«Home» is listed");
-    CHECK(1421, wait_until([&] { return backend->property("destinations_have_attention").toBool(); }, 30000),
+    CHECK(!home.isEmpty(), "«Home» is listed");
+    CHECK(wait_until([&] { return backend->property("destinations_have_attention").toBool(); }, 30000),
         "«Destinations» needs attention");
     QStringList status;
     QStringList emblem;
@@ -610,10 +610,10 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
     wait_until([&] { return snaps && snaps->rowCount() > 0; }, 30000);
     settle(w);
     dates << rows_lacking_roles(w, "restoreSnapshotListItem", "restoreSnapshotsModel", { QStringLiteral("dateTime") });
-    CHECK_RC(report(1422, "AC-M6-41-2 (a) the status is not read out", status));
-    CHECK_RC(report(1423, "AC-M6-41-2 (b) the emblem is not read out", emblem));
-    CHECK_RC(report(1424, "AC-M6-41-2 (c) the date with its day is not read out", dates));
-    return shot(w, out_path, 1425);
+    CHECK_RC(report("AC-M6-41-2 (a) the status is not read out", status));
+    CHECK_RC(report("AC-M6-41-2 (b) the emblem is not read out", emblem));
+    CHECK_RC(report("AC-M6-41-2 (c) the date with its day is not read out", dates));
+    return shot(w, out_path);
 }
 
 // AC-M6-41-3: each detail opened from another tab, so that it takes the focus.
@@ -621,9 +621,9 @@ int detail_focus_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
     const QString gone = backup_id(w, QStringLiteral("Gone"));
-    CHECK2(1430, !home.isEmpty() && !gone.isEmpty(), !nas.isEmpty(), "«Home», «Gone» and «NAS» are listed");
+    CHECK2(!home.isEmpty() && !gone.isEmpty(), !nas.isEmpty(), "«Home», «Gone» and «NAS» are listed");
     QAbstractItemModel* runs = model_named(w, "runsModel");
-    CHECK(1431, wait_until([&] { return runs && runs->rowCount() > 0; }, 30000), "History holds a run");
+    CHECK(wait_until([&] { return runs && runs->rowCount() > 0; }, 30000), "History holds a run");
     struct Detail {
         const char* label;
         const char* open;
@@ -662,8 +662,8 @@ int detail_focus_scene(QQuickWindow* w, QObject*, const QString&, const QString&
                          .arg(QString::fromLatin1(d.label), now->objectName(), description_of(now), status);
         }
     }
-    CHECK_RC(report(1432, "AC-M6-41-3 (a) the default focus lacks the status", found));
-    return shot(w, out_path, 1433);
+    CHECK_RC(report("AC-M6-41-3 (a) the default focus lacks the status", found));
+    return shot(w, out_path);
 }
 
 // The finding when `obj` does not expose its choice: checkable (or selectable) and whether it is
@@ -690,7 +690,7 @@ QString choice_finding(const QString& what, QObject* obj, bool chosen, bool as_s
 int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
-    CHECK2(1440, !home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
+    CHECK2(!home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
     QStringList found;
     const auto check = [&found](const QString& what, QObject* obj, bool chosen, bool as_selection) {
         const QString f = choice_finding(what, obj, chosen, as_selection);
@@ -708,9 +708,9 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
 
     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
     QQuickItem* folder = nullptr;
-    CHECK(1441, wait_until([&] { return (folder = lookup(w, "wizDestTypeCard_folder")) != nullptr; }, 3000),
+    CHECK(wait_until([&] { return (folder = lookup(w, "wizDestTypeCard_folder")) != nullptr; }, 3000),
         "the card «Folder» is shown");
-    CHECK(1442, click_ui_item(w, folder, "folder card"), "the card «Folder» is chosen");
+    CHECK(click_ui_item(w, folder, "folder card"), "the card «Folder» is chosen");
     settle(w);
     for (const char* card : { "folder", "drive", "sftp", "rest", "cloud" }) {
         const QByteArray name = QByteArray("wizDestTypeCard_") + card;
@@ -752,7 +752,7 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
     // Last: the changed weekdays keep the editor open.
     call(w, "openBackupSchedulePage", { home });
     QQuickItem* schedule = top_page(w);
-    CHECK(1443, schedule && schedule->objectName() == QLatin1String("backupScheduleEditPage"),
+    CHECK(schedule && schedule->objectName() == QLatin1String("backupScheduleEditPage"),
         "the schedule editor is shown");
     schedule->setProperty("scheduleKind", QStringLiteral("specific_weekdays"));
     schedule->setProperty("selectedWeekdays", QVariantList { QStringLiteral("monday") });
@@ -760,8 +760,8 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
     check(QStringLiteral("Monday"), lookup<QObject>(w, "weekdayButton_monday"), true, false);
     check(QStringLiteral("Tuesday"), lookup<QObject>(w, "weekdayButton_tuesday"), false, false);
 
-    CHECK_RC(report(1444, "AC-M6-41-6 (a) the choice is not a state", found));
-    return shot(w, out_path, 1445);
+    CHECK_RC(report("AC-M6-41-6 (a) the choice is not a state", found));
+    return shot(w, out_path);
 }
 
 // The overview card of the backup called `name`.
@@ -792,7 +792,7 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString broken = backup_id(w, QStringLiteral("Broken"));
     const QString gone = backup_id(w, QStringLiteral("Gone"));
-    CHECK3(1450, !home.isEmpty(), !broken.isEmpty(), !gone.isEmpty(), "«Home», «Broken» and «Gone» are listed");
+    CHECK3(!home.isEmpty(), !broken.isEmpty(), !gone.isEmpty(), "«Home», «Broken» and «Gone» are listed");
     switch_tab(w, 0);
     start_capture();
     QStringList said;
@@ -828,15 +828,15 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     }
     // The refusal is announced with the text of the banner.
     until(QStringLiteral("Gone"), banner_text, true, before_gone);
-    CHECK_RC(report(1451, "AC-M6-41-10 (a) a state change is not announced", said));
-    CHECK_RC(report(1452, "AC-M6-41-10 (b) the error is not shown on the page", shown));
+    CHECK_RC(report("AC-M6-41-10 (a) a state change is not announced", said));
+    CHECK_RC(report("AC-M6-41-10 (b) the error is not shown on the page", shown));
     // The banner fades in, then its text; the screenshot waits until both are opaque.
     auto* banner_item = qobject_cast<QQuickItem*>(banner);
     wait_until([&] {
         const QList<QQuickItem*> parts = banner_item->childItems();
         return banner_item->opacity() > 0.99 && !parts.isEmpty() && parts.first()->opacity() > 0.99;
     }, 3000);
-    return shot(w, out_path, 1453);
+    return shot(w, out_path);
 }
 
 // AC-M7-702-1: verifies ProgressBars across 7 files in indeterminate and determinate states
@@ -1010,7 +1010,7 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
     backend->setProperty("restic_install_phase_text", QString());
     backend->setProperty("restic_install_progress", -1.0);
 
-    return report(70201, "AC-M7-702-1 ProgressBar accessibility", found);
+    return report("AC-M7-702-1 ProgressBar accessibility", found);
 }
 
 // Combined M6-S41 read-only page a11y suite (AC-M6-41-1, AC-M6-41-8 and AC-M7-702-1).
@@ -1026,11 +1026,9 @@ int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, co
 int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
     const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenes[] = {
-        { "m6-a11y-names", names_scene },
         { "m6-a11y-rows", rows_scene },
         { "m6-a11y-detail-focus", detail_focus_scene },
         { "m6-a11y-choices", choices_scene },
-        { "m6-a11y-unique", unique_scene },
         { "m6-a11y-pages-suite", pages_suite_scene },
         { "m6-a11y-announce", announce_scene },
     };
@@ -1050,7 +1048,7 @@ void run_a11y_scene(QQuickWindow* window, QObject* backend, const QString& scene
             rc = run_a11y_dialog_scene(window, backend, scene, out_path, lang);
         }
     }
-    exit_scenario("M6", scene, rc, 1799, *warnings);
+    exit_scenario("M6", scene, rc, *warnings);
 }
 
 } // namespace kestic::smoke

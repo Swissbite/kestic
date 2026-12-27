@@ -61,7 +61,7 @@ All build, lint, and smoke stages run without warnings (`cargo clippy --workspac
 - **Fix root cause instead of silencing:** Resolve warnings through clean refactoring (e.g. context/options structs for many parameters, removing unused code, including third-party/system headers like KF6 in `gui/build.rs` via `-isystem` instead of `-I` so warnings in our own code stay active).
 - **No suppressions:** No `#[allow(...)]`, `#![allow(...)]`, `#pragma`, QML filters, or `#[ignore]` to hide real warnings or tests.
 - **Narrow exceptions:** Only permitted where an external interface forces the signature (e.g. `org.freedesktop.Notifications.Notify` with 8 D-Bus parameters in test fakes); never module-/crate-wide in production code.
-- **Size limits without exception:** Function length via Clippy lint `too_many_lines` (threshold 150 lines in `clippy.toml`) and maximum file size of 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` (excluding tests and generated code), checked by `just verify` per [architecture.md](architecture.md) §Code Structure.
+- **Size limits without exception:** Function length via Clippy lint `too_many_lines` (threshold 150 lines in `clippy.toml`) and maximum file size of 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` and `tests/` (excluding generated code; target corridor 400–1000 lines for test files, and new/renamed test files use domain names instead of `m<N>_` prefixes), checked by `just verify` per [architecture.md](architecture.md) §Code Structure.
 
 ## Reproducibility
 

@@ -117,7 +117,7 @@ ActionScrollablePage {
 
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
-        kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
+        kitStatus = JSON.parse(GuiHelpers.recoveryKitStatus(destinationId));
         if ((!currentData || currentData.pendingOldDailyKeyId === "") && removePendingDailyErrors[destinationId]) {
             var errs = Object.assign({}, removePendingDailyErrors);
             delete errs[destinationId];
@@ -186,7 +186,7 @@ ActionScrollablePage {
         Kirigami.Action {
             objectName: "destUpdatePasswordAction"
             icon.name: "dialog-password-symbolic"
-            text: appBackend.recoveryActionLabel("update_stored_password")
+            text: GuiHelpers.recoveryActionLabel("update_stored_password")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind === ""
             onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
@@ -209,9 +209,9 @@ ActionScrollablePage {
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null
             onTriggered: {
-                const environment = appBackend.getShellEnvironment(destinationId);
+                const environment = GuiHelpers.getShellEnvironment(destinationId);
                 if (environment.length > 0) {
-                    appBackend.copyToClipboard(environment);
+                    GuiHelpers.copyToClipboard(environment);
                     rootWindow.showToast(i18n("Shell environment copied to clipboard"));
                 }
             }
@@ -257,7 +257,7 @@ ActionScrollablePage {
             text: i18n("The saved password does not match this destination.")
             actions: [
                 Kirigami.Action {
-                    text: appBackend.recoveryActionLabel("update_stored_password")
+                    text: GuiHelpers.recoveryActionLabel("update_stored_password")
                     enabled: !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
                 },

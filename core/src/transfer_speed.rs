@@ -52,3 +52,6 @@ impl TransferSpeed {
         self.bytes_per_sec
     }
 }
+
+#[cfg(test)]
+mod tests;

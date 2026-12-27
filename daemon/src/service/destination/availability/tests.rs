@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::removable_drives::LocalDestinationProbe;
-use crate::service::state::DaemonRunConfig;
+use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
 
 fn colliding_fixture() -> (
     tempfile::TempDir,
@@ -17,11 +17,7 @@ fn colliding_fixture() -> (
     std::fs::create_dir_all(&old_path).expect("mkdir old");
     std::fs::create_dir_all(&shifted_path).expect("mkdir shifted");
 
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: old_path }).expect("usb");
     usb.is_removable = true;
@@ -63,11 +59,7 @@ fn colliding_probe(
 #[test]
 fn ac_m1_12_3_probes_bail_early_when_stopping() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let dest = Destination::new(
         "Local",
@@ -206,6 +198,8 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
 /// `maybe_emit_removable_safe_notice` must not defer waiting for scheduled backups/maintenance.
 #[test]
 fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disabled() {
+    use crate::notifications::{InMemoryNotificationSink, KesticEvent};
+    use crate::removable_drives::FakeRemovableDriveProbe;
     use crate::service::schedule::is_destination_maintenance_due;
     use kestic_core::clock::FakeClock;
     use kestic_core::model::{
@@ -221,12 +215,12 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
 
     let failed_at = datetime!(2026-12-01 02:00:00 UTC);
     let now = datetime!(2026-12-20 12:00:00 UTC);
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
         clock: Arc::new(FakeClock::new(now)),
-        enable_scheduler: false,
-        ..Default::default()
+        notification_sink: Some(notif_sink.clone()),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..isolated_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("usb");
@@ -285,4 +279,139 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
             .contains(&usb.id),
         "maybe_emit_removable_safe_notice must not defer when scheduler is disabled"
     );
+    let notices = notif_sink.take();
+    assert_eq!(notices.len(), 1, "expected 1 safe-removal notification");
+    assert_eq!(notices[0].event, KesticEvent::RemovableBackupFinished);
+    assert!(
+        notices[0].actions.is_empty(),
+        "unmounted removable drive must not include EjectDestination action"
+    );
+}
+
+/// #835: `release_claim_and_drain` releases the destination claim, disarms the guard, and drains
+/// `removable_reprobe_pending` (spawning a background refresh unless `stopping()` is true).
+#[test]
+fn release_claim_and_drain_triggers_pending_removable_reprobe() {
+    use kestic_core::clock::{Clock, FakeClock};
+    use kestic_core::model::ResticProvider;
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+    use kestic_test_support::wait::wait_until_within;
+    use std::time::Duration;
+    use time::macros::datetime;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let repo_dir = dir.path().join("media/USB/repo");
+    let empty_bin = dir.path().join("empty-bin");
+    std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    std::fs::create_dir_all(&empty_bin).expect("mkdir empty-bin");
+    let t0 = datetime!(2026-12-26 09:00:00 UTC);
+    let clock = Arc::new(FakeClock::new(t0));
+    let cfg = DaemonRunConfig {
+        clock: Arc::clone(&clock) as Arc<dyn Clock>,
+        mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState::default()))),
+        program_search_path: Some(empty_bin.into_os_string()),
+        ..isolated_run_config(dir.path())
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    core.config.restic_provider = ResticProvider::Custom {
+        path: dir.path().join("no-restic"),
+    };
+    let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("usb");
+    usb.is_removable = true;
+    usb.fs_uuid = Some("uuid-reprobe-drain".to_owned());
+    let shared = Arc::new(Mutex::new(core));
+
+    // (a) Active claim + removable_reprobe_pending (not stopping) drains and triggers refresh.
+    let (mut claim_guard, before_check) = {
+        let mut guard = shared.lock_unpoisoned();
+        let cg = guard
+            .claim_exclusive_destination(&shared, &usb, false)
+            .expect("claim");
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(usb.id.clone());
+        (cg, guard.probes.last_availability_check)
+    };
+    clock.advance(Duration::from_secs(1));
+    release_claim_and_drain(&shared, &usb.id, &mut claim_guard);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            !guard.claims.claiming_destinations.contains(&usb.id),
+            "(a) claiming_destinations must be released"
+        );
+        assert!(
+            !guard
+                .claims
+                .exclusive_claiming_destinations
+                .contains(&usb.id),
+            "(a) exclusive_claiming_destinations must be released"
+        );
+        assert!(
+            !guard.probes.removable_reprobe_pending.contains(&usb.id),
+            "(a) removable_reprobe_pending must be drained"
+        );
+    }
+    wait_until_within(
+        Duration::from_secs(5),
+        "background availability refresh completes",
+        || shared.lock_unpoisoned().probes.last_availability_check != before_check,
+    );
+
+    // (b) claim_guard was disarmed: re-populating claim & pending sets then dropping is a no-op.
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.claiming_destinations.insert(usb.id.clone());
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(usb.id.clone());
+    }
+    drop(claim_guard);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            guard.claims.claiming_destinations.contains(&usb.id),
+            "(b) dropping disarmed claim_guard must not remove claiming_destinations"
+        );
+        assert!(
+            guard.probes.removable_reprobe_pending.contains(&usb.id),
+            "(b) dropping disarmed claim_guard must not remove removable_reprobe_pending"
+        );
+        let mut guard = guard;
+        guard.claims.claiming_destinations.remove(&usb.id);
+        guard.probes.removable_reprobe_pending.remove(&usb.id);
+    }
+
+    // (c) While stopping, claim is released, pending flag stays intact, and no refresh spawns.
+    let (mut stop_guard, stop_before_check) = {
+        let mut guard = shared.lock_unpoisoned();
+        let cg = guard
+            .claim_exclusive_destination(&shared, &usb, false)
+            .expect("claim before stop");
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(usb.id.clone());
+        guard.shutdown_flag.store(true, Ordering::SeqCst);
+        (cg, guard.probes.last_availability_check)
+    };
+    clock.advance(Duration::from_secs(1));
+    release_claim_and_drain(&shared, &usb.id, &mut stop_guard);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            !guard.claims.claiming_destinations.contains(&usb.id),
+            "(c) claiming_destinations must be released while stopping"
+        );
+        assert!(
+            guard.probes.removable_reprobe_pending.contains(&usb.id),
+            "(c) removable_reprobe_pending stays set while stopping"
+        );
+        assert_eq!(
+            guard.probes.last_availability_check, stop_before_check,
+            "(c) no refresh spawned while stopping"
+        );
+    }
 }

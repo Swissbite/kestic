@@ -16,10 +16,11 @@ use crate::tray::{
     KesticTrayState, TrayBackupItem, TrayHandle, TrayMountItem, compute_tray_presentation,
 };
 use kestic_core::destination::repo_identity::RepositoryId;
+use kestic_core::excludes::lint_exclude_rules;
 use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
-    RunStatus, find_nested_source_warnings, lint_exclude_rules,
+    RunStatus, find_nested_source_warnings,
 };
 use kestic_core::restic::{CancelHandle, Transport};
 use kestic_core::revision::revision_of;

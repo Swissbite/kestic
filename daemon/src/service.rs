@@ -76,5 +76,6 @@ pub(crate) use restore::snapshots::{
 pub use runtime::run_daemon;
 pub use shutdown::install_stop_signal;
 pub(crate) use snapshot_delete::{delete_snapshots_async, start_delete_snapshots_preview_async};
+pub(crate) use state::summary::StatePublication;
 pub use state::{DaemonCore, DaemonOutcome, DaemonRunConfig, SimulatedOverallStatus};
 pub(crate) use state::{refresh_probe_unlocked, set_restic_provider_unlocked};

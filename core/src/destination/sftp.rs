@@ -491,7 +491,7 @@ fn option_args(args: &str) -> Vec<String> {
 
 /// What ssh reported on its way to the server, from restic's `subprocess ssh:` lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SshFailure {
+pub enum SshFailure {
     /// The server rejected every key (`Permission denied (publickey…)`).
     KeyRejected(String),
     /// ssh refused the server's host key because no file knows it.

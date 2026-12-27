@@ -288,6 +288,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         .map(|e| e.run.destination_id().clone())
         .collect();
     busy_dests.extend(guard.claims.claiming_destinations.iter().cloned());
+    busy_dests.extend(guard.claims.exclusive_claiming_destinations.iter().cloned());
     busy_dests.extend(guard.claims.scheduled_dispatch.keys().cloned());
     // Backups run beside a restore or a metadata run; maintenance waits for both.
     let mut maintenance_busy = busy_dests.clone();
@@ -1000,3 +1001,6 @@ fn dispatch_tick_actions(shared: &Arc<Mutex<DaemonCore>>, actions: Vec<Destinati
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

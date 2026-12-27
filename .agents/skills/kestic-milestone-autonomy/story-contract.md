@@ -23,9 +23,9 @@ Before any code, post one comment titled `Story contract` on the issue:
 
 ## 2. Contract review (maintainer-reviewed stories, §5)
 
-Run `prompts/review-break-it.md` once in contract mode, on a different model than the author.
+Run `prompts/review-break-it.md` once in contract mode in a fresh read-only sub-session.
 Add each `must-fix` as a test row; one that needs a decision becomes an open question (§1). Its
-verdict does not count toward the two review rounds of §3 step 4 and does not go into the pull
+verdict does not count toward the story review cycles of §3 step 4 and does not go into the pull
 request body.
 
 ## 3. Tests first

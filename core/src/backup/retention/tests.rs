@@ -330,3 +330,26 @@ fn ac_m8_547_3_b_untagged_retention_chunks_over_1000_ids() {
         5
     );
 }
+
+#[test]
+fn parse_forget_json_output_sorts_mixed_offsets_and_fractional_seconds_newest_first() {
+    use crate::model::{Backup, Source};
+
+    let dest = sample_destination();
+    let backup = Backup::new("Sort", Source::folder("/tmp/unit-src"), dest.id).expect("bk");
+
+    let raw_json = r#"[{"keep":[
+        {"id":"0101010101010101010101010101010101010101010101010101010101010101","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
+        {"id":"0202020202020202020202020202020202020202020202020202020202020202","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
+    ],"remove":[
+        {"id":"0303030303030303030303030303030303030303030303030303030303030303","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
+    ],"reasons":[]}]"#;
+
+    let parsed = parse_forget_json_output(&backup.id, &[raw_json.to_string()]).expect("parse");
+    let order: Vec<&str> = parsed
+        .snapshots
+        .iter()
+        .map(|s| s.short_id.as_str())
+        .collect();
+    assert_eq!(order, vec!["newest03", "middle02", "oldest01"]);
+}

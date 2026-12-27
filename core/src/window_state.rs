@@ -124,3 +124,6 @@ pub(crate) fn write_replacing(path: &Path, content: &[u8]) -> std::io::Result<()
         },
     )
 }
+
+#[cfg(test)]
+mod tests;

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use crate::model::ModelError;
+use crate::model::{Destination, DestinationKind};
+use std::path::{Path, PathBuf};
 
 #[test]
 fn folder_rule_line_escapes_leading_bang_and_hash() {
@@ -38,7 +41,10 @@ fn validate_rejects_control_chars_and_leading_bang_or_hash_in_rules() {
             ..ExcludeRules::default()
         },
     ] {
-        assert!(bad.validate().is_err(), "must reject: {bad:?}");
+        assert!(
+            matches!(bad.validate(), Err(ModelError::InvalidBackup(_))),
+            "must reject: {bad:?}"
+        );
     }
 }
 

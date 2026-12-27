@@ -76,7 +76,7 @@ Kirigami.ApplicationWindow {
     readonly property var restoreGroupsModelRef: restoreGroupsModel
 
     function tabNameForIndex(idx) {
-        return appBackend.tabNameForIndex(idx);
+        return GuiHelpers.tabNameForIndex(idx);
     }
 
     function syncAllModels() {
@@ -199,7 +199,7 @@ Kirigami.ApplicationWindow {
     function forgetPendingCall(request) {
         if (request > 0) {
             delete pendingDaemonCalls[request];
-            appBackend.forgetDaemonCall(request);
+            GuiHelpers.forgetDaemonCall(request);
         }
     }
 
@@ -337,8 +337,8 @@ Kirigami.ApplicationWindow {
             aboutWindow.openHandbookUrlDialog(url);
             return;
         }
-        if (appBackend.hasOpenModalPopup() || hasOpenModalDialog() || restoreDialog.opened) {
-            appBackend.copyToClipboard(url);
+        if (GuiHelpers.hasOpenModalPopup() || hasOpenModalDialog() || restoreDialog.opened) {
+            GuiHelpers.copyToClipboard(url);
             showToast(Texts.label("address_copied") + ": " + url);
             return;
         }
@@ -353,15 +353,15 @@ Kirigami.ApplicationWindow {
     }
 
     function openHandbook() {
-        handleUrlOpenResult(appBackend.openHandbook());
+        handleUrlOpenResult(GuiHelpers.openHandbook());
     }
 
     function openHelpForErrorKind(kind) {
-        handleUrlOpenResult(appBackend.openHelpForErrorKind(kind));
+        handleUrlOpenResult(GuiHelpers.openHelpForErrorKind(kind));
     }
 
     function openHelpForConnectionTest(code) {
-        handleUrlOpenResult(appBackend.openHelpForConnectionTest(code));
+        handleUrlOpenResult(GuiHelpers.openHelpForConnectionTest(code));
     }
 
     function openUpdatePasswordDialog(destId, destName) {
@@ -553,7 +553,7 @@ Kirigami.ApplicationWindow {
 
     // Restore, Backups, Destinations and History show a list with its detail next to it.
     function isListDetailTab(tab) {
-        return appBackend.isListDetailTab(tab);
+        return GuiHelpers.isListDetailTab(tab);
     }
 
     property list<Kirigami.Action> navActions: [

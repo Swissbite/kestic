@@ -52,3 +52,6 @@ pub fn check_password(password: &str) -> Result<(), PasswordProblem> {
 pub fn is_acceptable_password(password: &str) -> bool {
     check_password(password).is_ok()
 }
+
+#[cfg(test)]
+mod tests;

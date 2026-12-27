@@ -79,7 +79,7 @@ QStringList announcements();
 
 struct MvpScreen {
     QString label;
-    std::function<void()> open;
+    std::function<bool()> open;
 };
 
 // Closes secondary top-level windows (e.g. Settings, About) leaving only `main_w`.
@@ -92,8 +92,9 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
 
 namespace kestic::smoke {
 
-// AC-M6-41-1 to -3, -6, -8 and -10: the scenes `m6-a11y-names`, `m6-a11y-rows`,
-// `m6-a11y-detail-focus`, `m6-a11y-choices`, `m6-a11y-unique` and `m6-a11y-announce`.
+// AC-M6-41-1 to -3, -6, -8 and -10: the scenes `m6-a11y-pages-suite` (covering names, progress
+// bars and unique names), `m6-a11y-rows`, `m6-a11y-detail-focus`, `m6-a11y-choices` and
+// `m6-a11y-announce`.
 int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
     const QString& lang);
 

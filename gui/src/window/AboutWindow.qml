@@ -50,8 +50,8 @@ Kirigami.ApplicationWindow {
     }
 
     function openHandbookUrlDialog(url) {
-        if (appBackend.hasOpenModalPopup() || aboutHandbookUrlDialog.opened) {
-            appBackend.copyToClipboard(url);
+        if (GuiHelpers.hasOpenModalPopup() || aboutHandbookUrlDialog.opened) {
+            GuiHelpers.copyToClipboard(url);
             showToast(Texts.label("address_copied") + ": " + url);
             return;
         }

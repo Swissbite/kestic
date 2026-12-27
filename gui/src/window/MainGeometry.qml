@@ -12,7 +12,7 @@ QtObject {
     required property var appBackend
 
     readonly property var startGeometry: rootWindow.parseJsonOr(
-        appBackend.startupWindowGeometry(
+        GuiHelpers.startupWindowGeometry(
             Qt.platform.pluginName,
             rootWindow.minimumWidth,
             rootWindow.minimumHeight,
@@ -59,7 +59,7 @@ QtObject {
         if (!startGeometryApplied || rootWindow.visibility !== Window.Windowed) {
             return;
         }
-        appBackend.saveWindowGeometry(
+        GuiHelpers.saveWindowGeometry(
             Qt.platform.pluginName,
             rootWindow.width,
             rootWindow.height,

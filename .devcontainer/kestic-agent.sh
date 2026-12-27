@@ -9,6 +9,8 @@
 #   kestic-agent.sh login              one-time interactive agent login in the container
 #   kestic-agent.sh start <issue> [<base>]  start the container and the agent on a GitHub
 #                                      issue; branch and pull request on <base> (default main)
+#   kestic-agent.sh review <pr> [<base>]  start a read-only review pod on a pull request
+#                                      against <base> (default main; KESTIC_AGENT_READONLY=1)
 #   kestic-agent.sh resume <issue>     the agent continues its last session (after stop)
 #   kestic-agent.sh nudge <text…>      type a message into the agent's session
 #   kestic-agent.sh status [lines]     container state and the agent's last terminal lines
@@ -195,17 +197,28 @@ ensure_token() {
 }
 
 ensure_running() {
+    local want_readonly="${1:-false}"
     if running; then
-        local running_backend
+        local running_backend running_readonly
         running_backend="$(container_label kestic.agent.backend)"
+        running_readonly="$(container_label kestic.agent.readonly)"
         if [[ -n "$running_backend" && "$running_backend" != "$BACKEND" ]]; then
             die "container $NAME is running backend '$running_backend', not '$BACKEND' (stop it first or set KESTIC_AGENT_BACKEND=$running_backend)"
         fi
         if [[ -z "$running_backend" && "$BACKEND" != claude ]]; then
             die "container $NAME has no backend label (legacy claude container); stop it first before running '$BACKEND'"
         fi
+        if [[ "$want_readonly" == true && "$running_readonly" != true ]]; then
+            die "container $NAME is not running in read-only review mode (use a dedicated KESTIC_AGENT_NAME=kestic-review-<pr> or stop it first)"
+        fi
+        if [[ "$want_readonly" == false && "$running_readonly" == true ]]; then
+            die "container $NAME is running in read-only review mode (stop it first or use a different KESTIC_AGENT_NAME)"
+        fi
         ensure_token
         return 0
+    fi
+    if [[ "$want_readonly" == any ]]; then
+        want_readonly=false
     fi
     load_backend
     local run_image="$IMAGE"
@@ -238,6 +251,8 @@ ensure_running() {
     podman run -d --name "$NAME" --hostname "$NAME" --init --restart=on-failure:5 \
         --label "kestic.agent.backend=$BACKEND" \
         --label "kestic.agent.volume=$VOL_AGENT" \
+        --label "kestic.agent.readonly=$want_readonly" \
+        --env "KESTIC_AGENT_READONLY=$([[ "$want_readonly" == true ]] && echo 1 || echo 0)" \
         --network=slirp4netns:allow_host_loopback=false,enable_ipv6=false \
         --cap-drop=all --cap-add=NET_ADMIN,NET_BIND_SERVICE,SETUID,SETGID,SETPCAP,KILL \
         --security-opt=no-new-privileges \
@@ -326,9 +341,15 @@ case "$cmd" in
         ;;
     start)
         [[ "${1:-}" =~ ^[0-9]+$ ]] || die "usage: $0 start <issue number> [<base branch>]"
-        ensure_running
+        ensure_running false
         exec_env_args
         podman exec "${EXEC_ENV_ARGS[@]}" "$NAME" "${DROP[@]}" kestic-agent run "$1" "${2:-main}"
+        ;;
+    review)
+        [[ "${1:-}" =~ ^[0-9]+$ ]] || die "usage: $0 review <pr number> [<base branch>]"
+        ensure_running true
+        exec_env_args
+        podman exec "${EXEC_ENV_ARGS[@]}" --env KESTIC_AGENT_READONLY=1 "$NAME" "${DROP[@]}" kestic-agent review "$1" "${2:-main}"
         ;;
     resume)
         [[ "${1:-}" =~ ^[0-9]+$ ]] || die "usage: $0 resume <issue number>"
@@ -369,12 +390,20 @@ case "$cmd" in
         ;;
     exec)
         [[ $# -gt 0 ]] || die "usage: $0 exec <command…>"
-        ensure_running
-        podman exec "$NAME" "${DROP[@]}" bash -c 'cd ~/kestic 2>/dev/null || cd ~; exec "$@"' bash "$@"
+        ensure_running any
+        exec_ro=()
+        if [[ "$(container_label kestic.agent.readonly)" == true ]]; then
+            exec_ro=(--env KESTIC_AGENT_READONLY=1)
+        fi
+        podman exec "${exec_ro[@]}" "$NAME" "${DROP[@]}" bash -c 'cd ~/kestic 2>/dev/null || cd ~; exec "$@"' bash "$@"
         ;;
     shell)
-        ensure_running
-        podman exec -it "$NAME" "${DROP[@]}" bash -c 'cd ~ && exec bash'
+        ensure_running any
+        exec_ro=()
+        if [[ "$(container_label kestic.agent.readonly)" == true ]]; then
+            exec_ro=(--env KESTIC_AGENT_READONLY=1)
+        fi
+        podman exec -it "${exec_ro[@]}" "$NAME" "${DROP[@]}" bash -c 'cd ~ && exec bash'
         ;;
     dns-log)
         running || die "container is not running"

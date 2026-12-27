@@ -23,7 +23,7 @@ void run_m4_smoke_scenario(
     for (auto find : {find_m4_lists_scenario, find_m4_browse_scenario, find_m4_restore_scenario}) {
         run = run ? run : find(scen);
     }
-    exit_scenario("M4", scen, run ? run(ctx) : -1, 499, *warnings);
+    exit_scenario("M4", scen, run ? run(ctx) : -1, *warnings);
 }
 
 } // namespace kestic::smoke

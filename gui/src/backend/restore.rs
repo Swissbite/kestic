@@ -418,34 +418,6 @@ impl qobject::KesticApp {
         );
     }
 
-    /// Returns the cached snapshot preview JSON for `backup_id`.
-    pub(super) fn backup_snapshot_preview_json(
-        &self,
-        backup_id: &cxx_qt_lib::QString,
-    ) -> cxx_qt_lib::QString {
-        let id = backup_id.to_string();
-        let now = cached_daemon_now();
-        let preview = {
-            let cache = restore_cache().lock_unpoisoned();
-            match cache.backup_previews.get(&id) {
-                Some(entry) if entry.loading && entry.result.is_none() => BackupSnapshotPreview {
-                    loading: true,
-                    total_count: 0,
-                    rows: Vec::new(),
-                },
-                Some(entry) => match &entry.result {
-                    Some(res) => {
-                        build_backup_snapshot_preview(res, &entry.target.destination_id, now)
-                    }
-                    None => BackupSnapshotPreview::default(),
-                },
-                None => BackupSnapshotPreview::default(),
-            }
-        };
-        let json = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
-        cxx_qt_lib::QString::from(&json)
-    }
-
     /// Hands finished snapshot lists to QML (called by `poll_events`).
     pub(super) fn poll_restore(mut self: Pin<&mut Self>) {
         let (overview_changed, overview_done, snapshots_done, preview_changed) = {
@@ -928,6 +900,36 @@ fn offline_snapshot_banner(
         message,
         icon,
         stale_marker,
+    }
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Returns the cached snapshot preview JSON for `backup_id`.
+    pub(crate) fn backup_snapshot_preview_json(
+        &self,
+        backup_id: &cxx_qt_lib::QString,
+    ) -> cxx_qt_lib::QString {
+        let id = backup_id.to_string();
+        let now = cached_daemon_now();
+        let preview = {
+            let cache = restore_cache().lock_unpoisoned();
+            match cache.backup_previews.get(&id) {
+                Some(entry) if entry.loading && entry.result.is_none() => BackupSnapshotPreview {
+                    loading: true,
+                    total_count: 0,
+                    rows: Vec::new(),
+                },
+                Some(entry) => match &entry.result {
+                    Some(res) => {
+                        build_backup_snapshot_preview(res, &entry.target.destination_id, now)
+                    }
+                    None => BackupSnapshotPreview::default(),
+                },
+                None => BackupSnapshotPreview::default(),
+            }
+        };
+        let json = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
+        cxx_qt_lib::QString::from(&json)
     }
 }
 

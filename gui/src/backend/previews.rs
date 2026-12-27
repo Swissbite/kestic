@@ -163,16 +163,6 @@ impl qobject::KesticApp {
 }
 
 impl qobject::KesticApp {
-    /// A size as the models show it, for the sizes QML gets as JS numbers.
-    pub(super) fn format_bytes(&self, bytes: f64) -> QString {
-        QString::from(&format_bytes(clamp_f64_to_u64(bytes)))
-    }
-
-    /// A count with the digit grouping of the locale, for the counts QML gets as JS numbers.
-    pub(super) fn format_count(&self, count: f64) -> QString {
-        QString::from(&format_count_f64(count))
-    }
-
     /// The exclude rule for `item_path` as JSON in the request's result (empty after a failure).
     pub(super) fn format_exclude_rule_for_item(self: Pin<&mut Self>, item_path: &QString) -> i32 {
         let path = item_path.to_string().trim().to_string();
@@ -386,10 +376,6 @@ impl qobject::KesticApp {
         self.poll_preview(&DELETE_SNAPSHOTS, preview_id, delete_preview_status)
     }
 
-    pub(super) fn cancel_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) {
-        Self::cancel_preview_quietly(&DELETE_SNAPSHOTS, preview_id);
-    }
-
     pub(super) fn delete_snapshots(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
@@ -509,10 +495,6 @@ impl qobject::KesticApp {
         })
     }
 
-    pub(super) fn cancel_foreign_cleanup_preview(self: Pin<&mut Self>, preview_id: &QString) {
-        Self::cancel_preview_quietly(&FOREIGN_CLEANUP, preview_id);
-    }
-
     pub(super) fn execute_foreign_cleanup(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
@@ -539,21 +521,6 @@ impl qobject::KesticApp {
         })
     }
 
-    pub(super) fn is_run_finished(&self, run_id: &QString) -> bool {
-        let id = run_id.to_string();
-        let guard = shared_state().lock_unpoisoned();
-        guard
-            .state
-            .as_ref()
-            .and_then(|s| s.recent_runs.iter().find(|r| r.id().as_str() == id))
-            .is_some_and(|r| {
-                !matches!(
-                    r.status(),
-                    kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
-                )
-            })
-    }
-
     /// Cancels the dry run; its status shows what happened.
     pub(super) fn cancel_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) {
         self.cancel_preview_and_poll(
@@ -562,15 +529,6 @@ impl qobject::KesticApp {
             "the dry run",
             KesticClient::get_backup_dry_run_status,
         );
-    }
-
-    pub(super) fn retention_preset_json(&self, preset_name: &QString) -> QString {
-        let policy = match preset_name.to_string().as_str() {
-            "economical" => RetentionPolicy::economical(),
-            "long" => RetentionPolicy::long(),
-            _ => RetentionPolicy::standard(),
-        };
-        QString::from(&json_or(&policy, "{}"))
     }
 
     pub(super) fn start_retention_preview(
@@ -799,6 +757,50 @@ fn format_count_f64(count: f64) -> String {
         format!("{rounded:.0}").parse::<i64>().unwrap_or(i64::MAX)
     };
     format_count(clamped)
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// A size as the models show it, for the sizes QML gets as JS numbers.
+    pub(crate) fn format_bytes(&self, bytes: f64) -> QString {
+        QString::from(&format_bytes(clamp_f64_to_u64(bytes)))
+    }
+
+    /// A count with the digit grouping of the locale, for the counts QML gets as JS numbers.
+    pub(crate) fn format_count(&self, count: f64) -> QString {
+        QString::from(&format_count_f64(count))
+    }
+
+    pub(crate) fn cancel_delete_snapshots_preview(&self, preview_id: &QString) {
+        qobject::KesticApp::cancel_preview_quietly(&DELETE_SNAPSHOTS, preview_id);
+    }
+
+    pub(crate) fn cancel_foreign_cleanup_preview(&self, preview_id: &QString) {
+        qobject::KesticApp::cancel_preview_quietly(&FOREIGN_CLEANUP, preview_id);
+    }
+
+    pub(crate) fn is_run_finished(&self, run_id: &QString) -> bool {
+        let id = run_id.to_string();
+        let guard = shared_state().lock_unpoisoned();
+        guard
+            .state
+            .as_ref()
+            .and_then(|s| s.recent_runs.iter().find(|r| r.id().as_str() == id))
+            .is_some_and(|r| {
+                !matches!(
+                    r.status(),
+                    kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
+                )
+            })
+    }
+
+    pub(crate) fn retention_preset_json(&self, preset_name: &QString) -> QString {
+        let policy = match preset_name.to_string().as_str() {
+            "economical" => RetentionPolicy::economical(),
+            "long" => RetentionPolicy::long(),
+            _ => RetentionPolicy::standard(),
+        };
+        QString::from(&json_or(&policy, "{}"))
+    }
 }
 
 #[cfg(test)]

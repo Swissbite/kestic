@@ -7,11 +7,12 @@
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult};
 use kestic_core::config::AppConfig;
 use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::excludes::{ExcludeLintWarning, ExcludePathTestResult};
 use kestic_core::keys::recovery_kit::{KitHint, KitHintInput, kit_hint};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::model::{
-    Backup, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult, ExcludeRules,
-    MaintenanceSchedule, NestedSourceConflict, NotificationSettings, RetentionPolicy, Run, Source,
+    Backup, Destination, DestinationId, ExcludeRules, MaintenanceSchedule, NestedSourceConflict,
+    NotificationSettings, RetentionPolicy, Run, Source,
 };
 use kestic_core::provider::MIN_RESTIC_VERSION;
 use kestic_core::restic::RecoveryAction;
@@ -1226,23 +1227,4 @@ pub struct DiagnosticExportDto {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A malformed `backend_secrets_json` (an old GUI sent the REST password as a bare string)
-    /// is refused without quoting the value in the error.
-    #[test]
-    fn invalid_backend_secrets_error_does_not_quote_the_input() {
-        for (input, value) in [
-            ("\"hunter2-secret\"", "hunter2-secret"),
-            ("{\"rest_password\": 4711}", "4711"),
-        ] {
-            let err = BackendSecrets::parse(input).expect_err("malformed input is refused");
-            assert!(
-                err.starts_with("invalid backend secrets JSON"),
-                "the error says what failed"
-            );
-            assert!(!err.contains(value), "the error repeats the input");
-        }
-    }
-}
+mod tests;

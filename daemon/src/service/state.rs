@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -158,6 +158,14 @@ pub struct DaemonRunConfig {
     pub enable_meta_snapshots: bool,
     /// Injectable journal reader for diagnostic exports (`None` uses `SystemJournalReader`).
     pub journal_reader: Option<Arc<dyn JournalReader>>,
+    /// Interval between scheduler ticks in the daemon event loop (defaults to 1 s).
+    pub scheduler_tick_interval: Duration,
+    /// Optional counter incremented once after each scheduler tick completes.
+    pub scheduler_tick_counter: Option<Arc<AtomicU64>>,
+    /// Injectable notification sink (`None` uses `DbusNotificationSink`).
+    pub notification_sink: Option<Arc<dyn crate::notifications::NotificationSink>>,
+    /// Injectable removable drive probe (`None` uses `UDisks2DriveProbe`).
+    pub removable_drive_probe: Option<Arc<dyn crate::removable_drives::RemovableDriveProbe>>,
 }
 
 impl Default for DaemonRunConfig {
@@ -195,6 +203,10 @@ impl Default for DaemonRunConfig {
             ssh_config: None,
             enable_meta_snapshots: true,
             journal_reader: None,
+            scheduler_tick_interval: Duration::from_secs(1),
+            scheduler_tick_counter: None,
+            notification_sink: None,
+            removable_drive_probe: None,
         }
     }
 }
@@ -279,6 +291,9 @@ pub struct DaemonCore {
     pub(in crate::service) unmounting_mounts:
         HashMap<DestinationId, crate::dbus_api::ActiveMountDto>,
     pub(in crate::service) journal_reader: Arc<dyn JournalReader>,
+    pub(in crate::service) notification_sink: Arc<dyn crate::notifications::NotificationSink>,
+    pub(in crate::service) removable_drive_probe:
+        Arc<dyn crate::removable_drives::RemovableDriveProbe>,
     pub(super) config: AppConfig,
     pub(in crate::service) has_config_file: bool,
     pub(super) config_load_error: Option<String>,
@@ -358,6 +373,17 @@ impl DaemonCore {
             .clone()
             .unwrap_or_else(|| Arc::new(SystemJournalReader::new()));
 
+        let notification_sink: Arc<dyn crate::notifications::NotificationSink> = run_config
+            .notification_sink
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::notifications::DbusNotificationSink));
+
+        let removable_drive_probe: Arc<dyn crate::removable_drives::RemovableDriveProbe> =
+            run_config
+                .removable_drive_probe
+                .clone()
+                .unwrap_or_else(|| Arc::new(crate::removable_drives::UDisks2DriveProbe));
+
         let history = RunHistory::open(&state_dir).map_err(|e| e.to_string())?;
         // any runs left in `running` state from a hard crash/kill become `interrupted`.
         if let Err(err) = history.mark_interrupted_on_startup(run_config.clock.as_ref()) {
@@ -404,6 +430,8 @@ impl DaemonCore {
             active_mounts: HashMap::new(),
             unmounting_mounts: HashMap::new(),
             journal_reader,
+            notification_sink,
+            removable_drive_probe,
             config,
             has_config_file,
             config_load_error,
@@ -992,166 +1020,32 @@ pub(crate) fn set_restic_provider_unlocked(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) fn isolated_unit_run_config(dir: &std::path::Path) -> DaemonRunConfig {
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::FakeRemovableDriveProbe;
     use kestic_core::clock::FakeClock;
-    use kestic_core::model::{DestinationKind, PendingReason, Schedule, Source, TimeOfDay};
-    use kestic_core::run::history::{BackoffKind, BackupRuntimeState};
+    use kestic_core::secrets::InMemorySecretStore;
+    use time::macros::datetime;
 
-    /// AC-M9-706-4: daemon startup clears both stale `Pending` rows and persisted backoff state
-    /// for `Schedule::OnConnect` backups so an interrupted prior run cannot surface a phantom
-    /// `PendingReasonCode::Backoff` + `pending_retry_at_unix` after restart, while leaving
-    /// non-`OnConnect` backups' persisted backoff intact.
-    #[test]
-    fn ac_m9_706_4_startup_clears_stale_on_connect_pending_runs_and_backoff_state() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let config_path = dir.path().join("config.toml");
-        let state_dir = dir.path().join("state");
-        let usb_repo = dir.path().join("usb/repo");
-        let local_repo = dir.path().join("local/repo");
-        let src_dir = dir.path().join("src");
-        std::fs::create_dir_all(&usb_repo).expect("mkdir usb");
-        std::fs::create_dir_all(&local_repo).expect("mkdir local");
-        std::fs::create_dir_all(&src_dir).expect("mkdir src");
-
-        let mut usb =
-            Destination::new("USB", DestinationKind::Local { path: usb_repo }).expect("usb dest");
-        usb.is_removable = true;
-        usb.fs_uuid = Some("uuid-restart".to_string());
-        let local = Destination::new("Local", DestinationKind::Local { path: local_repo })
-            .expect("local dest");
-
-        let mut on_connect_bk = Backup::new(
-            "OnConnectBk",
-            Source::folder(src_dir.clone()),
-            usb.id.clone(),
-        )
-        .expect("on_connect backup");
-        on_connect_bk.schedule = Schedule::OnConnect {
-            min_interval_hours: 24,
-        };
-        let mut daily_bk =
-            Backup::new("DailyBk", Source::folder(src_dir), local.id.clone()).expect("daily");
-        daily_bk.schedule = Schedule::Daily {
-            time: TimeOfDay::NOON,
-        };
-
-        let app_cfg = AppConfig {
-            destinations: vec![usb, local],
-            backups: vec![on_connect_bk.clone(), daily_bk.clone()],
+    DaemonRunConfig {
+        config_path: Some(dir.join("config.toml")),
+        state_dir: Some(dir.join("state")),
+        clock: Arc::new(FakeClock::new(datetime!(2026-12-01 12:00:00 UTC))),
+        secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        monitor_bus: MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
             ..Default::default()
-        };
-        save_config(&config_path, &app_cfg).expect("save config");
-
-        let now = time::macros::datetime!(2026-12-01 12:00:00 UTC);
-        let clock = FakeClock::new(now);
-        let mut history = RunHistory::open(&state_dir).expect("open history");
-
-        // Prior interrupted run + stale pending backoff row + persisted backoff state.
-        let mut interrupted =
-            Run::new_backup(&clock, &on_connect_bk).expect("new interrupted backup run");
-        interrupted
-            .finish_interrupted(&clock, None, Some(InterruptionReason::Stop))
-            .expect("finish interrupted");
-        history
-            .upsert_run(&interrupted, &[])
-            .expect("upsert interrupted");
-
-        let stale_pending = Run::new_pending_backup(&clock, &on_connect_bk, PendingReason::Backoff)
-            .expect("new pending backup run");
-        history
-            .upsert_run(&stale_pending, &[])
-            .expect("upsert stale pending");
-
-        let backoff_state = BackupRuntimeState {
-            backoff_attempt: 2,
-            backoff_until: Some(now + time::Duration::minutes(15)),
-            backoff_kind: Some(BackoffKind::Lock),
-            last_failure_at: Some(now),
-            ..Default::default()
-        };
-        history
-            .upsert_backup_runtime_state(&on_connect_bk.id, &backoff_state)
-            .expect("persist on_connect backoff");
-        history
-            .upsert_backup_runtime_state(&daily_bk.id, &backoff_state)
-            .expect("persist daily backoff");
-        drop(history);
-
-        // Restart daemon.
-        let run_cfg = DaemonRunConfig {
-            config_path: Some(config_path),
-            state_dir: Some(state_dir),
-            clock: Arc::new(FakeClock::new(now + time::Duration::seconds(30))),
-            enable_scheduler: false,
-            enable_system_monitors: false,
-            ..Default::default()
-        };
-        let mut core = DaemonCore::new(&run_cfg).expect("restart core");
-
-        // Stale pending run for OnConnect must be deleted.
-        let has_pending = core
-            .history
-            .list_runs()
-            .expect("list runs")
-            .iter()
-            .any(|r| r.is_backup_run_of(&on_connect_bk.id) && r.status() == RunStatus::Pending);
-        assert!(
-            !has_pending,
-            "stale OnConnect Pending row must be removed on daemon startup"
-        );
-
-        // Persisted and cached backoff state for OnConnect must be cleared.
-        let persisted_oc = core
-            .history
-            .get_backup_runtime_state(&on_connect_bk.id)
-            .expect("get persisted on_connect state");
-        assert_eq!(persisted_oc.backoff_attempt, 0);
-        assert_eq!(persisted_oc.backoff_until, None);
-        assert_eq!(persisted_oc.backoff_kind, None);
-        assert_eq!(persisted_oc.last_failure_at, None);
-
-        let cached_oc = core.load_backup_runtime_state(&on_connect_bk.id);
-        assert_eq!(cached_oc.backoff_attempt, 0);
-        assert_eq!(cached_oc.backoff_until, None);
-        assert_eq!(cached_oc.backoff_kind, None);
-        assert_eq!(cached_oc.last_failure_at, None);
-
-        // State DTO must not surface a phantom PendingReasonCode::Backoff or retry timestamp.
-        let state_dto = core.state_publication();
-        let oc_summary = state_dto
-            .state_dto()
-            .backups
-            .iter()
-            .find(|b| b.backup.id == on_connect_bk.id)
-            .expect("on_connect summary");
-        assert_ne!(
-            oc_summary.pending_primary_code,
-            Some(PendingReasonCode::Backoff),
-            "restarted daemon must not surface phantom Backoff for unarmed OnConnect backup"
-        );
-        assert!(
-            !oc_summary
-                .pending_reason_codes
-                .contains(&PendingReasonCode::Backoff),
-            "pending_reason_codes must not contain Backoff after restart"
-        );
-        assert_eq!(
-            oc_summary.pending_retry_at_unix, None,
-            "pending_retry_at_unix must be None after restart for unarmed OnConnect backup"
-        );
-
-        // Non-OnConnect backup must keep its persisted backoff state across restart.
-        let persisted_daily = core
-            .history
-            .get_backup_runtime_state(&daily_bk.id)
-            .expect("get persisted daily state");
-        assert_eq!(persisted_daily.backoff_attempt, 2);
-        assert_eq!(
-            persisted_daily.backoff_until,
-            Some(now + time::Duration::minutes(15))
-        );
-        assert_eq!(persisted_daily.backoff_kind, Some(BackoffKind::Lock));
-        assert_eq!(persisted_daily.last_failure_at, Some(now));
+        },
+        enable_system_monitors: false,
+        enable_scheduler: false,
+        enable_binary_watch: false,
+        program_search_path: Some(OsString::new()),
+        notification_sink: Some(Arc::new(InMemoryNotificationSink::new())),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..Default::default()
     }
 }
+
+#[cfg(test)]
+mod tests;

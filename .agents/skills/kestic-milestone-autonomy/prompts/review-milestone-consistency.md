@@ -7,10 +7,12 @@ You only read; you change no file and run no command that writes outside a fresh
 **Milestone range:** `git diff {{START}}..origin/{{BRANCH}}` in the current worktree (inspect
 `origin/{{BRANCH}}` as head).
 **Scope tier:** `{{SCOPE}}` (`standard` | `full`).
-**Active lens:** `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `all`). Run only the assigned lens
-(or all three when `all`).
+**Active lens:** `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `truth` | `all`). Run only the assigned lens
+(or all four when `all`).
 **Rules to read:** `AGENTS.md`, `docs/spec/glossary.md`,
 `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2.
+**Mechanical dossier (`scripts/review-dossier.sh {{START}}..origin/{{BRANCH}}`):**
+{{DOSSIER}}
 
 Before reading repository files, check that `git rev-parse HEAD` matches
 `git rev-parse origin/{{BRANCH}}` (the caller should run the reviewer in a worktree checked out at
@@ -25,11 +27,11 @@ specification, decisions, contracts, and code as they stand at `origin/{{BRANCH}
 
 - **`standard`** (default for every milestone, including patch and maintenance milestones):
   - `spec-adr` inspects all of `docs/spec/`.
-  - `contracts` and `ui` focus on subsystems touched by or adjacent to
+  - `contracts`, `ui`, and `truth` focus on subsystems touched by or adjacent to
     `git diff {{START}}..origin/{{BRANCH}}` (start from `git diff --stat {{START}}..origin/{{BRANCH}}`).
 - **`full`** (before minor/major releases, e.g. `v0.x.0` / `v1.0.0`):
-  - Same three lenses, with `contracts` and `ui` additionally sweeping untouched and adjacent
-    modules for cross-cutting invariant or ADR drift.
+  - Same four lenses, with `contracts`, `ui`, and `truth` additionally sweeping untouched and
+    adjacent modules for cross-cutting invariant or ADR drift.
 
 ## Lenses
 
@@ -101,6 +103,26 @@ Check for:
   `i18n/` / `po/` entries, and fresh smoke screenshots for cross-cutting `V-01`–`V-08`,
   accessibility, glossary, or ADR drift (e.g. tray visibility and GUI module layout).
 
+### 4. `truth` (`standard`: milestone-focused; `full`: full sweep)
+
+Check cross-feature runtime truth across `core/`, `daemon/`, `gui/`, and `.agents/skills/` against
+the subsystems touched by or adjacent to `git diff {{START}}..origin/{{BRANCH}}`.
+
+Check for:
+
+- **Cross-feature interactions & shared state:** overlapping operations (backup, restore, mount,
+  maintenance, adopt, foreign cleanup, key flows, removable probe/eject) respect
+  `DestinationClaims` exclusivity, lock ordering (`DaemonCore` mutex vs. I/O), and RAII guard
+  lifetimes (`RemovableDirGuard` dropped strictly before releasing claims; never opened on
+  claimless read-only previews/queries).
+- **Runtime truth vs. docs, skills, and UI:** persisted config/SQLite/D-Bus states, tray and
+  notification triggers, and error recovery paths reflect actual runtime behaviour (no stale or
+  optimistic state claims, no phantom capabilities, and `.agents/skills/` references match actual
+  module paths and invariants).
+- **End-to-end invariant propagation:** fixes or new invariants introduced in one feature area
+  (e.g. `restic` exit codes, `Clock` usage, `textFormat: Text.PlainText`, secret handling) are
+  consistently enforced across all sibling call sites and feature areas.
+
 ## Severity and triage
 
 Every finding must cite concrete evidence (exact file paths, line numbers or quoted spec/code
@@ -124,5 +146,10 @@ inconsistency.
 
 State the active lens (`{{LENS}}`), scope (`{{SCOPE}}`), and areas inspected, followed by a brief
 summary of triaged findings (`must-fix` → clean-up PR before release; `should-fix` / `note` →
-follow-up issue). End with the verdict JSON block from `prompts/README.md` with
-`"reviewer": "consistency"` and `"head"` set to the resolved commit SHA of `origin/{{BRANCH}}`.
+follow-up issue). Account for every relevant flag in `{{DOSSIER}}` (`NET_ASSERTION_DROP`,
+`SUPPRESSIONS_ADDED`, `TEST_COUNT_DROP`, `SPEC_018_CONFLICT`, `LARGE_TEST_REFACTOR`). At the
+milestone end-gate, these lenses feed Pass 2 (`review-challenger.md`, `PASS=2` +
+Blind-Spot Map), Pass 3 (`review-re-review.md` + executable proofs), and Pass 4
+(`review-challenger.md`, `PASS=4` + Closing-PR draft fact-check). End with the verdict JSON
+block from `prompts/README.md` with `"reviewer": "consistency"` and `"head"` set to the resolved
+commit SHA of `origin/{{BRANCH}}`.

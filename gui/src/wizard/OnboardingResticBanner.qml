@@ -13,7 +13,7 @@ ColumnLayout {
 
     required property var appBackend
     property string bannerText: appBackend.onboarding_restic_message
-    property string extraText: Texts.labelArgs("restic_explain_minimum", [appBackend.resticMinimumVersion()])
+    property string extraText: Texts.labelArgs("restic_explain_minimum", [GuiHelpers.resticMinimumVersion()])
     property string inlineObjectName: "onboardingResticInlineMessage"
     property string downloadActionObjectName: "onboardingDownloadResticAction"
 
@@ -51,7 +51,7 @@ ColumnLayout {
                 icon.name: "help-contents-symbolic"
                 text: Texts.label("help")
                 onTriggered: {
-                    const fallback = banner.appBackend.openHelpForErrorKind("restic_unavailable");
+                    const fallback = GuiHelpers.openHelpForErrorKind("restic_unavailable");
                     if (fallback !== "" && banner.hostWindow && typeof banner.hostWindow.openHandbookUrlDialog === "function") {
                         banner.hostWindow.openHandbookUrlDialog(fallback);
                     }

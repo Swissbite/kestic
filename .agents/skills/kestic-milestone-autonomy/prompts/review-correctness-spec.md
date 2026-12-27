@@ -1,16 +1,18 @@
-# Story review (1) – Correctness, spec and rules
+# Story review (1) – Correctness, spec and rules (Pass 1 – Hostile Review)
 
-You review a change to Kestic, a KDE Plasma desktop app (Rust, CXX-Qt, Kirigami/QML) that runs
-restic for the user. You only read; you change no file.
+You run **Pass 1** in a fresh sub-session. Assume bugs, gaps, and dropped assertions exist until
+the code and mechanical dossier disprove them. You only read; you change no file.
 
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
 **Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/glossary.md`, `docs/spec/test-strategy.md`,
 `docs/spec/restic-integration.md`, `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2,
 {{SPEC_FILES}}.
+**Mechanical dossier (`scripts/review-dossier.sh {{BASE}}`):**
+{{DOSSIER}}
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
-code against the spec.
+code against the spec and mechanical dossier.
 
 ## Your task
 
@@ -31,6 +33,10 @@ code against the spec.
    only, comment rules, SPDX headers, new strings in `po/de/kestic.po`, code layout per
    `docs/spec/architecture.md` §Code Structure. Changed or removed assertions in existing tests
    must be justified by an AC.
+5. **Mechanical dossier audit.** Account for every flag and non-zero delta in `{{DOSSIER}}`:
+   `NET_ASSERTION_DROP`, `SUPPRESSIONS_ADDED`, `TEST_COUNT_DROP` (per-crate or total),
+   `SPEC_018_CONFLICT`, and `LARGE_TEST_REFACTOR` (`deleted_test_lines > 500`). Any unexplained
+   drop, new suppression, or `restic 0.18.0` downgrade is `must-fix`.
 
 Report only real problems with evidence. Answer in the verdict format of `prompts/README.md`
 with `"reviewer": "correctness-spec"`.

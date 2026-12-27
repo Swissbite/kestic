@@ -14,7 +14,9 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-failures=0
+fail_log="$tmp/failures.log"
+readonly fail_log
+: > "$fail_log"
 
 # Isolate all host state from the caller's real environment.
 mkdir -p "$tmp/xdg"/{home,cfg,data,cache,state,run}
@@ -27,7 +29,7 @@ export HOME="$tmp/xdg/home" \
 
 fail() {
     echo "FAIL: $*" >&2
-    failures=$((failures + 1))
+    printf '1\n' >> "$fail_log"
 }
 
 mkdir -p "$tmp/bin"
@@ -53,6 +55,8 @@ case "$1" in
                 printf '%s\n' "${FAKE_LABEL_BACKEND:-}" ;;
             *kestic.agent.volume*)
                 printf '%s\n' "${FAKE_LABEL_VOLUME:-}" ;;
+            *kestic.agent.readonly*)
+                printf '%s\n' "${FAKE_LABEL_READONLY:-}" ;;
         esac ;;
     run)
         touch "$FAKE_DIR/started"
@@ -272,7 +276,9 @@ esac
 exit 0
 FAKE
     chmod +x "$tmp/agy-bin/tmux"
+    set +e
     (
+        set -euo pipefail
         export PATH="$tmp/agy-bin:$PATH" STATE_DIR="$agy_state" SESSION="agent" \
             KESTIC_AGENT_REMOTE_CONTROL=1 KESTIC_AGENT_PROMPT_WAIT=1 KESTIC_AGENT_PROMPT_POLL=1 \
             FAKE_TMUX_LOG="$agy_tmux_log" FAKE_TMUX_BUF="$tmp/agy-tmux.buf"
@@ -303,7 +309,12 @@ exit 0
 FAKE
         chmod +x "$tmp/agy-bin/tmux"
         agent_post_start start 55 "hello world" || fail "antigravity driver: post_start failed when send-keys failed"
-    ) || failures=$((failures + 1))
+    )
+    post_start_rc=$?
+    set -e
+    if ((post_start_rc != 0)); then
+        fail "antigravity driver: agent_post_start subshell aborted (rc=$post_start_rc)"
+    fi
 )
 
 # --- 6. Antigravity hook.sh + stale-idle nudge turn advancement ---------------
@@ -403,6 +414,389 @@ fi
 printf 'feat: normal commit without attribution\n' > "$msg"
 "$here/git-hooks/commit-msg" "$msg" || fail "commit-msg: rejected normal commit"
 
+# --- 9. CI_IMAGE default tag consistency & wanted_tag formula (#807) --------
+repo_root="$(cd -- "$here/.." && pwd)"
+cf_tag="$(sed -n 's/^ARG CI_IMAGE=ghcr\.io\/swissbite\/kestic-ci:\([0-9a-f]\{16\}\)$/\1/p' "$here/Containerfile")"
+dj_tag="$(sed -n 's/.*"ghcr\.io\/swissbite\/kestic-ci:\${localEnv:KESTIC_CI_IMAGE_TAG:\([0-9a-f]\{16\}\)}".*/\1/p' "$here/devcontainer.json")"
+if [[ -z "$cf_tag" || "$cf_tag" != "$dj_tag" ]]; then
+    fail "CI_IMAGE default tag mismatch: Containerfile='$cf_tag' devcontainer.json='$dj_tag'"
+fi
+inner_tmp="$tmp/inner-check"
+mkdir -p "$inner_tmp/outside" "$inner_tmp/repo/.github/ci-image" "$inner_tmp/repo/scripts"
+git -C "$inner_tmp/repo" init -q -b main
+git -C "$inner_tmp/repo" config user.name "Test"
+git -C "$inner_tmp/repo" config user.email "test@example.com"
+cp "$repo_root/.github/ci-image/Dockerfile" "$inner_tmp/repo/.github/ci-image/Dockerfile"
+cp "$repo_root/scripts/bootstrap.sh" "$inner_tmp/repo/scripts/bootstrap.sh"
+cp "$repo_root/.github/ci-image/tag.sh" "$inner_tmp/repo/.github/ci-image/tag.sh"
+git -C "$inner_tmp/repo" add .github/ci-image/Dockerfile scripts/bootstrap.sh
+git -C "$inner_tmp/repo" commit -q -m "base"
+git -C "$inner_tmp/repo" update-ref refs/remotes/origin/main HEAD
+expected_main_tag="$("$inner_tmp/repo/.github/ci-image/tag.sh" origin/main)"
+git -C "$inner_tmp/repo" checkout -q -b topic
+printf '# diverge from origin/main\n' >> "$inner_tmp/repo/scripts/bootstrap.sh"
+git -C "$inner_tmp/repo" commit -q -am "diverge"
+
+wanted_block="$(sed -n '/^[[:space:]]*if \[\[ -x "\$REPO_DIR\/\.github\/ci-image\/tag\.sh" \]\]/,/^[[:space:]]*fi$/p' "$here/kestic-agent-inner.sh")"
+if [[ -z "$wanted_block" ]]; then
+    fail "kestic-agent-inner.sh: missing wanted_tag block"
+else
+    actual_wanted="$(
+        cd "$inner_tmp/outside"
+        REPO_DIR="$inner_tmp/repo"
+        wanted_tag=""
+        eval "$wanted_block"
+        printf '%s' "$wanted_tag"
+    )"
+    if [[ "$actual_wanted" != "$expected_main_tag" ]]; then
+        fail "kestic-agent-inner.sh wanted_tag='$actual_wanted', expected '$expected_main_tag' (tag.sh origin/main)"
+    fi
+fi
+
+# --- 10. Read-only review mode (#847) ----------------------------------------
+if KESTIC_AGENT_NAME=kestic-review-42 "$here/kestic-agent.sh" review not-a-number next-release 2>/dev/null; then
+    fail "review: accepted non-numeric PR number"
+fi
+
+rm -f "$tmp/started" "$tmp/podman.log"
+KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release >/dev/null || fail "review: fresh container launch failed"
+grep -qx 'kestic.agent.readonly=true' "$tmp/podman.log" \
+    || fail "review: missing kestic.agent.readonly=true label"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
+    || fail "review: KESTIC_AGENT_READONLY=1 not forwarded to podman run/exec"
+run_ro_count="$(grep -cx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" || true)"
+[[ "$run_ro_count" -ge 2 ]] \
+    || fail "review: expected KESTIC_AGENT_READONLY=1 on both podman run and podman exec (got $run_ro_count)"
+grep -qx 'review' "$tmp/podman.log" \
+    || fail "review: did not invoke kestic-agent review"
+
+touch "$tmp/started"
+if FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=false \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release 2>/dev/null; then
+    fail "review: allowed reusing a running non-readonly container"
+fi
+if FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" start 42 next-release 2>/dev/null; then
+    fail "start: allowed reusing a running readonly review container"
+fi
+FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" review 42 next-release >/dev/null \
+    || fail "review: rejected matching running readonly container"
+rm -f "$tmp/podman.log"
+FAKE_LABEL_BACKEND=antigravity FAKE_LABEL_READONLY=true \
+    KESTIC_AGENT_NAME=kestic-review-42 KESTIC_AGENT_BACKEND=antigravity \
+    "$here/kestic-agent.sh" exec true >/dev/null \
+    || fail "exec: rejected running readonly container"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$tmp/podman.log" \
+    || fail "exec: did not forward KESTIC_AGENT_READONLY=1 on readonly container"
+rm -f "$tmp/started"
+
+# pre-push hook blocks all pushes when KESTIC_AGENT_READONLY=1 or true
+for ref in refs/heads/agent/issue-42 refs/tags/v1.0.0 refs/heads/main; do
+    if printf 'local sha %s remote\n' "$ref" | KESTIC_AGENT_READONLY=1 "$here/git-hooks/pre-push" 2>/dev/null; then
+        fail "pre-push: allowed push to $ref under KESTIC_AGENT_READONLY=1"
+    fi
+done
+if printf 'local sha refs/heads/agent/issue-42 remote\n' | KESTIC_AGENT_READONLY=true "$here/git-hooks/pre-push" 2>/dev/null; then
+    fail "pre-push: allowed push under KESTIC_AGENT_READONLY=true"
+fi
+if printf 'local sha refs/heads/agent/issue-42 remote\n' | env -u KESTIC_AGENT_READONLY "$here/git-hooks/pre-push" 2>/dev/null; then
+    :
+else
+    fail "pre-push: blocked normal branch push without KESTIC_AGENT_READONLY"
+fi
+if printf 'local sha refs/heads/main remote\n' | env -u KESTIC_AGENT_READONLY "$here/git-hooks/pre-push" 2>/dev/null; then
+    fail "pre-push: allowed push to main without KESTIC_AGENT_READONLY"
+fi
+
+# kestic-agent-inner.sh review passes -e KESTIC_AGENT_READONLY=1, does not PATCH or write state/issue
+review_inner_tmp="$tmp/review-inner"
+mkdir -p "$review_inner_tmp/bin" "$review_inner_tmp/home/.kestic-agent" "$review_inner_tmp/driver"
+cat > "$review_inner_tmp/driver/driver.sh" <<'DRV'
+AGENT_DISPLAY_NAME="Fake"
+agent_setup() { :; }
+agent_login() { :; }
+agent_launch_cmd() { AGENT_CMD=(fake-agent "$1" "$2" "$3"); }
+agent_limit_reset() { echo 0; }
+DRV
+cat > "$review_inner_tmp/bin/tmux" <<'TMUX'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$REVIEW_TEST_LOG/tmux.log"
+case "$1" in
+    has-session) exit 1 ;;
+    *) exit 0 ;;
+esac
+TMUX
+cat > "$review_inner_tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$REVIEW_TEST_LOG/gh.log"
+exit 0
+GH
+chmod +x "$review_inner_tmp/bin/tmux" "$review_inner_tmp/bin/gh"
+printf 'ghs_FakeReviewToken\n' > "$review_inner_tmp/token"
+cat > "$review_inner_tmp/run.sh" <<'RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+source_script="$1"
+# Override setup() to avoid network/git clone in unit test
+body="$(sed 's/^        setup$/        :/' "$source_script")"
+bash -c "$body" -- review 42 next-release
+RUN
+chmod +x "$review_inner_tmp/run.sh"
+REVIEW_TEST_LOG="$review_inner_tmp" HOME="$review_inner_tmp/home" \
+    PATH="$review_inner_tmp/bin:$PATH" \
+    WT_TARGET=/sentinel/leak \
+    HEAD_OID=/sentinel/head \
+    BASE_OID=/sentinel/base \
+    REPO_ROOT=/sentinel/root \
+    KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+    KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+    "$review_inner_tmp/run.sh" "$here/kestic-agent-inner.sh" >/dev/null \
+    || fail "kestic-agent-inner.sh review failed"
+grep -qx 'KESTIC_AGENT_READONLY=1' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: missing -e KESTIC_AGENT_READONLY=1 in tmux new-session"
+if [[ -e "$review_inner_tmp/home/.kestic-agent/issue" ]]; then
+    fail "kestic-agent-inner.sh review: must not write PR number to STATE_DIR/issue"
+fi
+if [[ -e "$review_inner_tmp/gh.log" ]] && grep -q 'PATCH' "$review_inner_tmp/gh.log"; then
+    fail "kestic-agent-inner.sh review: must not PATCH issue status"
+fi
+grep -qF 'number,state,baseRefName,headRefName,headRefOid,isCrossRepository' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing gh pr view --json field list"
+grep -qF 'HEAD_OID="$(gh pr view 42 --json headRefOid --jq .headRefOid)"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing HEAD_OID pinning"
+grep -qF '`state` is not `OPEN`' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing OPEN state guard"
+grep -qF '`baseRefName` is not `next-release`' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing baseRefName guard for next-release"
+grep -q '+pull/42/head:refs/remotes/origin/pr/42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit forced PR fetch refspec"
+grep -qF 'BASE_OID="$(git rev-parse "origin/next-release")"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing BASE_OID pinning for next-release"
+grep -qF '[[ "$(git rev-parse "origin/pr/42")" == "$HEAD_OID" ]]' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing HEAD_OID verification after git fetch"
+grep -qF 'REPO_ROOT="$PWD"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing REPO_ROOT capture before trap"
+grep -qF 'git worktree add --detach "$WT" "$HEAD_OID"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing detached worktree checkout of HEAD_OID"
+grep -q 'kestic-agent thread <issue> 42' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing kestic-agent thread <issue> <pr> args"
+grep -q '{{PASS}}' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt should reference {{PASS}}"
+grep -q 'git fetch origin' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing git fetch origin"
+grep -q '+refs/heads/next-release:refs/remotes/origin/next-release' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing explicit forced base fetch refspec"
+grep -qF 'git show "$BASE_OID:scripts/review-dossier.sh" > "$DOSSIER_SCRIPT"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing pinned BASE_OID review-dossier.sh resolution"
+grep -qF '[[ -s "$DOSSIER_SCRIPT" ]]' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing non-empty DOSSIER_SCRIPT check"
+grep -qF 'bash "$DOSSIER_SCRIPT" --repo "$WT" "$BASE_OID...$HEAD_OID"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing markdown dossier invocation with --repo \$WT"
+grep -qF 'bash "$DOSSIER_SCRIPT" --repo "$WT" --json "$BASE_OID...$HEAD_OID"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing --json dossier invocation with --repo \$WT"
+grep -qF 'git show "$BASE_OID:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing pinned BASE_OID prompts resolution"
+grep -qF 'Re-check `headRefOid`' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing headRefOid re-check after Pass 4"
+if grep -qF 'origin/next-release...$HEAD_OID' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must not pass unpinned origin/next-release...\$HEAD_OID to review-dossier.sh"
+fi
+if grep -qF 'origin/next-release:scripts/review-dossier.sh' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must use pinned \$BASE_OID for review-dossier.sh"
+fi
+if grep -qF 'origin/next-release:.agents/skills/kestic-milestone-autonomy/prompts/' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must use pinned \$BASE_OID for review prompts"
+fi
+grep -q 'CARGO_TARGET_DIR=/home/kesticci/kestic/target' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing warm CARGO_TARGET_DIR reuse"
+grep -qF 'CARGO_TARGET_DIR="${WT_TARGET:-/home/kesticci/kestic/target}"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing CARGO_TARGET_DIR fallback expression"
+grep -qF 'realpath -m -- "$WT_TARGET"' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing canonicalized realpath guard for \$WT_TARGET"
+grep -qF 'if [[ "$_p" == /tmp/?* ]]; then rm -rf -- "$_p"; fi' "$review_inner_tmp/tmux.log" \
+    || fail "kestic-agent-inner.sh review: prompt missing /tmp/?* guard for \$WT_TARGET"
+if grep -q '/sentinel/' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: caller sentinel env var leaked into unescaped heredoc"
+fi
+if grep -qE 'rm -rf( --)? ("\$WT_TARGET"|\$WT_TARGET)' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must not unconditionally rm -rf \$WT_TARGET"
+fi
+if grep -qF 'rm -rf /home/kesticci/kestic/target' "$review_inner_tmp/tmux.log"; then
+    fail "kestic-agent-inner.sh review: prompt must never delete /home/kesticci/kestic/target"
+fi
+
+# Verify dynamic $base substitution for default `main` and slash branch `release/1.0`
+for base_case in main release/1.0; do
+    base_dir="$review_inner_tmp/case-${base_case//\//-}"
+    mkdir -p "$base_dir/home/.kestic-agent"
+    if [[ "$base_case" == main ]]; then
+        base_args=(review 42)
+    else
+        base_args=(review 42 "$base_case")
+    fi
+    REVIEW_TEST_LOG="$base_dir" HOME="$base_dir/home" \
+        PATH="$review_inner_tmp/bin:$PATH" \
+        KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+        KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+        bash -c 'body="$(sed "s/^        setup$/        :/" "$1")"; shift; bash -c "$body" -- "$@"' \
+        _ "$here/kestic-agent-inner.sh" "${base_args[@]}" >/dev/null \
+        || fail "kestic-agent-inner.sh ${base_args[*]} failed"
+    grep -qF 'number,state,baseRefName' "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing number,state,baseRefName field list"
+    grep -qF '`state` is not `OPEN`' "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing OPEN state guard"
+    grep -qF "\`baseRefName\` is not \`${base_case}\`" "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing baseRefName guard for ${base_case}"
+    grep -qF "+refs/heads/${base_case}:refs/remotes/origin/${base_case}" "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing forced base fetch refspec for ${base_case}"
+    grep -qF "BASE_OID=\"\$(git rev-parse \"origin/${base_case}\")\"" "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing BASE_OID pinning for origin/${base_case}"
+    grep -qF 'git show "$BASE_OID:scripts/review-dossier.sh" > "$DOSSIER_SCRIPT"' "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing pinned BASE_OID review-dossier.sh resolution"
+    grep -qF 'git show "$BASE_OID:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"' "$base_dir/tmux.log" \
+        || fail "kestic-agent-inner.sh ${base_args[*]}: missing pinned BASE_OID prompts resolution"
+    if grep -qF 'origin/next-release' "$base_dir/tmux.log"; then
+        fail "kestic-agent-inner.sh ${base_args[*]}: hardcoded origin/next-release leaked into $base_case prompt"
+    fi
+done
+
+# Verify base_branch rejects invalid ref tokens with explicit stderr message
+mkdir -p "$review_inner_tmp/bad"
+for bad_base in 'foo..bar' 'foo//bar' 'foo/' 'foo.lock' 'foo.lock/bar' 'foo.' 'foo/.bar' 'foo/.hidden' 'foo/bar.' 'foo/.'; do
+    bad_err="$review_inner_tmp/bad/err"
+    if REVIEW_TEST_LOG="$review_inner_tmp/bad" HOME="$review_inner_tmp/home" \
+        PATH="$review_inner_tmp/bin:$PATH" \
+        KESTIC_AGENT_DRIVER_DIR="$review_inner_tmp/driver" \
+        KESTIC_AGENT_TOKEN_FILE="$review_inner_tmp/token" \
+        bash -c 'body="$(sed "s/^        setup$/        :/" "$1")"; shift; bash -c "$body" -- "$@"' \
+        _ "$here/kestic-agent-inner.sh" review 42 "$bad_base" >/dev/null 2>"$bad_err"; then
+        fail "kestic-agent-inner.sh review: accepted invalid base branch '$bad_base'"
+    elif ! grep -qF "invalid base branch: $bad_base" "$bad_err"; then
+        fail "kestic-agent-inner.sh review: unexpected error for '$bad_base': $(cat "$bad_err")"
+    fi
+done
+
+# Verify guarded trap logic under bash -euo pipefail in an isolated tempdir with stubbed git and rm
+# (run assertions in current shell and record failures via fail_log)
+trap_check_line="$(grep -oE "trap 'cd .*git worktree remove.*' EXIT" "$review_inner_tmp/tmux.log" | head -n 1 || true)"
+if [[ -z "$trap_check_line" ]]; then
+    fail "kestic-agent-inner.sh review: could not extract trap line for execution check"
+else
+    mkdir -p "$review_inner_tmp/trap-bin" "$review_inner_tmp/trap-cwd"
+    cat > "$review_inner_tmp/trap-bin/git" <<'TGIT'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRAP_GIT_LOG"
+exit 0
+TGIT
+    cat > "$review_inner_tmp/trap-bin/rm" <<'TRM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRAP_RM_LOG"
+exit 0
+TRM
+    chmod +x "$review_inner_tmp/trap-bin/git" "$review_inner_tmp/trap-bin/rm"
+    sentinel_warm="/var/tmp/kestic-warm-sentinel"
+    sentinel_trav_dir="/var/tmp/kestic-trav-sentinel-dir"
+    sentinel_trav_file="/var/tmp/kestic-trav-sentinel-file"
+    tmp_wt_target="/tmp/kestic-wt-target-check"
+    tmp_dossier="/tmp/review-dossier-check.sh"
+    : > "$review_inner_tmp/trap-git.log"
+    : > "$review_inner_tmp/trap-rm.log"
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        env "PATH=$review_inner_tmp/trap-bin:$PATH" \
+            "TRAP_GIT_LOG=$review_inner_tmp/trap-git.log" \
+            "TRAP_RM_LOG=$review_inner_tmp/trap-rm.log" \
+            bash -euo pipefail -c "WT=/tmp/nonexistent-wt-$$; unset REPO_ROOT WT_TARGET DOSSIER_SCRIPT; $trap_check_line"
+    ) || fail "review trap: failed with unset REPO_ROOT/WT_TARGET/DOSSIER_SCRIPT"
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        env "PATH=$review_inner_tmp/trap-bin:$PATH" \
+            "TRAP_GIT_LOG=$review_inner_tmp/trap-git.log" \
+            "TRAP_RM_LOG=$review_inner_tmp/trap-rm.log" \
+            bash -euo pipefail -c "REPO_ROOT='$review_inner_tmp/trap-cwd'; WT=/tmp/nonexistent-wt-$$; WT_TARGET='$sentinel_warm'; DOSSIER_SCRIPT=''; $trap_check_line"
+    ) || fail "review trap: failed with non-/tmp WT_TARGET"
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        env "PATH=$review_inner_tmp/trap-bin:$PATH" \
+            "TRAP_GIT_LOG=$review_inner_tmp/trap-git.log" \
+            "TRAP_RM_LOG=$review_inner_tmp/trap-rm.log" \
+            bash -euo pipefail -c "REPO_ROOT='$review_inner_tmp/trap-cwd'; WT=/tmp/nonexistent-wt-$$; WT_TARGET='/tmp/..${sentinel_trav_dir}'; DOSSIER_SCRIPT='/tmp/..${sentinel_trav_file}'; $trap_check_line"
+    ) || fail "review trap: failed on /tmp/.. traversal input"
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        env "PATH=$review_inner_tmp/trap-bin:$PATH" \
+            "TRAP_GIT_LOG=$review_inner_tmp/trap-git.log" \
+            "TRAP_RM_LOG=$review_inner_tmp/trap-rm.log" \
+            bash -euo pipefail -c "REPO_ROOT='$review_inner_tmp/trap-cwd'; WT=/tmp/nonexistent-wt-$$; WT_TARGET='/tmp/'; DOSSIER_SCRIPT='/tmp/.'; $trap_check_line"
+    ) || fail "review trap: failed on /tmp/ or /tmp/."
+    (
+        cd "$review_inner_tmp/trap-cwd"
+        env "PATH=$review_inner_tmp/trap-bin:$PATH" \
+            "TRAP_GIT_LOG=$review_inner_tmp/trap-git.log" \
+            "TRAP_RM_LOG=$review_inner_tmp/trap-rm.log" \
+            bash -euo pipefail -c "REPO_ROOT='$review_inner_tmp/trap-cwd'; WT=/tmp/nonexistent-wt-$$; WT_TARGET='$tmp_wt_target'; DOSSIER_SCRIPT='$tmp_dossier'; $trap_check_line"
+    ) || fail "review trap: failed with /tmp WT_TARGET and DOSSIER_SCRIPT"
+    if grep -qF "$sentinel_warm" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: attempted to delete non-/tmp sentinel target dir"
+    fi
+    if grep -qF "$sentinel_trav_dir" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: /tmp/.. traversal attempted to delete non-/tmp dir"
+    fi
+    if grep -qF "$sentinel_trav_file" "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: /tmp/.. traversal attempted to delete non-/tmp file"
+    fi
+    if grep -qE '(^|[[:space:]])/tmp/?$' "$review_inner_tmp/trap-rm.log"; then
+        fail "review trap: attempted to delete /tmp or /tmp/"
+    fi
+    grep -qF -- "-rf -- $tmp_wt_target" "$review_inner_tmp/trap-rm.log" \
+        || fail "review trap: did not remove /tmp WT_TARGET"
+    grep -qF -- "-f -- $tmp_dossier" "$review_inner_tmp/trap-rm.log" \
+        || fail "review trap: did not remove /tmp DOSSIER_SCRIPT"
+    grep -q 'worktree remove' "$review_inner_tmp/trap-git.log" \
+        || fail "review trap: did not invoke git worktree remove"
+    grep -q 'worktree prune' "$review_inner_tmp/trap-git.log" \
+        || fail "review trap: did not invoke git worktree prune"
+
+    # Real temporary git repo test: trap exits 0 and removes $WT, $WT_TARGET, and $DOSSIER_SCRIPT
+    # even when the shell exits from inside $WT under bash -euo pipefail.
+    real_repo="$review_inner_tmp/real-repo"
+    mkdir -p "$real_repo"
+    git -C "$real_repo" init -q -b main
+    git -C "$real_repo" config user.name "Test"
+    git -C "$real_repo" config user.email "test@example.com"
+    echo "init" > "$real_repo/README.md"
+    git -C "$real_repo" add README.md
+    git -C "$real_repo" commit -q -m "initial"
+    real_wt="$(mktemp -d -p /tmp)"
+    real_wt_target="$(mktemp -d -p /tmp)"
+    real_dossier="$(mktemp /tmp/review-dossier-test.XXXXXX.sh)"
+    echo "marker" > "$real_wt_target/marker"
+    echo "#!/usr/bin/env bash" > "$real_dossier"
+    (
+        cd "$real_repo"
+        bash -euo pipefail -c "REPO_ROOT=\"\$PWD\"; WT='$real_wt'; WT_TARGET='$real_wt_target'; DOSSIER_SCRIPT='$real_dossier'; $trap_check_line; git worktree add --detach \"\$WT\" HEAD >/dev/null 2>&1; cd \"\$WT\""
+    ) || fail "review trap (real git repo): failed when exiting from inside \$WT"
+    if [[ -e "$real_wt" ]]; then
+        fail "review trap (real git repo): \$WT was not removed"
+    fi
+    if [[ -e "$real_wt_target" ]]; then
+        fail "review trap (real git repo): \$WT_TARGET was not removed"
+    fi
+    if [[ -e "$real_dossier" ]]; then
+        fail "review trap (real git repo): \$DOSSIER_SCRIPT was not removed"
+    fi
+    wt_count="$(git -C "$real_repo" worktree list --porcelain | grep -c '^worktree ' || true)"
+    [[ "$wt_count" == 1 ]] \
+        || fail "review trap (real git repo): expected 1 remaining worktree, got $wt_count"
+    rm -rf -- "$real_wt" "$real_wt_target" "$real_dossier" 2>/dev/null || true
+fi
+
+failures="$(wc -l < "$fail_log" | tr -d '[:space:]')"
 if ((failures > 0)); then
     echo "test-kestic-agent-backends: $failures failure(s)" >&2
     exit 1

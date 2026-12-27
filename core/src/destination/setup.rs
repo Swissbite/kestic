@@ -700,7 +700,7 @@ pub fn list_snapshots_with_password_delivery(
 }
 
 /// Runs a read subcommand (e.g. `dump --no-lock`) with `repo_password` using `via_env` delivery.
-pub(crate) fn dump_with_password_delivery(
+pub fn dump_with_password_delivery(
     dest: &Destination,
     subcommand_args: Vec<String>,
     repo_password: &SecretValue,

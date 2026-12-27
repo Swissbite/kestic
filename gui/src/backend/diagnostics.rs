@@ -75,11 +75,6 @@ fn save_diagnostic_file_reply(url: &str, report: &str) -> serde_json::Value {
 }
 
 impl qobject::KesticApp {
-    /// Default filename (`kestic-diagnostics-<YYYY-MM-DD>.txt`) using `SystemClock`.
-    pub(super) fn suggested_diagnostic_filename(&self) -> QString {
-        QString::from(&suggested_filename(&SystemClock))
-    }
-
     /// Requests the redacted diagnostic report from the daemon off the Qt thread.
     pub(super) fn fetch_diagnostics(self: Pin<&mut Self>) -> i32 {
         let build = kestic_daemon::build_id();
@@ -102,9 +97,16 @@ impl qobject::KesticApp {
             },
         )
     }
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// Default filename (`kestic-diagnostics-<YYYY-MM-DD>.txt`) using `SystemClock`.
+    pub(crate) fn suggested_diagnostic_filename(&self) -> QString {
+        QString::from(&suggested_filename(&SystemClock))
+    }
 
     /// Saves `report` to the local file selected by `url` without overwriting existing files.
-    pub(super) fn save_diagnostic_file(&self, url: &QString, report: &QString) -> QString {
+    pub(crate) fn save_diagnostic_file(&self, url: &QString, report: &QString) -> QString {
         let reply = save_diagnostic_file_reply(&url.to_string(), &report.to_string());
         QString::from(&reply.to_string())
     }

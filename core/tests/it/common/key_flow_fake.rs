@@ -10,14 +10,15 @@ use kestic_core::clock::FakeClock;
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::flow::{KeyFlow, KeyFlowDeps, KeyFlowLimits};
 use kestic_core::keys::secret_text::SecretText;
-use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::secrets::{FileSecretStore, SecretKind, SecretStore, SecretValue};
+use kestic_core::secrets::{FileSecretStore, SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::tools::write_executable;
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The password of the Alltags key, new for every test process.
 pub static STORED: std::sync::LazyLock<String> =
@@ -362,4 +363,70 @@ impl FakeRig {
 
 pub fn secret(s: &str) -> SecretText {
     SecretText::from_string(s.to_owned())
+}
+
+/// A secret store whose failure mode is chosen per test.
+pub struct OddStore {
+    pub mode: &'static str,
+    pub value: Mutex<Option<Vec<u8>>>,
+}
+
+impl OddStore {
+    pub fn with_stored(mode: &'static str) -> Self {
+        Self {
+            mode,
+            value: Mutex::new(Some(STORED.as_bytes().to_vec())),
+        }
+    }
+}
+
+impl SecretStore for OddStore {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        v: &SecretValue,
+    ) -> Result<(), SecretError> {
+        match self.mode {
+            "ignores_set" => Ok(()),
+            "set_fails_after_write" => {
+                *self.value.lock().expect("lock") = Some(v.as_bytes().to_vec());
+                Err(SecretError::LockedOrPromptRequired("locked".into()))
+            }
+            "locked_set" => Err(SecretError::LockedOrPromptRequired("locked".into())),
+            _ => {
+                let mut bytes = v.as_bytes().to_vec();
+                if self.mode == "adds_newline" {
+                    bytes.push(b'\n');
+                }
+                *self.value.lock().expect("lock") = Some(bytes);
+                Ok(())
+            }
+        }
+    }
+
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        match self.mode {
+            "returns_none" => Ok(None),
+            "locked_get"
+                if self.value.lock().expect("lock").as_deref() != Some(STORED.as_bytes()) =>
+            {
+                Err(SecretError::LockedOrPromptRequired("locked".into()))
+            }
+            _ => Ok(self
+                .value
+                .lock()
+                .expect("lock")
+                .clone()
+                .map(SecretValue::from_bytes)),
+        }
+    }
+
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
+        Ok(())
+    }
 }

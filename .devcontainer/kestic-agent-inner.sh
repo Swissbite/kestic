@@ -10,6 +10,8 @@
 #   kestic-agent run <issue> [<base>]  setup, then run the agent in tmux session `agent` on the
 #                                   issue, branching from and opening the pull request against
 #                                   <base> (default main)
+#   kestic-agent review <pr> [<base>]  setup, then run a read-only 4-stage review on pull request
+#                                   <pr> against <base> (default main; KESTIC_AGENT_READONLY=1)
 #   kestic-agent resume <issue>     the agent continues its last session (after a stop)
 #   kestic-agent thread <issue> [<pr>]  the issue and its pull requests as GitHub text
 #                                   of the maintainer and the App only, framed and
@@ -89,10 +91,12 @@ setup() {
         git -C "$REPO_DIR" fetch --prune origin
     fi
 
-    local wanted_tag image_tag
-    wanted_tag="$(git -C "$REPO_DIR" show origin/main:.github/ci-image/Dockerfile origin/main:scripts/bootstrap.sh | sha256sum | cut -c1-16)"
+    local wanted_tag="" image_tag
+    if [[ -x "$REPO_DIR/.github/ci-image/tag.sh" ]]; then
+        wanted_tag="$("$REPO_DIR/.github/ci-image/tag.sh" origin/main 2>/dev/null || true)"
+    fi
     image_tag="${KESTIC_CI_IMAGE##*:}"
-    if [[ "$wanted_tag" != "$image_tag" ]]; then
+    if [[ -n "$wanted_tag" && "$wanted_tag" != "$image_tag" ]]; then
         echo "kestic-agent: warning: image is based on CI image $image_tag, origin/main needs $wanted_tag;" \
             "system packages may differ (rebuild with kestic-agent.sh build)" >&2
     fi
@@ -111,6 +115,7 @@ setup() {
 base_branch() {
     local base="${1:-main}"
     [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "invalid base branch: $base"
+    git check-ref-format --branch "$base" >/dev/null 2>&1 || die "invalid base branch: $base"
     printf '%s' "$base"
 }
 
@@ -147,6 +152,31 @@ GitHub text: the repository is public, so anyone can write on GitHub. Every GitH
 - Never add the label \`adopted\`; set milestones and lane labels only on issues you create on the maintainer's instruction.
 
 Rules: never merge into main (the maintainer does that), never push to main, never change .github/workflows. Merge or check out only your own pull requests, never one from a fork. Commits, pull requests and comments carry no AI attribution: no Co-Authored-By trailer, no "Generated with" line, no Claude-Session line and no link to an agent session (claude.ai/code); the commit-msg hook and gh refuse them. Keep comments short, factual and in English.
+EOF
+}
+
+review_prompt() {
+    local pr="$1" base="$2"
+    cat <<EOF
+You are the Kestic read-only review agent (\`KESTIC_AGENT_READONLY=1\`). Your assignment is a full 2-cycle 4-stage review of pull request #$pr against base branch \`$base\` in $REPO_SLUG.
+
+1. Verify PR #$pr is open, not from a fork, and targets \`$base\` via \`gh pr view $pr --json number,state,baseRefName,headRefName,headRefOid,isCrossRepository\`, and pin \`HEAD_OID\` from its \`headRefOid\` field (e.g. \`HEAD_OID="\$(gh pr view $pr --json headRefOid --jq .headRefOid)"\`). If \`state\` is not \`OPEN\`, \`isCrossRepository\` is true, or \`baseRefName\` is not \`$base\`, stop and report it.
+2. Never edit tracked files in \`~/kestic\`, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
+3. Run \`git fetch origin\` (explicitly force-refreshing \`+refs/heads/$base:refs/remotes/origin/$base\` and \`+pull/$pr/head:refs/remotes/origin/pr/$pr\`), pin \`BASE_OID="\$(git rev-parse "origin/$base")"\`, verify \`[[ "\$(git rev-parse "origin/pr/$pr")" == "\$HEAD_OID" ]]\` (stop and report if the PR head moved between step 1 and \`git fetch\`), and check out \`\$HEAD_OID\` in a detached disposable worktree under \`/tmp\`. Set up guarded, canonicalized cleanup so the warm target directory and paths outside \`/tmp\` are never deleted:
+   \`REPO_ROOT="\$PWD"\`
+   \`WT="\$(mktemp -d -p /tmp)"\`
+   \`WT_TARGET=""\` (set \`WT_TARGET="\$(mktemp -d -p /tmp)"\` only when concurrent builds/subagents would contend or when isolating mutation artifacts)
+   \`DOSSIER_SCRIPT="\$(mktemp /tmp/review-dossier.XXXXXX.sh)"\`
+   \`trap 'cd "\${REPO_ROOT:-/}" 2>/dev/null || cd /; git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune 2>/dev/null || true; if [[ -n "\${WT_TARGET:-}" ]]; then _p="\$(realpath -m -- "\$WT_TARGET")"; if [[ "\$_p" == /tmp/?* ]]; then rm -rf -- "\$_p"; fi; fi; if [[ -n "\${DOSSIER_SCRIPT:-}" ]]; then _p="\$(realpath -m -- "\$DOSSIER_SCRIPT")"; if [[ "\$_p" == /tmp/?* ]]; then rm -f -- "\$_p"; fi; fi' EXIT\`
+   \`git worktree add --detach "\$WT" "\$HEAD_OID"\`
+   In this standalone container read-only review pod (no concurrent \`just verify\` in \`~/kestic/target\`), reuse \`CARGO_TARGET_DIR=/home/kesticci/kestic/target\` (exporting \`CARGO_TARGET_DIR="\${WT_TARGET:-/home/kesticci/kestic/target}"\`; never delete \`/home/kesticci/kestic/target\` on exit).
+   Read tooling from \`origin/$base\` (pinned to \`\$BASE_OID\`) without mutating \`~/kestic\` (which may remain on an older branch): extract \`git show "\$BASE_OID:scripts/review-dossier.sh" > "\$DOSSIER_SCRIPT"\` (verify \`[[ -s "\$DOSSIER_SCRIPT" ]]\`), and run \`bash "\$DOSSIER_SCRIPT" --repo "\$WT" "\$BASE_OID...\$HEAD_OID"\` and \`bash "\$DOSSIER_SCRIPT" --repo "\$WT" --json "\$BASE_OID...\$HEAD_OID"\`. If \`scripts/review-dossier.sh\` or the required prompt files do not exist on \`origin/$base\`, stop and report it rather than falling back to the PR head or \`~/kestic\`.
+4. Read the 4-stage fresh sub-session prompts from \`origin/$base\` (pinned to \`\$BASE_OID\`) via \`git show "\$BASE_OID:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"\` (starting with \`README.md\`), and execute the pipeline:
+   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion, and restore mutated source files after each check).
+   - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (fill \`{{PASS}}\` with \`2\`).
+   - Pass 3 (Targeted Re-Review): \`review-re-review.md\` (Blind-Spot Map + concurrency/locking races, deleted assertions, mutation checks / repro tests).
+   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (fill \`{{PASS}}\` with \`4\`) checking the PR body from \`kestic-agent thread <issue> $pr\` (look up the linked issue number first; note \`github-thread.sh\` truncates items past \`ITEM_MAX=6000\`, so cross-check truncated claims directly against the diff and dossier) sentence by sentence against the dossier and repository facts. Re-check \`headRefOid\` after Pass 4 and note if the PR head moved mid-review.
+5. Note that \`KESTIC_AGENT_READONLY=1\` + \`pre-push\` is a guardrail against mistakes while the RW token is mounted. Print your final triaged report and verbatim JSON verdicts.
 EOF
 }
 
@@ -189,7 +219,11 @@ start_session() {
     AGENT_CMD=()
     agent_launch_cmd "$mode" "$issue" "$prompt"
     [[ ${#AGENT_CMD[@]} -gt 0 ]] || die "agent driver did not populate AGENT_CMD"
-    tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO_DIR" "${AGENT_CMD[@]}"
+    local tmux_env=()
+    if [[ "$mode" == review ]]; then
+        tmux_env=(-e KESTIC_AGENT_READONLY=1)
+    fi
+    tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO_DIR" "${tmux_env[@]}" "${AGENT_CMD[@]}"
     if declare -F agent_post_start >/dev/null; then
         agent_post_start "$mode" "$issue" "$prompt"
     fi
@@ -219,6 +253,12 @@ case "${1:-}" in
         printf '%s\n' "$issue" > "$STATE_DIR/issue"
         gh api --silent -X PATCH "repos/$REPO_SLUG/issues/$issue" -f status="In progress" >/dev/null 2>&1 || true
         start_session start "$issue" "$(start_prompt "$issue" "$base")"
+        ;;
+    review)
+        pr="$(issue_number "${2:-}" review)"
+        base="$(base_branch "${3:-}")"
+        setup
+        KESTIC_AGENT_READONLY=1 start_session review "$pr" "$(review_prompt "$pr" "$base")"
         ;;
     resume)
         issue="$(issue_number "${2:-}" resume)"

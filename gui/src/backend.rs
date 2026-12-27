@@ -133,6 +133,10 @@ pub(crate) mod qobject {
         #[cxx_name = "modelsUpdated"]
         fn models_updated(self: Pin<&mut KesticApp>);
 
+        #[qsignal]
+        #[cxx_name = "availabilityChecked"]
+        fn availability_checked(self: Pin<&mut KesticApp>);
+
         /// The daemon answered the call `request` that an invokable started: `ok` and, where the
         /// call has one, its result (JSON or an id).
         #[qsignal]
@@ -303,49 +307,12 @@ pub(crate) mod qobject {
         fn repository_summary_json(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "destinationIdsKey"]
-        fn destination_ids_key(self: &KesticApp) -> QString;
-
-        #[qinvokable]
         #[cxx_name = "foundBackupsJson"]
         fn found_backups_json(self: Pin<&mut KesticApp>) -> i32;
 
         #[qinvokable]
         #[cxx_name = "adoptBackups"]
         fn adopt_backups(self: Pin<&mut KesticApp>, dest_id: &QString, ids_json: &QString) -> i32;
-
-        #[qinvokable]
-        #[cxx_name = "adoptConfirmText"]
-        fn adopt_confirm_text(self: &KesticApp, snapshot_count: i32) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "adoptionProgressJson"]
-        fn adoption_progress_json(self: &KesticApp, dest_id: &QString, run_id: &QString)
-        -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "localFolderFromUrl"]
-        fn local_folder_from_url(self: &KesticApp, url: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "folderDialogStart"]
-        fn folder_dialog_start(self: &KesticApp, current: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "genericFieldsErrors"]
-        fn generic_fields_errors(self: &KesticApp, url: &QString, env_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "restUrlError"]
-        fn rest_url_error(self: &KesticApp, url: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "envVarSecretByDefault"]
-        fn env_var_secret_by_default(self: &KesticApp, name: &QString) -> bool;
-
-        #[qinvokable]
-        #[cxx_name = "destinationFieldChecks"]
-        fn destination_field_checks(self: &KesticApp, fields_json: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "testDestination"]
@@ -418,48 +385,6 @@ pub(crate) mod qobject {
         #[cxx_name = "newRecoveryPassphrase"]
         fn new_recovery_passphrase(self: Pin<&mut KesticApp>) -> QString;
 
-        /// The kit text for the destination of the form fields and `passphrase`.
-        #[qinvokable]
-        #[cxx_name = "recoveryKitText"]
-        fn recovery_kit_text(
-            self: &KesticApp,
-            fields_json: &QString,
-            passphrase: &QString,
-        ) -> QString;
-
-        /// The kit text for the saved destination `dest_id` and `passphrase`.
-        #[qinvokable]
-        #[cxx_name = "destinationKitText"]
-        fn destination_kit_text(
-            self: &KesticApp,
-            dest_id: &QString,
-            passphrase: &QString,
-        ) -> QString;
-
-        /// Saves the kit text to a new private file, checking against every backup source and the
-        /// chosen source; returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
-        #[qinvokable]
-        #[cxx_name = "saveRecoveryKitFile"]
-        fn save_recovery_kit_file(
-            self: &KesticApp,
-            url: &QString,
-            text: &QString,
-            chosen_source: &QString,
-        ) -> QString;
-
-        /// Saves the kit text to `kestic-recovery-kit.txt` on the mounted removable drive
-        /// `mount_point` with read-back verification; returns JSON
-        /// `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
-        #[qinvokable]
-        #[cxx_name = "saveRecoveryKitToDrive"]
-        fn save_recovery_kit_to_drive(
-            self: &KesticApp,
-            mount_point: &QString,
-            drive_name: &QString,
-            text: &QString,
-            chosen_source: &QString,
-        ) -> QString;
-
         /// Activates the confirmed kit in place of the kit `replaces_key_id` (empty for a first
         /// kit); the request answers `active`, `active_old_kit_kept`, `not_active` or
         /// `possibly_not_active`. When `allow_retry` is true and the password store is locked,
@@ -474,30 +399,10 @@ pub(crate) mod qobject {
             allow_retry: bool,
         ) -> i32;
 
-        /// Discards a queued recovery-kit retry once its page has left the result view.
-        #[qinvokable]
-        #[cxx_name = "clearBlockedKitAction"]
-        fn clear_blocked_kit_action(self: &KesticApp);
-
         /// Removes the key `dest_id` has recorded as due for removal.
         #[qinvokable]
         #[cxx_name = "removeKey"]
         fn remove_key(self: Pin<&mut KesticApp>, dest_id: &QString, key_id: &QString) -> i32;
-
-        /// The kit of `dest_id` for the kit page, as JSON.
-        #[qinvokable]
-        #[cxx_name = "recoveryKitStatus"]
-        fn recovery_kit_status(self: &KesticApp, dest_id: &QString) -> QString;
-
-        /// Destinations without a recovery kit for the overview hint, as JSON.
-        #[qinvokable]
-        #[cxx_name = "missingKits"]
-        fn missing_kits(self: &KesticApp) -> QString;
-
-        /// Hides the overview kit hint of `dest_id` for a while («Later»).
-        #[qinvokable]
-        #[cxx_name = "putOffKitHint"]
-        fn put_off_kit_hint(self: &KesticApp, dest_id: &QString);
 
         /// Verifies an entered recovery kit passphrase without storing it.
         #[qinvokable]
@@ -507,11 +412,6 @@ pub(crate) mod qobject {
             dest_id: &QString,
             passphrase: &QString,
         ) -> i32;
-
-        /// Destinations whose recovery kit test reminder is due and not snoozed, as JSON.
-        #[qinvokable]
-        #[cxx_name = "kitTestReminders"]
-        fn kit_test_reminders(self: &KesticApp) -> QString;
 
         /// Snoozes the recovery kit test reminder for `dest_id` (bound to its active key ID) for 30 days.
         #[qinvokable]
@@ -560,14 +460,6 @@ pub(crate) mod qobject {
             dest_id: &QString,
             excludes_text: &QString,
         ) -> i32;
-
-        #[qinvokable]
-        #[cxx_name = "onboardingDefaultExcludesJson"]
-        fn onboarding_default_excludes_json(self: &KesticApp) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "onboardingNextBackupText"]
-        fn onboarding_next_backup_text(self: &KesticApp, backup_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "addBackupWithExcludes"]
@@ -632,14 +524,6 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "formatBytes"]
-        fn format_bytes(self: &KesticApp, bytes: f64) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "formatCount"]
-        fn format_count(self: &KesticApp, count: f64) -> QString;
-
-        #[qinvokable]
         #[cxx_name = "formatExcludeRuleForItem"]
         fn format_exclude_rule_for_item(self: Pin<&mut KesticApp>, item_path: &QString) -> i32;
 
@@ -675,35 +559,6 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "togglePendingExcludeRule"]
-        fn toggle_pending_exclude_rule(
-            self: &KesticApp,
-            pending_json: &QString,
-            rule: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "closeExcludeFolderPicker"]
-        fn close_exclude_folder_picker(self: &KesticApp);
-
-        #[qinvokable]
-        #[cxx_name = "mergeExcludeFolders"]
-        fn merge_exclude_folders(
-            self: &KesticApp,
-            existing_json: &QString,
-            candidates_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "hasExcludedDescendant"]
-        fn has_excluded_descendant(
-            self: &KesticApp,
-            existing_json: &QString,
-            pending_json: &QString,
-            rule: &QString,
-        ) -> bool;
-
-        #[qinvokable]
         #[cxx_name = "startBackupDryRun"]
         fn start_backup_dry_run(
             self: Pin<&mut KesticApp>,
@@ -727,10 +582,6 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "cancelBackupDryRun"]
         fn cancel_backup_dry_run(self: Pin<&mut KesticApp>, preview_id: &QString);
-
-        #[qinvokable]
-        #[cxx_name = "retentionPresetJson"]
-        fn retention_preset_json(self: &KesticApp, preset_name: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "startRetentionPreview"]
@@ -759,10 +610,6 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "pollDeleteSnapshotsPreview"]
         fn poll_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
-
-        #[qinvokable]
-        #[cxx_name = "cancelDeleteSnapshotsPreview"]
-        fn cancel_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
 
         #[qinvokable]
         #[cxx_name = "deleteSnapshots"]
@@ -794,10 +641,6 @@ pub(crate) mod qobject {
         fn poll_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "cancelForeignCleanupPreview"]
-        fn cancel_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
-
-        #[qinvokable]
         #[cxx_name = "executeForeignCleanup"]
         fn execute_foreign_cleanup(
             self: Pin<&mut KesticApp>,
@@ -807,30 +650,11 @@ pub(crate) mod qobject {
             preview_id: &QString,
         ) -> i32;
 
-        #[qinvokable]
-        #[cxx_name = "isRunFinished"]
-        fn is_run_finished(self: &KesticApp, run_id: &QString) -> bool;
-
-        #[qinvokable]
-        #[cxx_name = "forgetDaemonCall"]
-        fn forget_daemon_call(self: &KesticApp, request: i32);
-
-        /// Default filename (`kestic-diagnostics-<YYYY-MM-DD>.txt`) from `SystemClock`.
-        #[qinvokable]
-        #[cxx_name = "suggestedDiagnosticFilename"]
-        fn suggested_diagnostic_filename(self: &KesticApp) -> QString;
-
         /// Fetches the redacted diagnostic export from the daemon off the Qt thread; answers with
         /// JSON `{"suggestedFilename": "…", "suggestedFileUrl": "…", "report": "…"}` on success.
         #[qinvokable]
         #[cxx_name = "fetchDiagnostics"]
         fn fetch_diagnostics(self: Pin<&mut KesticApp>) -> i32;
-
-        /// Writes `report` to the local file selected by `url` with `0600` permissions and
-        /// `create_new`; returns JSON `{"status": "saved" | "error", "message": "…", "path": "…"}`.
-        #[qinvokable]
-        #[cxx_name = "saveDiagnosticFile"]
-        fn save_diagnostic_file(self: &KesticApp, url: &QString, report: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "detectSource"]
@@ -871,10 +695,6 @@ pub(crate) mod qobject {
         fn load_run_detail(self: Pin<&mut KesticApp>, run_id: &QString) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "runStatusIcon"]
-        fn run_status_icon(self: &KesticApp, run_id: &QString) -> QString;
-
-        #[qinvokable]
         #[cxx_name = "getBackupTransparentCommand"]
         fn get_backup_transparent_command(self: &KesticApp, backup_id: &QString) -> QString;
 
@@ -885,37 +705,6 @@ pub(crate) mod qobject {
             kind: &QString,
             backup_id: &QString,
             destination_id: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "getWizardCommandText"]
-        fn get_wizard_command_text(
-            self: &KesticApp,
-            kinds: &QString,
-            destination_id: &QString,
-            fields_json: &QString,
-            backup_draft_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "getRestoreCommandText"]
-        fn get_restore_command_text(
-            self: &KesticApp,
-            destination_id: &QString,
-            overwrite_mode: &QString,
-            preview_required: bool,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "getShellEnvironment"]
-        fn get_shell_environment(self: &KesticApp, destination_id: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "getRetentionCommandText"]
-        fn get_retention_command_text(
-            self: &KesticApp,
-            backup_id: &QString,
-            retention_json: &QString,
         ) -> QString;
 
         #[qinvokable]
@@ -940,14 +729,6 @@ pub(crate) mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
         );
-
-        #[qinvokable]
-        #[cxx_name = "backupSnapshotPreviewJson"]
-        fn backup_snapshot_preview_json(self: &KesticApp, backup_id: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "resticMinimumVersion"]
-        fn restic_minimum_version(self: &KesticApp) -> QString;
 
         #[qinvokable]
         #[cxx_name = "applyResticSource"]
@@ -986,10 +767,6 @@ pub(crate) mod qobject {
         fn update_expert_mode(self: Pin<&mut KesticApp>, enabled: bool) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "copyToClipboard"]
-        fn copy_to_clipboard(self: &KesticApp, text: &QString);
-
-        #[qinvokable]
         #[cxx_name = "confirmQuit"]
         fn confirm_quit(self: Pin<&mut KesticApp>) -> i32;
 
@@ -1016,42 +793,6 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "clearMountFeedback"]
         fn clear_mount_feedback(self: Pin<&mut KesticApp>);
-
-        #[qinvokable]
-        #[cxx_name = "homeDir"]
-        fn home_dir(self: &KesticApp) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "shortenHomePath"]
-        fn shorten_home_path(self: &KesticApp, path: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "buildBackupConfigTomlSnippet"]
-        fn build_backup_config_toml_snippet(self: &KesticApp, backup_id: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "recoveryActionLabel"]
-        fn recovery_action_label(self: &KesticApp, action_code: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "openHandbook"]
-        fn open_handbook(self: &KesticApp) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "openHelpForErrorKind"]
-        fn open_help_for_error_kind(self: &KesticApp, error_kind: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "openHelpForConnectionTest"]
-        fn open_help_for_connection_test(self: &KesticApp, code: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "connectionTestHasHelp"]
-        fn connection_test_has_help(self: &KesticApp, code: &QString) -> bool;
-
-        #[qinvokable]
-        #[cxx_name = "hasOpenModalPopup"]
-        fn has_open_modal_popup(self: &KesticApp) -> bool;
 
         #[qinvokable]
         #[cxx_name = "clearConnectionTestError"]
@@ -1156,184 +897,12 @@ pub(crate) mod qobject {
         fn list_known_networks_json(self: Pin<&mut KesticApp>) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "todayIsoDate"]
-        fn today_iso_date(self: &KesticApp) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "validateScheduleJson"]
-        fn validate_schedule_json(self: &KesticApp, schedule_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "previewScheduleSlotsJson"]
-        fn preview_schedule_slots_json(self: &KesticApp, schedule_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "formatMaintenanceSummaryJson"]
-        fn format_maintenance_summary_json(self: &KesticApp, maintenance_json: &QString)
-        -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "passwordProblem"]
-        fn password_problem(self: &KesticApp, password: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "retentionFormJson"]
-        fn retention_form_json(self: &KesticApp, policy_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "retentionTimelineExample"]
-        fn retention_timeline_example(
-            self: &KesticApp,
-            policy_json: &QString,
-            schedule_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "retentionTimelinePreview"]
-        fn retention_timeline_preview(
-            self: &KesticApp,
-            snapshots_json: &QString,
-            policy_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "retentionFormState"]
-        fn retention_form_state(
-            self: &KesticApp,
-            form_json: &QString,
-            saved_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "hourlyRuleMeetsSlowerSchedule"]
-        fn hourly_rule_meets_slower_schedule(
-            self: &KesticApp,
-            policy_json: &QString,
-            schedule_json: &QString,
-        ) -> bool;
-
-        #[qinvokable]
         #[cxx_name = "scheduleFormJson"]
         fn schedule_form_json(
             self: &KesticApp,
             schedule_json: &QString,
             overdue_threshold: i32,
             form_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "scheduleFormState"]
-        fn schedule_form_state(
-            self: &KesticApp,
-            form_json: &QString,
-            saved_json: &QString,
-            saved_overdue_threshold: i32,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "excludeFormJson"]
-        fn exclude_form_json(self: &KesticApp, excludes_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "excludeFormState"]
-        fn exclude_form_state(
-            self: &KesticApp,
-            form_json: &QString,
-            saved_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "autoExcludeForBackup"]
-        fn auto_exclude_for_backup(self: &KesticApp, backup_id: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "sourceRepositoriesInPath"]
-        fn source_repositories_in_path(
-            self: &KesticApp,
-            backup_id: &QString,
-            source_path: &QString,
-            own_destination_id: &QString,
-            excludes_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "excludeLintFix"]
-        fn exclude_lint_fix(
-            self: &KesticApp,
-            lines_text: &QString,
-            warning_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "maintenanceFormJson"]
-        fn maintenance_form_json(self: &KesticApp, maintenance_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "maintenanceFormState"]
-        fn maintenance_form_state(
-            self: &KesticApp,
-            form_json: &QString,
-            saved_json: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "maintenancePreviewText"]
-        fn maintenance_preview_text(self: &KesticApp, summary_json: &QString) -> QString;
-
-        /// The geometry the main window starts with on the Qt platform `platform`, as JSON
-        /// (`width`, `height` and, where the window may place itself, `x`, `y`).
-        #[qinvokable]
-        #[cxx_name = "startupWindowGeometry"]
-        fn startup_window_geometry(
-            self: &KesticApp,
-            platform: &QString,
-            minimum_width: i32,
-            minimum_height: i32,
-            default_width: i32,
-            default_height: i32,
-        ) -> QString;
-
-        /// Keeps the current geometry of the main window for the next start.
-        #[qinvokable]
-        #[cxx_name = "saveWindowGeometry"]
-        fn save_window_geometry(
-            self: &KesticApp,
-            platform: &QString,
-            width: i32,
-            height: i32,
-            x: i32,
-            y: i32,
-        ) -> bool;
-
-        /// Whether a program that opens System Settings modules is installed.
-        #[qinvokable]
-        #[cxx_name = "systemSettingsAvailable"]
-        fn system_settings_available(self: &KesticApp) -> bool;
-
-        /// Opens the System Settings module `module` (`kcm_autostart` or `kcm_notifications`);
-        /// false when it could not be started.
-        #[qinvokable]
-        #[cxx_name = "openSystemSettings"]
-        fn open_system_settings(self: &KesticApp, module: &QString) -> bool;
-
-        #[qinvokable]
-        #[cxx_name = "commandLinesForWrap"]
-        fn command_lines_for_wrap(self: &KesticApp, text: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "elideActionParam"]
-        fn elide_action_param(self: &KesticApp, raw: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "lineNumbersText"]
-        fn line_numbers_text(self: &KesticApp, line_count: i32) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "removeExcludeFolderAt"]
-        fn remove_exclude_folder_at(
-            self: &KesticApp,
-            folders_json: &QString,
-            index: i32,
         ) -> QString;
 
         #[qinvokable]
@@ -1375,34 +944,6 @@ pub(crate) mod qobject {
             selected_json: &QString,
             ignore_case: bool,
         ) -> i32;
-
-        #[qinvokable]
-        #[cxx_name = "excludeUncheckedOptionsText"]
-        fn exclude_unchecked_options_text(self: &KesticApp, keys_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "excludeTestPathResultText"]
-        fn exclude_test_path_result_text(self: &KesticApp, result_json: &QString) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "toggleScheduleWeekday"]
-        fn toggle_schedule_weekday(
-            self: &KesticApp,
-            weekdays_json: &QString,
-            key: &QString,
-        ) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "scheduleFrequencyIndex"]
-        fn schedule_frequency_index(self: &KesticApp, kind: &QString) -> i32;
-
-        #[qinvokable]
-        #[cxx_name = "tabNameForIndex"]
-        fn tab_name_for_index(self: &KesticApp, idx: i32) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "isListDetailTab"]
-        fn is_list_detail_tab(self: &KesticApp, tab: i32) -> bool;
     }
 
     // Background threads hand the daemon's news to the object on the Qt thread.
@@ -1420,6 +961,7 @@ mod file_chooser;
 mod forms;
 mod handbook;
 mod previews;
+mod recovery_kit;
 mod restic_install;
 pub(crate) mod restore;
 mod revisions;

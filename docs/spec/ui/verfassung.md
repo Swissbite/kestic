@@ -21,7 +21,7 @@ Binding quick reference for all QML changes under `gui/src/` (QML module `net.da
 | **V-05** | No `disabledTextColor` on active labels | Secondary text uses standard text color with `opacity: 0.75` (`0.7`–`0.8`), not `disabledTextColor` (contrast + semantics) | `check-qml-tokens.sh`, UI review |
 | **V-06** | No unprotected `Text` / HTML injection | No raw `Text { … }` without `textFormat: Text.PlainText`; data-driven `Label` always with `textFormat: Text.PlainText` | `check-qml-tokens.sh`, UI review |
 | **V-07** | Only `Kirigami.Units` spacing & `FormLayout` | Spacing via `Kirigami.Units.*`; constrain children in `Kirigami.FormLayout` with `implicitWidth: 0; Layout.fillWidth: true` | UI review |
-| **V-08** | Frozen `objectName` contracts | Existing `objectName` attributes are contracts for GUI smoke tests (`gui/src/smoke/`, `daemon/tests/it/m*_gui_smoke.rs`); never rename or remove without updating affected smoke tests in the same PR | Smoke tests, UI review |
+| **V-08** | Frozen `objectName` contracts | Existing `objectName` attributes are contracts for GUI smoke tests (`gui/src/smoke/`, `daemon/tests/it/*_gui_smoke.rs` and `*_gui_smoke/*.rs`); never rename or remove without updating affected smoke tests in the same PR | Smoke tests, UI review |
 
 ## 3. Exceptions (Allowlist)
 

@@ -90,3 +90,6 @@ pub(super) fn conclusive_retry_error(line: &str) -> Option<&str> {
     ) || is_write_refusal_error(error))
     .then_some(error)
 }
+
+#[cfg(test)]
+mod tests;

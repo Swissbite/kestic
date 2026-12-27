@@ -90,3 +90,6 @@ pub fn build_label(workspace_root: &Path) -> String {
     };
     label.unwrap_or_else(|| "unknown".to_owned())
 }
+
+#[cfg(test)]
+mod tests;

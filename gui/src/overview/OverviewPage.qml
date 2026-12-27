@@ -26,7 +26,7 @@ Kirigami.ScrollablePage {
     // Takes a new list only when it changed, so progress ticks never rebuild the messages and a
     // focused button keeps its focus.
     function refreshMissingKits() {
-        var json = appBackend.missingKits();
+        var json = GuiHelpers.missingKits();
         if (json === missingKitsJson) {
             return;
         }
@@ -35,7 +35,7 @@ Kirigami.ScrollablePage {
     }
 
     function refreshKitTestReminders() {
-        var json = appBackend.kitTestReminders();
+        var json = GuiHelpers.kitTestReminders();
         if (json === kitTestRemindersJson) {
             return;
         }
@@ -59,7 +59,7 @@ Kirigami.ScrollablePage {
     }
 
     function putOffKitHint(destId) {
-        appBackend.putOffKitHint(destId);
+        GuiHelpers.putOffKitHint(destId);
         refreshMissingKits();
     }
 
@@ -106,7 +106,7 @@ Kirigami.ScrollablePage {
             foundIncomplete = false;
             return;
         }
-        var key = appBackend.destinationIdsKey();
+        var key = GuiHelpers.destinationIdsKey();
         // Asking again keeps the overview as it is until a find shows.
         var retry = foundAsked && foundIncomplete && key === foundKey;
         if (foundAsked && key === foundKey && !retry) return;
@@ -846,7 +846,7 @@ Kirigami.ScrollablePage {
                                         width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
                                         icon.name: "dialog-password-symbolic"
-                                        text: appBackend.recoveryActionLabel("update_stored_password")
+                                        text: GuiHelpers.recoveryActionLabel("update_stored_password")
                                         enabled: appBackend.blocking_kind === ""
                                         Accessible.name: i18n("Update Saved Password for %1", card.name)
                                         onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)

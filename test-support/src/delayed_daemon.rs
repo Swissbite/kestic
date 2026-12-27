@@ -35,6 +35,7 @@ impl DelayedDaemon {
         Self::start_gated(address, front, back, move |member, text| {
             let delay = delay_of(member, text);
             if !delay.is_zero() {
+                // quiet window: intentional fault-injection delay for DelayedDaemon
                 thread::sleep(delay);
             }
         })

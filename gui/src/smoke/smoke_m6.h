@@ -48,9 +48,9 @@ inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, cons
     return largest;
 }
 
-// Polls `done` every 50 ms for at most `limit_ms`; then `finish` runs, or the scene fails with
-// `code` and `what`.
-inline void wait_then(QQuickWindow* window, int limit_ms, int code, const QString& what,
+// Polls `done` every 50 ms for at most `limit_ms`; then `finish` runs, or the scene fails at
+// `(file, line)` with `what`.
+inline void wait_then_at(QQuickWindow* window, int limit_ms, const char* file, int line, const QString& what,
     const std::function<bool()>& done, const std::function<void()>& finish) {
     auto waited = std::make_shared<QElapsedTimer>();
     waited->start();
@@ -61,29 +61,35 @@ inline void wait_then(QQuickWindow* window, int limit_ms, int code, const QStrin
             finish();
         } else if (waited->elapsed() > limit_ms) {
             poll->stop();
-            smoke_fail("M6", code, what);
+            smoke_fail_at("M6", file, line, what);
         }
     });
     poll->start(std::chrono::milliseconds(50));
 }
 
+#define wait_then(window, limit_ms, ...) \
+    ::kestic::smoke::wait_then_at((window), (limit_ms), __FILE__, __LINE__, __VA_ARGS__)
+
 // Calls `method` on the backend and fails the scene unless it returns a request id (> 0) within
 // 100 ms (AC-M6-33-1 (a)).
-inline bool requests_at_once(int code, const char* method, const std::function<int()>& call) {
+inline bool requests_at_once_at(const char* file, int line, const char* method, const std::function<int()>& call) {
     QElapsedTimer took;
     took.start();
     const int request = call();
     const qint64 ms = took.elapsed();
     if (request <= 0) {
-        smoke_fail("M6", code, QStringLiteral("%1 returned no request").arg(QLatin1String(method)));
+        smoke_fail_at("M6", file, line, QStringLiteral("%1 returned no request").arg(QLatin1String(method)));
         return false;
     }
     if (ms >= 100) {
-        smoke_fail("M6", code, QStringLiteral("(a) %1 kept the main thread for %2 ms").arg(QLatin1String(method)).arg(ms));
+        smoke_fail_at("M6", file, line, QStringLiteral("(a) %1 kept the main thread for %2 ms").arg(QLatin1String(method)).arg(ms));
         return false;
     }
     return true;
 }
+
+#define requests_at_once(method, ...) \
+    ::kestic::smoke::requests_at_once_at(__FILE__, __LINE__, (method), __VA_ARGS__)
 
 // Waits until the connection test of the form `prefix` (its «Testing the connection…» line) has
 // answered, at most `limit_ms`.
@@ -128,27 +134,15 @@ void run_rest_login_scene(QQuickWindow* window, const std::shared_ptr<QStringLis
 void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-30-1, -2, -5, -6: the scenes `m6-form-edges`, `m6-form-result`, `m6-form-variables`
-// and `m6-form-host-key` of the destination forms; AC-M6-31-1, -2: the scenes
+// AC-M6-30-1, -2, -5, -6: the scenes `m6-form-layout-suite` (covering edges, result, and
+// variables) and `m6-form-host-key` of the destination forms; AC-M6-31-1, -2: the scenes
 // `m6-form-folder-drive` and `m6-form-folder-current` of the folder dialogs.
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// Failure codes of `open_sftp_form_and_test`, in the order of its steps.
-struct SftpFormCodes {
-    int env;
-    int card;
-    int click_card;
-    int next;
-    int click_next;
-    int form;
-    int test;
-    int click_test;
-};
-
 // Opens «Add Destination», fills the SFTP form from `KESTIC_SMOKE_SFTP_PORT`, `_USER` and `_PATH`
 // with the host 127.0.0.1 and clicks «Test Connection» (in smoke_m6_host_key.cpp).
-int open_sftp_form_and_test(QQuickWindow* w, const SftpFormCodes& fc);
+int open_sftp_form_and_test(QQuickWindow* w);
 
 // AC-M6-62-5: the scene `m6-host-key-replace` of a changed SFTP host key (in
 // smoke_m6_host_key.cpp).
@@ -170,8 +164,8 @@ QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char
 void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-28-1 to -5: the scenes `m6-retention-table`, `m6-retention-narrow`,
-// `m6-retention-between`, `m6-retention-tab`, `m6-edit-pages-height` and `m6-window-size` of
+// AC-M6-28-1 to -5: the scenes `m6-retention-wide-suite`, `m6-retention-narrow-suite`,
+// `m6-edit-pages-height`, `m6-edit-pages-excludes-narrow` and `m6-window-size` of
 // the edit pages and the window size (in smoke_m6_layout.cpp).
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
@@ -193,9 +187,8 @@ void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::sha
 void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
 
-// AC-M6-26-2 to -7: the scenes `m6-keys-nav`, `m6-keys-back`, `m6-keys-rename-detail`,
-// `m6-keys-rename-row`, `m6-keys-find` and `m6-keys-menus` of the keys and menus of the main
-// window (in smoke_m6_keys.cpp).
+// AC-M6-26-2 to -7: the scenes `m6-keys-nav-back-rename`, `m6-keys-menus-and-find` and
+// `m6-keys-refresh` of the keys and menus of the main window (in smoke_m6_keys.cpp).
 void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
 

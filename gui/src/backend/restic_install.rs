@@ -82,11 +82,6 @@ impl qobject::KesticApp {
         self.restic_install_starting || self.restic_install_state().to_string() == "running"
     }
 
-    /// The oldest restic Kestic runs, for the texts of the settings.
-    pub(super) fn restic_minimum_version(&self) -> QString {
-        QString::from(&kestic_core::provider::MIN_RESTIC_VERSION.to_string())
-    }
-
     /// Applies the source `kind` of the source dialog. «Managed by Kestic» that is not installed
     /// yet is downloaded first; the switch follows when exactly this installation succeeded. The
     /// request succeeds when the daemon took the source or the download started.
@@ -290,4 +285,11 @@ fn request_restic_install(client: &KesticClient) -> Result<String, String> {
     client
         .start_restic_install()
         .map_err(|err| start_failure_text(KesticDbusError::from(err).code()))
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    /// The oldest restic Kestic runs, for the texts of the settings.
+    pub(crate) fn restic_minimum_version(&self) -> QString {
+        QString::from(&kestic_core::provider::MIN_RESTIC_VERSION.to_string())
+    }
 }

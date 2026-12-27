@@ -275,42 +275,6 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn onboarding_default_excludes_json(&self) -> QString {
-        let home = kestic_core::mount::current_home_dir();
-        let xdg_cfg = env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let rules =
-            kestic_core::excludes::onboarding_default_excludes(home.as_deref(), xdg_cfg.as_deref());
-        QString::from(&json_or(&rules, "{}"))
-    }
-
-    pub(super) fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
-        let id = backup_id.to_string();
-        let guard = crate::state_cache::shared_state().lock_unpoisoned();
-        let Some(state) = guard.state.as_ref() else {
-            return QString::default();
-        };
-        let now = crate::time_texts::daemon_now(state);
-        let next_unix = state
-            .backups
-            .iter()
-            .find(|b| b.backup.id.as_str() == id)
-            .and_then(|b| b.next_scheduled_at_unix)
-            .or_else(|| {
-                next_backup_slots(
-                    &Schedule::default_scheduled(),
-                    now,
-                    1,
-                    &TimezoneSpec::System,
-                )
-                .into_iter()
-                .next()
-                .map(time::OffsetDateTime::unix_timestamp)
-            });
-        QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
-    }
-
     pub(super) fn add_backup_with_excludes(
         mut self: Pin<&mut Self>,
         name: &QString,
@@ -583,105 +547,6 @@ impl qobject::KesticApp {
         let backup = (!backup_id.is_empty()).then_some(backup_id);
         let destination = (!destination_id.is_empty()).then_some(destination_id);
         QString::from(&command_texts(&kinds, backup, destination, None))
-    }
-
-    /// The command(s) for a wizard summary, using either a saved `destination_id` or draft
-    /// `fields_json` and an optional `backup_draft_json`.
-    pub(super) fn get_wizard_command_text(
-        &self,
-        kinds: &QString,
-        destination_id: &QString,
-        fields_json: &QString,
-        backup_draft_json: &QString,
-    ) -> QString {
-        let Some(kinds) = parse_command_kinds(&kinds.to_string()) else {
-            return QString::default();
-        };
-        let draft: WizardBackupDraft = if backup_draft_json.is_empty() {
-            WizardBackupDraft::default()
-        } else {
-            serde_json::from_str(&backup_draft_json.to_string()).unwrap_or_default()
-        };
-        QString::from(&wizard_command_texts(
-            &kinds,
-            &destination_id.to_string(),
-            &fields_json.to_string(),
-            &draft,
-        ))
-    }
-
-    /// The restore commands for `destination_id`, `overwrite_mode` and `preview_required`.
-    pub(super) fn get_restore_command_text(
-        &self,
-        destination_id: &QString,
-        overwrite_mode: &QString,
-        preview_required: bool,
-    ) -> QString {
-        let normalized_mode = overwrite_mode.to_string().replace('-', "_");
-        let overwrite =
-            RestoreOverwrite::parse(&normalized_mode).unwrap_or(RestoreOverwrite::Never);
-        let guard = shared_state().lock_unpoisoned();
-        let Some(state) = guard.state.as_ref() else {
-            return QString::default();
-        };
-        let Some(resolved) = resolved_restic_from_state(state) else {
-            return QString::default();
-        };
-        let Some(destination) = DestinationId::parse(destination_id.to_string())
-            .ok()
-            .and_then(|id| state.config.destination(&id))
-        else {
-            return QString::default();
-        };
-        let (state_dir, exe) = default_command_env();
-        let ctx = CommandContext {
-            destination,
-            backup: None,
-            resolved: &resolved,
-            kestic_binary: &exe,
-            state_dir: &state_dir,
-        };
-        QString::from(&show_restore_commands(&ctx, overwrite, preview_required))
-    }
-
-    /// The `export` lines for the destination `destination_id`; empty when it is unknown.
-    pub(super) fn get_shell_environment(&self, destination_id: &QString) -> QString {
-        let note = i18n("Paste into a new terminal session of its own.").to_string();
-        let guard = shared_state().lock_unpoisoned();
-        let text = guard.state.as_ref().and_then(|state| {
-            let id = DestinationId::parse(destination_id.to_string()).ok()?;
-            let destination = state.config.destination(&id)?;
-            Some(shell_environment(destination, &note))
-        });
-        QString::from(&text.unwrap_or_default())
-    }
-
-    /// The dry-run forget plan for the retention policy `retention_json`, which may differ from
-    /// the saved one; empty when the policy, the backup or restic is unknown.
-    pub(super) fn get_retention_command_text(
-        &self,
-        backup_id: &QString,
-        retention_json: &QString,
-    ) -> QString {
-        let Ok(retention) = serde_json::from_str::<RetentionPolicy>(&retention_json.to_string())
-        else {
-            return QString::default();
-        };
-        if retention.validate().is_err() {
-            return QString::default();
-        }
-        QString::from(&command_texts(
-            &RETENTION_COMMAND_KINDS,
-            Some(backup_id),
-            None,
-            Some(retention),
-        ))
-    }
-
-    pub(super) fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
-        with_cached_backup(backup_id, |_, backup| {
-            Some(kestic_core::config::backup_toml_snippet(backup))
-        })
     }
 }
 
@@ -965,6 +830,143 @@ fn wizard_command_texts_for(
         .filter_map(|kind| show_command(*kind, &ctx).ok())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+impl crate::gui_helpers::GuiHelpersRust {
+    pub(crate) fn onboarding_default_excludes_json(&self) -> QString {
+        let home = kestic_core::mount::current_home_dir();
+        let xdg_cfg = env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let rules =
+            kestic_core::excludes::onboarding_default_excludes(home.as_deref(), xdg_cfg.as_deref());
+        QString::from(&json_or(&rules, "{}"))
+    }
+
+    pub(crate) fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
+        let id = backup_id.to_string();
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let now = crate::time_texts::daemon_now(state);
+        let next_unix = state
+            .backups
+            .iter()
+            .find(|b| b.backup.id.as_str() == id)
+            .and_then(|b| b.next_scheduled_at_unix)
+            .or_else(|| {
+                next_backup_slots(
+                    &Schedule::default_scheduled(),
+                    now,
+                    1,
+                    &TimezoneSpec::System,
+                )
+                .into_iter()
+                .next()
+                .map(time::OffsetDateTime::unix_timestamp)
+            });
+        QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
+    }
+
+    /// The command(s) for a wizard summary, using either a saved `destination_id` or draft
+    /// `fields_json` and an optional `backup_draft_json`.
+    pub(crate) fn get_wizard_command_text(
+        &self,
+        kinds: &QString,
+        destination_id: &QString,
+        fields_json: &QString,
+        backup_draft_json: &QString,
+    ) -> QString {
+        let Some(kinds) = parse_command_kinds(&kinds.to_string()) else {
+            return QString::default();
+        };
+        let draft: WizardBackupDraft = if backup_draft_json.is_empty() {
+            WizardBackupDraft::default()
+        } else {
+            serde_json::from_str(&backup_draft_json.to_string()).unwrap_or_default()
+        };
+        QString::from(&wizard_command_texts(
+            &kinds,
+            &destination_id.to_string(),
+            &fields_json.to_string(),
+            &draft,
+        ))
+    }
+
+    /// The restore commands for `destination_id`, `overwrite_mode` and `preview_required`.
+    pub(crate) fn get_restore_command_text(
+        &self,
+        destination_id: &QString,
+        overwrite_mode: &QString,
+        preview_required: bool,
+    ) -> QString {
+        let normalized_mode = overwrite_mode.to_string().replace('-', "_");
+        let overwrite =
+            RestoreOverwrite::parse(&normalized_mode).unwrap_or(RestoreOverwrite::Never);
+        let guard = shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let Some(resolved) = resolved_restic_from_state(state) else {
+            return QString::default();
+        };
+        let Some(destination) = DestinationId::parse(destination_id.to_string())
+            .ok()
+            .and_then(|id| state.config.destination(&id))
+        else {
+            return QString::default();
+        };
+        let (state_dir, exe) = default_command_env();
+        let ctx = CommandContext {
+            destination,
+            backup: None,
+            resolved: &resolved,
+            kestic_binary: &exe,
+            state_dir: &state_dir,
+        };
+        QString::from(&show_restore_commands(&ctx, overwrite, preview_required))
+    }
+
+    /// The `export` lines for the destination `destination_id`; empty when it is unknown.
+    pub(crate) fn get_shell_environment(&self, destination_id: &QString) -> QString {
+        let note = i18n("Paste into a new terminal session of its own.").to_string();
+        let guard = shared_state().lock_unpoisoned();
+        let text = guard.state.as_ref().and_then(|state| {
+            let id = DestinationId::parse(destination_id.to_string()).ok()?;
+            let destination = state.config.destination(&id)?;
+            Some(shell_environment(destination, &note))
+        });
+        QString::from(&text.unwrap_or_default())
+    }
+
+    /// The dry-run forget plan for the retention policy `retention_json`, which may differ from
+    /// the saved one; empty when the policy, the backup or restic is unknown.
+    pub(crate) fn get_retention_command_text(
+        &self,
+        backup_id: &QString,
+        retention_json: &QString,
+    ) -> QString {
+        let Ok(retention) = serde_json::from_str::<RetentionPolicy>(&retention_json.to_string())
+        else {
+            return QString::default();
+        };
+        if retention.validate().is_err() {
+            return QString::default();
+        }
+        QString::from(&command_texts(
+            &RETENTION_COMMAND_KINDS,
+            Some(backup_id),
+            None,
+            Some(retention),
+        ))
+    }
+
+    pub(crate) fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
+        with_cached_backup(backup_id, |_, backup| {
+            Some(kestic_core::config::backup_toml_snippet(backup))
+        })
+    }
 }
 
 #[cfg(test)]
