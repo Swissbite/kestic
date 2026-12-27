@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use crate::service::state::isolated_unit_run_config;
 use time::macros::datetime;
 
 fn env(connected: bool, metered: bool, active: &[&str]) -> SystemEnvironment {
@@ -82,11 +83,7 @@ fn ac_771_1_1_reexec_defers_while_live_children_gate_or_installs_active() {
     use kestic_core::restic::install::InstallProgress;
 
     let dir = tempfile::tempdir().expect("tempdir");
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        ..Default::default()
-    };
+    let cfg = isolated_unit_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let registry = ChildRegistry::default();
     assert!(can_reexec_now(&core, &registry));

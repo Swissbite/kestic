@@ -1014,15 +1014,95 @@ fn m3_unlock_refuses_foreign_host_lock() {
     );
 }
 
-/// A scheduled maintenance whose only work is a failing `forget` must enter the
-/// 5/15/60 min backoff instead of re-running `restic forget` on every 1 s scheduler tick.
+fn assert_warning_maint_attempt(
+    rig: &DaemonRig,
+    fakes: &DesktopFakes,
+    dest_id: &kestic_core::model::DestinationId,
+    bid: &kestic_core::model::BackupId,
+    expected_runs: usize,
+    expected_backoff_attempt: u32,
+    expect_prune_ok: bool,
+) {
+    let state_dir = &rig.daemon.state_dir;
+    let client = &rig.daemon.client;
+    let is_maint = |r: &kestic_core::model::Run| r.kind() == RunKind::Maintenance;
+    let is_finished_maint = |r: &kestic_core::model::Run| {
+        r.kind() == RunKind::Maintenance && r.status() != RunStatus::Running
+    };
+    wait_until_within(
+        Duration::from_secs(15),
+        &format!("maintenance run {expected_runs}"),
+        || count_runs(state_dir, is_finished_maint) == expected_runs,
+    );
+    rig.clock.wait_ticks(3);
+    assert_eq!(
+        count_runs(state_dir, is_maint),
+        expected_runs,
+        "run {expected_runs} must not re-run on every tick"
+    );
+    let s = client.get_state().expect("GetState");
+    assert!(
+        backup_summary(&s, bid).pending_forget,
+        "run {expected_runs}: forget stays open"
+    );
+    let last = dest_summary(&s, dest_id)
+        .last_maintenance_run
+        .as_ref()
+        .expect("last maintenance run");
+    assert_eq!(
+        last.status(),
+        RunStatus::Warning,
+        "run {expected_runs}: expected Warning status"
+    );
+    let prune_cmd = last
+        .commands()
+        .iter()
+        .find(|c| c.args.iter().any(|a| a == "prune"))
+        .expect("attempt must have run prune");
+    if expect_prune_ok {
+        assert_eq!(prune_cmd.exit_code, 0, "phase 1: prune must succeed");
+    } else {
+        assert_eq!(
+            prune_cmd.exit_code, 1,
+            "phase 2: prune must hit append-only refusal"
+        );
+        assert_eq!(
+            last.error_kind(),
+            Some(kestic_i18n::codes::ErrorKind::AppendOnly),
+            "phase 2: expected ErrorKind::AppendOnly"
+        );
+    }
+    let hist = RunHistory::open(state_dir).expect("open history");
+    let ds = hist
+        .get_destination_maintenance_state(dest_id)
+        .expect("read maintenance state");
+    assert_eq!(
+        ds.maintenance_backoff_attempt, expected_backoff_attempt,
+        "run {expected_runs}: unexpected maintenance_backoff_attempt"
+    );
+    assert!(
+        ds.maintenance_backoff_until.is_some(),
+        "run {expected_runs}: maintenance_backoff_until must be set"
+    );
+    assert!(
+        notifications_for(&fakes.notif, "MaintenanceFailed").is_empty(),
+        "run {expected_runs}: Warning run must not emit MaintenanceFailed"
+    );
+}
+
+/// A scheduled maintenance whose `forget` fails ends `Warning`, keeps `pending_forget`, emits no
+/// `MaintenanceFailed` alert, and records backoff:
+/// - Phase 1: forget-only fails (`prune` succeeds) -> `Warning`, backoff attempt 1 recorded, no
+///   extra run after `prune` already satisfied the Sunday slot.
+/// - Phase 2: next Sunday, `forget` fails + `prune` returns `AppendOnly` -> still `Warning` with
+///   `prune_due` open -> full `5 -> 15 -> 60 min` backoff across 3 attempts before recovery.
 #[test]
 fn m3_failed_maintenance_with_open_forget_enters_backoff() {
     run_isolated_test(
         "m3_failed_maintenance_with_open_forget_enters_backoff",
         "KESTIC_M3_REG_FORGET_INNER",
         |root| {
-            let _fakes = DesktopFakes::start();
+            let fakes = DesktopFakes::start();
             // Tuesday 2026-12-01 11:00 CET: no prune/check slot is due (defaults: Sunday 12:00).
             let rig = DaemonRig::start(
                 root,
@@ -1061,55 +1141,55 @@ fn m3_failed_maintenance_with_open_forget_enters_backoff() {
             );
 
             let is_maint = |r: &kestic_core::model::Run| r.kind() == RunKind::Maintenance;
-            let is_finished_maint = |r: &kestic_core::model::Run| {
-                r.kind() == RunKind::Maintenance && r.status() != RunStatus::Running
-            };
 
             // FR-05: the open forget alone does not start a maintenance run before the slot.
             clock.wait_ticks(3);
-            assert_eq!(
-                count_runs(&state_dir, is_maint),
-                0,
-                "open forget alone must not start maintenance outside its slot"
-            );
+            assert_eq!(count_runs(&state_dir, is_maint), 0);
 
-            // Sunday 2026-12-06 12:00 CET: maintenance slot; forget and prune both fail.
-            rig.wrapper
-                .fail("prune", 1, "Fatal: forget failed for test");
+            // Phase 1 (Sunday 2026-12-06 12:00 CET): ONLY forget fails (prune succeeds).
             clock.set(datetime!(2026-12-06 11:00:05 UTC));
-            wait_until_within(Duration::from_secs(15), "first maintenance attempt", || {
-                count_runs(&state_dir, is_finished_maint) == 1
-            });
+            assert_warning_maint_attempt(&rig, &fakes, &dest.id, &bid, 1, 1, true);
+            clock.advance(Duration::from_mins(6));
             clock.wait_ticks(3);
             assert_eq!(
                 count_runs(&state_dir, is_maint),
                 1,
-                "failed maintenance must not re-run on every tick"
-            );
-            let s1 = client.get_state().expect("GetState");
-            assert!(
-                backup_summary(&s1, &bid).pending_forget,
-                "forget stays open after the failed attempt"
+                "open forget alone must not re-run once prune succeeded"
             );
 
-            // +5 min -> exactly one retry (attempt 2), which fails again and backs off 15 min.
-            clock.advance(Duration::from_secs(5 * 60 + 2));
-            wait_until_within(
-                Duration::from_secs(15),
-                "second maintenance attempt",
-                || count_runs(&state_dir, is_finished_maint) == 2,
+            // Phase 2 (next Sunday 2026-12-13): forget fails + prune returns AppendOnly (still
+            // Warning with prune_due open) -> drives full 5 -> 15 -> 60 min backoff.
+            rig.wrapper.fail(
+                "prune",
+                1,
+                "Fatal: server returned 403 Forbidden: append-only mode",
             );
+            clock.set(datetime!(2026-12-13 11:00:05 UTC));
+            assert_warning_maint_attempt(&rig, &fakes, &dest.id, &bid, 2, 1, false);
+
+            for (run_no, attempt, wait_mins) in [(3usize, 2u32, 5u64), (4, 3, 15)] {
+                clock.advance(Duration::from_mins(wait_mins - 1));
+                clock.wait_ticks(3);
+                assert_eq!(
+                    count_runs(&state_dir, is_maint),
+                    run_no - 1,
+                    "phase 2 attempt {attempt} must not fire before +{wait_mins} min"
+                );
+                clock.advance(Duration::from_secs(62));
+                assert_warning_maint_attempt(&rig, &fakes, &dest.id, &bid, run_no, attempt, false);
+            }
+
+            clock.advance(Duration::from_mins(59));
             clock.wait_ticks(3);
             assert_eq!(
                 count_runs(&state_dir, is_maint),
-                2,
-                "retry after 5 min must happen exactly once"
+                4,
+                "recovery attempt must not fire before +60 min"
             );
 
-            // Recovered; +15 min -> attempt 3 succeeds, works off the forget first.
             rig.wrapper.clear_fail("forget");
             rig.wrapper.clear_fail("prune");
-            clock.advance(Duration::from_secs(15 * 60 + 2));
+            clock.advance(Duration::from_secs(62));
             let ok_state = wait_for_state(
                 client,
                 Duration::from_secs(20),
@@ -1123,7 +1203,7 @@ fn m3_failed_maintenance_with_open_forget_enters_backoff() {
                 },
             );
             assert_eq!(dest_summary(&ok_state, &dest.id).pending_forget_count, 0);
-            assert_eq!(count_runs(&state_dir, is_maint), 3);
+            assert_eq!(count_runs(&state_dir, is_maint), 5);
 
             rig.daemon.stop();
         },

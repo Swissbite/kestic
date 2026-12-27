@@ -1020,4 +1020,32 @@ pub(crate) fn set_restic_provider_unlocked(
 }
 
 #[cfg(test)]
+pub(crate) fn isolated_unit_run_config(dir: &std::path::Path) -> DaemonRunConfig {
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::FakeRemovableDriveProbe;
+    use kestic_core::clock::FakeClock;
+    use kestic_core::secrets::InMemorySecretStore;
+    use time::macros::datetime;
+
+    DaemonRunConfig {
+        config_path: Some(dir.join("config.toml")),
+        state_dir: Some(dir.join("state")),
+        clock: Arc::new(FakeClock::new(datetime!(2026-12-01 12:00:00 UTC))),
+        secret_store: Some(Arc::new(InMemorySecretStore::new())),
+        monitor_bus: MonitorBusConfig {
+            use_session_bus: true,
+            enable_watcher: false,
+            ..Default::default()
+        },
+        enable_system_monitors: false,
+        enable_scheduler: false,
+        enable_binary_watch: false,
+        program_search_path: Some(OsString::new()),
+        notification_sink: Some(Arc::new(InMemoryNotificationSink::new())),
+        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
 mod tests;

@@ -6,3 +6,4 @@ mod meta_snapshots;
 mod retention_and_unreadable;
 mod snapshot_delete_and_foreign;
 mod snapshot_presence;
+mod untagged_retention;

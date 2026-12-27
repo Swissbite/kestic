@@ -3,30 +3,7 @@
 
 use super::*;
 use crate::removable_drives::LocalDestinationProbe;
-use crate::service::state::DaemonRunConfig;
-
-fn isolated_run_config(dir: &std::path::Path) -> DaemonRunConfig {
-    use crate::monitors::MonitorBusConfig;
-    use crate::notifications::InMemoryNotificationSink;
-    use crate::removable_drives::FakeRemovableDriveProbe;
-    use kestic_core::secrets::InMemorySecretStore;
-
-    DaemonRunConfig {
-        config_path: Some(dir.join("config.toml")),
-        state_dir: Some(dir.join("state")),
-        secret_store: Some(Arc::new(InMemorySecretStore::new())),
-        monitor_bus: MonitorBusConfig {
-            use_session_bus: true,
-            enable_watcher: false,
-            ..Default::default()
-        },
-        enable_system_monitors: false,
-        enable_scheduler: false,
-        notification_sink: Some(Arc::new(InMemoryNotificationSink::new())),
-        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
-        ..Default::default()
-    }
-}
+use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
 
 fn colliding_fixture() -> (
     tempfile::TempDir,

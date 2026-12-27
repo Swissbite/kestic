@@ -17,12 +17,13 @@ use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, shell_environment, show_command,
 };
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
+use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::s3_server::S3ServerGuard;
 use kestic_test_support::tools::{RestServerGuard, free_loopback_port};
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
@@ -274,15 +275,63 @@ fn window(root: &Path) {
     );
 }
 
+fn bus_has_owner(conn: &zbus::Connection, name: &str) -> bool {
+    zbus::block_on(async {
+        conn.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "NameHasOwner",
+            &(name,),
+        )
+        .await
+        .expect("call NameHasOwner")
+        .body()
+        .deserialize::<bool>()
+        .expect("deserialize NameHasOwner")
+    })
+}
+
+fn dir_entries(path: &Path) -> Vec<PathBuf> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    let mut entries: Vec<PathBuf> = fs::read_dir(path)
+        .expect("read dir")
+        .map(|entry| entry.expect("dir entry").path())
+        .collect();
+    entries.sort();
+    entries
+}
+
 /// AC-M6-13-8 (a), (b), (c): `kestic --help` exits 0 without starting GUI or daemon.
 #[test]
 fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
     run_isolated_test_with_keyring(
         "ac_m6_13_8_help_exits_0_and_lists_all_calls",
         "KESTIC_M6_13_8_INNER",
-        |root| {
-            let ready = root.join("daemon.ready");
-            assert!(!ready.exists());
+        |_root| {
+            let conn = zbus::block_on(zbus::Connection::session()).expect("isolated session bus");
+            let state_kestic =
+                PathBuf::from(env::var_os("XDG_STATE_HOME").expect("XDG_STATE_HOME"))
+                    .join("kestic");
+            let runtime_kestic =
+                PathBuf::from(env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"))
+                    .join("kestic");
+            assert!(
+                !bus_has_owner(&conn, KESTIC_BUS_NAME),
+                "(a) {KESTIC_BUS_NAME} must be unowned before --help"
+            );
+            assert!(
+                dir_entries(&state_kestic).is_empty(),
+                "(a) state dir must be empty before --help: {:?}",
+                dir_entries(&state_kestic)
+            );
+            assert!(
+                !runtime_kestic.exists(),
+                "(a) runtime dir must not exist before --help: {}",
+                runtime_kestic.display()
+            );
 
             let en = output_within(kestic_cmd(&["--help"], "en"), "kestic --help (en)");
             assert_eq!(en.status.code(), Some(0), "(a) en exit code");
@@ -309,10 +358,25 @@ fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
 
             let de = output_within(kestic_cmd(&["--help"], "de"), "kestic --help (de)");
             assert_eq!(de.status.code(), Some(0), "(a) de exit code");
+            assert!(de.stderr.is_empty(), "(a) de stderr should be empty");
             let de_out = String::from_utf8_lossy(&de.stdout);
             assert!(de_out.contains("Aufruf:"), "(c) de header:\n{de_out}");
             assert_ne!(en_out, de_out, "(c) en and de outputs must differ");
-            assert!(!ready.exists(), "(a) daemon must not start");
+            assert!(
+                !bus_has_owner(&conn, KESTIC_BUS_NAME),
+                "(a) daemon must not own {KESTIC_BUS_NAME} after --help"
+            );
+            assert!(
+                dir_entries(&state_kestic).is_empty(),
+                "(a) --help must not create state DB/lockfile in {}: {:?}",
+                state_kestic.display(),
+                dir_entries(&state_kestic)
+            );
+            assert!(
+                !runtime_kestic.exists(),
+                "(a) --help must not create runtime dir/lockfile: {}",
+                runtime_kestic.display()
+            );
         },
     );
 }

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::service::DaemonRunConfig;
+use crate::service::state::isolated_unit_run_config;
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{DestinationKind, Source};
 use kestic_core::run::history::PauseState;
@@ -61,12 +62,8 @@ fn ac_m9_706_4_apply_transient_backoff_state_handles_network_sleep_exhaustion_an
     let t0 = datetime!(2026-12-01 12:00:00 UTC);
     let clock = Arc::new(FakeClock::new(t0));
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        enable_scheduler: false,
-        enable_system_monitors: false,
         clock: Arc::clone(&clock) as Arc<dyn Clock>,
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("core");
     let mut dest = Destination::new(

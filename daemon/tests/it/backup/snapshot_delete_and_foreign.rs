@@ -7,6 +7,7 @@
 
 use crate::common::daemon_rig::DaemonRig;
 use crate::common::fakes::StdFakes;
+use crate::common::fixtures::LocalBackupFixture;
 use crate::common::isolation::{
     ResticVariant, VersionDependent, latest_variant, restic_variants_all, run_isolated_test,
 };
@@ -108,6 +109,153 @@ fn chmod_rw(p: &Path) {
     }
 }
 
+fn assert_rejects_invalid_repo_snapshots(
+    variant: &ResticVariant,
+    r: &DaemonRig,
+    fx: &LocalBackupFixture,
+    tmp: &Path,
+    valid_id: &str,
+) {
+    let client = &r.daemon.client;
+    let dest_id = fx.dest.id.as_str();
+    let repo_dir = &fx.repo_dir;
+    let password = &fx.password;
+    let backup_id = fx.backup.id.as_str();
+    let foreign_src = tmp.join("foreign_src");
+    fs::create_dir_all(&foreign_src).unwrap();
+    fs::write(foreign_src.join("f.txt"), b"foreign").unwrap();
+    let backup_tag = format!("kestic:{backup_id}");
+    for extra_args in [
+        vec![],
+        vec!["--tag", "kestic:orphaned99"],
+        vec!["--tag", "kestic-meta:meta99"],
+        vec!["--tag", backup_tag.as_str(), "--tag", "kestic:dual99"],
+    ] {
+        let mut cmd = Command::new(&variant.bin);
+        cmd.arg("backup");
+        cmd.args(&extra_args);
+        cmd.arg(foreign_src.to_str().unwrap());
+        let out = cmd
+            .env("RESTIC_REPOSITORY", repo_dir)
+            .env("RESTIC_PASSWORD", password)
+            .env("RESTIC_CACHE_DIR", tmp.join("rcache"))
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+
+    let raw_out = Command::new(&variant.bin)
+        .args(["snapshots", "--json"])
+        .env("RESTIC_REPOSITORY", repo_dir)
+        .env("RESTIC_PASSWORD", password)
+        .env("RESTIC_CACHE_DIR", tmp.join("rcache"))
+        .output()
+        .expect("raw restic snapshots");
+    assert!(raw_out.status.success());
+    let raw_snaps: Vec<serde_json::Value> =
+        serde_json::from_slice(&raw_out.stdout).expect("parse snapshots json");
+    let find_by_tags = |required: &[&str]| -> String {
+        raw_snaps
+            .iter()
+            .find(|s| {
+                let tags: Vec<&str> = s["tags"]
+                    .as_array()
+                    .map_or_default(|a| a.iter().filter_map(serde_json::Value::as_str).collect());
+                required.iter().all(|r| tags.contains(r))
+            })
+            .and_then(|s| s["id"].as_str())
+            .map_or_else(
+                || panic!("missing snapshot with tags {required:?}: {raw_snaps:?}"),
+                str::to_owned,
+            )
+    };
+    let meta_id = find_by_tags(&["kestic-meta:meta99"]);
+    let dual_id = find_by_tags(&[backup_tag.as_str(), "kestic:dual99"]);
+    let unassigned_id = raw_snaps
+        .iter()
+        .find(|s| s["tags"].as_array().is_none_or(Vec::is_empty))
+        .and_then(|s| s["id"].as_str())
+        .map_or_else(
+            || panic!("missing untagged snapshot: {raw_snaps:?}"),
+            str::to_owned,
+        );
+    assert_ne!(meta_id, valid_id);
+    assert_ne!(dual_id, valid_id);
+
+    let dest_snaps = client
+        .list_destination_snapshots(dest_id)
+        .expect("ListDestinationSnapshots");
+    // Untagged + dual-tagged (no unique Kestic tag) both land in `unassigned`.
+    assert_eq!(dest_snaps.unassigned.len(), 2);
+    assert_eq!(dest_snaps.orphaned.len(), 1);
+
+    let forget_before = r.wrapper.of('S', "forget").len();
+    let prune_before = r.wrapper.of('S', "prune").len();
+    let bad_cases = [
+        (
+            "unassigned",
+            vec![unassigned_id],
+            "does not belong to a single configured backup",
+        ),
+        (
+            "orphaned",
+            vec![dest_snaps.orphaned[0].snapshots[0].id.clone()],
+            "does not belong to a single configured backup",
+        ),
+        ("meta", vec![meta_id.clone()], "metadata snapshot"),
+        (
+            "dual-tagged",
+            vec![dual_id.clone()],
+            "does not belong to a single configured backup",
+        ),
+        ("missing", vec!["0".repeat(64)], "not found on destination"),
+        (
+            "mixed-meta",
+            vec![valid_id.to_owned(), meta_id],
+            "metadata snapshot",
+        ),
+        (
+            "mixed-dual",
+            vec![valid_id.to_owned(), dual_id],
+            "does not belong to a single configured backup",
+        ),
+        (
+            "mixed-missing",
+            vec![valid_id.to_owned(), "0".repeat(64)],
+            "not found on destination",
+        ),
+    ];
+    for (label, batch, expected_substr) in bad_cases {
+        let p = client
+            .start_delete_snapshots_preview(dest_id, &batch)
+            .expect("preview starts");
+        let st = wait_for_preview_done(client, &p);
+        assert_eq!(st.state, "error", "{label}: expected error for {st:?}");
+        assert_eq!(
+            st.error_kind,
+            Some(ErrorKind::Unknown),
+            "{label}: unexpected error_kind for {st:?}"
+        );
+        assert!(
+            st.error_detail
+                .as_deref()
+                .is_some_and(|d| d.contains(expected_substr)),
+            "{label}: expected error_detail containing {expected_substr:?}, got {:?}",
+            st.error_detail
+        );
+    }
+    assert_eq!(
+        r.wrapper.of('S', "forget").len(),
+        forget_before,
+        "rejected delete previews must invoke 0 restic forget calls"
+    );
+    assert_eq!(
+        r.wrapper.of('S', "prune").len(),
+        prune_before,
+        "rejected delete previews must invoke 0 restic prune calls"
+    );
+}
+
 /// AC-M7-385-1: rejects invalid/1001/meta/foreign/orphaned/missing IDs, unknown dest (NotFound),
 /// read_only (ReadOnlyDestination), supports reassigned backups, and never passes `--unsafe-allow-remove-all`.
 #[test]
@@ -139,6 +287,8 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
             assert_dbus_error_name(&err_nf, "net.daester.Kestic.Error.NotFound");
 
             // Empty list, empty string, uppercase hex, duplicates, leading `-flag`, >1000 IDs.
+            let sync_forget_before = r.wrapper.of('S', "forget").len();
+            let sync_prune_before = r.wrapper.of('S', "prune").len();
             let too_many: Vec<String> = (0..1001).map(|i| format!("{i:064x}")).collect();
             for bad_batch in [
                 vec![],
@@ -157,46 +307,20 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
                     .unwrap_err();
                 assert_dbus_error_name(&err_d, "net.daester.Kestic.Error.InvalidInput");
             }
+            assert_eq!(
+                r.wrapper.of('S', "forget").len(),
+                sync_forget_before,
+                "synchronous invalid delete batches must invoke 0 restic forget calls"
+            );
+            assert_eq!(
+                r.wrapper.of('S', "prune").len(),
+                sync_prune_before,
+                "synchronous invalid delete batches must invoke 0 restic prune calls"
+            );
 
-            // Foreign, orphaned, and metadata snapshots rejected in preview.
-            let foreign_src = tmp.join("foreign_src");
-            fs::create_dir_all(&foreign_src).unwrap();
-            fs::write(foreign_src.join("f.txt"), b"foreign").unwrap();
-            for extra_args in [
-                vec![],
-                vec!["--tag", "kestic:orphaned99"],
-                vec!["--tag", "kestic-meta:meta99"],
-            ] {
-                let mut cmd = Command::new(&variant.bin);
-                cmd.arg("backup");
-                cmd.args(&extra_args);
-                cmd.arg(foreign_src.to_str().unwrap());
-                let out = cmd
-                    .env("RESTIC_REPOSITORY", &fx.repo_dir)
-                    .env("RESTIC_PASSWORD", &fx.password)
-                    .env("RESTIC_CACHE_DIR", tmp.join("rcache"))
-                    .output()
-                    .unwrap();
-                assert!(out.status.success());
-            }
-
-            let dest_snaps = client
-                .list_destination_snapshots(dest_id)
-                .expect("ListDestinationSnapshots");
-            assert_eq!(dest_snaps.unassigned.len(), 1);
-            assert_eq!(dest_snaps.orphaned.len(), 1);
-            let bad_ids = [
-                dest_snaps.unassigned[0].id.clone(),
-                dest_snaps.orphaned[0].snapshots[0].id.clone(),
-                "0".repeat(64),
-            ];
-            for bad in bad_ids {
-                let p = client
-                    .start_delete_snapshots_preview(dest_id, &[bad])
-                    .expect("preview starts");
-                let st = wait_for_preview_done(client, &p);
-                assert_eq!(st.state, "error", "expected error for {st:?}");
-            }
+            // Foreign, orphaned, metadata, dual-tagged, and mixed batches rejected in preview.
+            let valid_for_check = ids[0].clone();
+            assert_rejects_invalid_repo_snapshots(&variant, &r, &fx, tmp, &valid_for_check);
 
             // Read-only destination rejected with ReadOnlyDestination on both preview and delete.
             #[cfg(unix)]

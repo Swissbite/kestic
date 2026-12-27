@@ -119,7 +119,7 @@ fn ac_m9_707_3_eject_rejects_toctou_destination_change() {
 /// `Some(true)` so already-mounted drives do not spuriously arm.
 #[test]
 fn ac_m9_706_4_non_arming_probe_preserves_edge_and_seq_while_startup_preserves_5c() {
-    use crate::service::DaemonRunConfig;
+    use crate::service::state::isolated_unit_run_config;
     use kestic_core::model::Source;
 
     let dir = tempfile::tempdir().expect("tempdir");
@@ -128,13 +128,7 @@ fn ac_m9_706_4_non_arming_probe_preserves_edge_and_seq_while_startup_preserves_5
     std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
     std::fs::create_dir_all(&src_dir).expect("mkdir src");
 
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        enable_scheduler: false,
-        enable_system_monitors: false,
-        ..Default::default()
-    };
+    let cfg = isolated_unit_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("dest");
     usb.is_removable = true;
@@ -240,21 +234,18 @@ fn ac_m9_706_4_non_arming_probe_preserves_edge_and_seq_while_startup_preserves_5
 #[test]
 fn ac_m9_706_1_probe_removable_for_run_rejects_unmounted_legacy_media() {
     use crate::service::DaemonRunConfig;
+    use crate::service::state::isolated_unit_run_config;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let mountinfo = "\
 20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
 25 20 0:23 / /run rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,mode=755\n";
     let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        enable_scheduler: false,
-        enable_system_monitors: false,
         mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState {
             mountinfo: mountinfo.to_string(),
             ..Default::default()
         }))),
-        ..Default::default()
+        ..isolated_unit_run_config(dir.path())
     };
     let core = DaemonCore::new(&cfg).expect("core");
     let shared = Arc::new(Mutex::new(core));
@@ -284,8 +275,8 @@ fn ac_m9_706_1_probe_removable_for_run_rejects_unmounted_legacy_media() {
 /// arming `OnConnect`.
 #[test]
 fn ac_m9_706_4_non_arming_disconnect_advances_seq_and_blocks_stale_arming_probe() {
-    use crate::service::DaemonRunConfig;
     use crate::service::destination::availability::collect_eligible_local_probes;
+    use crate::service::state::isolated_unit_run_config;
     use kestic_core::model::Source;
     use std::collections::HashMap;
 
@@ -295,13 +286,7 @@ fn ac_m9_706_4_non_arming_disconnect_advances_seq_and_blocks_stale_arming_probe(
     std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
     std::fs::create_dir_all(&src_dir).expect("mkdir src");
 
-    let cfg = DaemonRunConfig {
-        config_path: Some(dir.path().join("config.toml")),
-        state_dir: Some(dir.path().join("state")),
-        enable_scheduler: false,
-        enable_system_monitors: false,
-        ..Default::default()
-    };
+    let cfg = isolated_unit_run_config(dir.path());
     let mut core = DaemonCore::new(&cfg).expect("core");
     let mut usb = Destination::new("USB", DestinationKind::Local { path: repo_dir }).expect("dest");
     usb.is_removable = true;
