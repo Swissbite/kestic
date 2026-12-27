@@ -287,6 +287,8 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
             assert_dbus_error_name(&err_nf, "net.daester.Kestic.Error.NotFound");
 
             // Empty list, empty string, uppercase hex, duplicates, leading `-flag`, >1000 IDs.
+            let sync_forget_before = r.wrapper.of('S', "forget").len();
+            let sync_prune_before = r.wrapper.of('S', "prune").len();
             let too_many: Vec<String> = (0..1001).map(|i| format!("{i:064x}")).collect();
             for bad_batch in [
                 vec![],
@@ -305,6 +307,16 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
                     .unwrap_err();
                 assert_dbus_error_name(&err_d, "net.daester.Kestic.Error.InvalidInput");
             }
+            assert_eq!(
+                r.wrapper.of('S', "forget").len(),
+                sync_forget_before,
+                "synchronous invalid delete batches must invoke 0 restic forget calls"
+            );
+            assert_eq!(
+                r.wrapper.of('S', "prune").len(),
+                sync_prune_before,
+                "synchronous invalid delete batches must invoke 0 restic prune calls"
+            );
 
             // Foreign, orphaned, metadata, dual-tagged, and mixed batches rejected in preview.
             let valid_for_check = ids[0].clone();

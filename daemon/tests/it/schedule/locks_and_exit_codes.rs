@@ -1054,13 +1054,23 @@ fn assert_warning_maint_attempt(
         RunStatus::Warning,
         "run {expected_runs}: expected Warning status"
     );
+    let prune_cmd = last
+        .commands()
+        .iter()
+        .find(|c| c.args.iter().any(|a| a == "prune"))
+        .expect("attempt must have run prune");
     if expect_prune_ok {
-        let prune_cmd = last
-            .commands()
-            .iter()
-            .find(|c| c.args.iter().any(|a| a == "prune"))
-            .expect("phase 1 must have run prune");
         assert_eq!(prune_cmd.exit_code, 0, "phase 1: prune must succeed");
+    } else {
+        assert_eq!(
+            prune_cmd.exit_code, 1,
+            "phase 2: prune must hit append-only refusal"
+        );
+        assert_eq!(
+            last.error_kind(),
+            Some(kestic_i18n::codes::ErrorKind::AppendOnly),
+            "phase 2: expected ErrorKind::AppendOnly"
+        );
     }
     let hist = RunHistory::open(state_dir).expect("open history");
     let ds = hist

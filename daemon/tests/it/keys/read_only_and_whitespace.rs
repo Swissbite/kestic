@@ -8,6 +8,7 @@ use crate::common;
 
 use common::VersionDependent;
 use common::daemon_rig::{DaemonRig, TestDaemon, TestDaemonOpts, TickClock, spawn_test_daemon};
+use common::fakes::{NotificationCapture, notifications_for, start_fake_notifications};
 use common::fixtures::small_tree;
 use common::isolation::{
     ResticVariant, isolated_secret_store, latest_variant, restic_variants_all, run_isolated_test,
@@ -736,6 +737,7 @@ fn assert_read_only_write_methods_refused(
 fn assert_start_all_and_daily_slot_skip_read_only(
     client: &KesticClient,
     clock: &TickClock,
+    notif: &NotificationCapture,
     writable_backup_id: &BackupId,
     ro_backup_id: &BackupId,
     ro_id: &DestinationId,
@@ -785,6 +787,16 @@ fn assert_start_all_and_daily_slot_skip_read_only(
             .any(|r| r.destination_id() == ro_id),
         "AC-M6-06-10 (c): read-only backup must stay skipped when Daily 00:00 fires"
     );
+
+    // Advance to 2 missed Daily { 00:00 } slots for ro_backup (writable_backup has only 1 missed
+    // slot since 2026-12-02 00:05). Removing schedule.rs's read_only skip lets
+    // evaluate_single_backup_tick emit BackupOverdue even though runner.rs refuses the run.
+    clock.set(datetime!(2026-12-03 00:05:00 UTC));
+    clock.wait_ticks(3);
+    assert!(
+        notifications_for(notif, "BackupOverdue").is_empty(),
+        "AC-M6-06-10 (c): skipped read-only backup must not trigger BackupOverdue notifications"
+    );
 }
 
 /// AC-M6-06-10 (c): enforces `Error.ReadOnlyDestination` on all write D-Bus methods, skips
@@ -795,6 +807,7 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
         "ac_m6_06_10_read_only_enforcement_and_start_all_skip",
         "KESTIC_M6_06_10_ENFORCE_INNER",
         |root| {
+            let (_notif_conn, notif) = start_fake_notifications();
             let variant = latest_variant();
             let rig = start_rig(root, &variant, "S06B10E");
             let client = &rig.daemon.client;
@@ -902,6 +915,7 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
             assert_start_all_and_daily_slot_skip_read_only(
                 client,
                 &clock,
+                &notif,
                 &writable_fx.backup.id,
                 &ro_backup_id,
                 &ro_id,

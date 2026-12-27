@@ -1391,7 +1391,8 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 .as_str()
                 .to_string();
 
-            // Re-arm Exit 11 + exclusive lock before CancelRun races with release.
+            // Write an exclusive lock so release() hits exit 11 if it beats SIGTERM from CancelRun,
+            // and re-arm fail("backup", 11, ...) so any spurious post-cancel retry hits exit 11.
             rig.wrapper.fail("backup", 11, lock_err);
             kestic_test_support::repo_template::write_exclusive_lock(&repo_dir, &pw);
             rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
