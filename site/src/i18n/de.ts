@@ -343,8 +343,19 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         summary:
           "Sicherheitskorrektur für D-Bus-Abhängigkeit: aktualisiert Kestics D-Bus-Bibliothek (zbus) auf 6.9.0, um RUSTSEC-2026-0724 zu beheben und die lokale D-Bus-Verarbeitung zwischen Desktop-App und Hintergrunddienst abzusichern.",
       },
+      "v0.10.2": {
+        summary:
+          "Wartungs- und Zuverlässigkeitsverbesserungen: saubereres Beenden des Hintergrunddienstes, nicht blockierende Verbindungsprüfungen beim Entfernen eines Ziels, verschlankte interne Module sowie erweiterte automatisierte Tests für Backup-, Wiederherstellungs- und Desktop-Abläufe.",
+      },
     },
     milestones: [
+      {
+        id: "v0.10.2",
+        name: "Wartungs- und Zuverlässigkeitsverbesserungen",
+        scope:
+          "Saubereres Beenden des Hintergrunddienstes, nicht blockierende Verbindungsprüfungen beim Entfernen eines Ziels, verschlankte interne Module sowie erweiterte automatisierte Tests für Backup-, Wiederherstellungs- und Desktop-Abläufe.",
+        state: "erledigt",
+      },
       {
         id: "v0.10.1",
         name: "Sicherheitskorrektur für D-Bus-Abhängigkeit",
