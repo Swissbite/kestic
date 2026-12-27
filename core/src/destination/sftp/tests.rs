@@ -600,6 +600,119 @@ fn sftp_args_quote_paths_with_spaces_for_restic_and_ssh() {
     assert!(sftp_args(&expanded).is_err(), "ssh expands % in the path");
 }
 
+/// M1-Q1: crate-internal SFTP ssh command builders (`sftp_ssh_args`, `ssh_config_args`,
+/// `sftp_args`) enforce explicit `UserKnownHostsFile`, all strict ssh options, and optional
+/// isolated test `ssh_config` (`-F` + `-o IdentitiesOnly=yes`).
+fn assert_strict_ssh_option_tokens(tokens: &[String], ctx: &str) {
+    for strict in [
+        "StrictHostKeyChecking=yes",
+        "UpdateHostKeys=no",
+        "BatchMode=yes",
+        "ConnectTimeout=10",
+    ] {
+        assert!(
+            tokens.windows(2).any(|w| w[0] == "-o" && w[1] == strict),
+            "{ctx}: missing strict option {strict} in {tokens:?}"
+        );
+    }
+}
+
+#[test]
+fn ac_m1_q1_sftp_ssh_args_and_sftp_args_enforce_known_hosts_and_test_config() {
+    let prod_paths = KnownHostsPaths {
+        kestic: PathBuf::from("/home/a b/.local/share/kestic/known_hosts"),
+        user: PathBuf::from("/home/a b/.ssh/known_hosts"),
+        system: PathBuf::from("/etc/ssh/ssh_known_hosts"),
+        ssh_config: None,
+    };
+
+    assert!(ssh_config_args(None).is_empty());
+    let prod_ssh_args = sftp_ssh_args("nas.local", 2222, "anna", &prod_paths);
+    let expected_kh = "UserKnownHostsFile=\"/home/a b/.local/share/kestic/known_hosts\" \"/home/a b/.ssh/known_hosts\"";
+    assert_eq!(
+        &prod_ssh_args[..2],
+        &["-o", expected_kh],
+        "production sftp_ssh_args must start with -o UserKnownHostsFile"
+    );
+    assert!(!prod_ssh_args.iter().any(|a| a == "-F"));
+    assert!(!prod_ssh_args.iter().any(|a| a == "IdentitiesOnly=yes"));
+    assert_strict_ssh_option_tokens(&prod_ssh_args, "prod sftp_ssh_args");
+    assert_eq!(
+        &prod_ssh_args[prod_ssh_args.len() - 8..],
+        &["-p", "2222", "-l", "anna", "-s", "--", "nas.local", "sftp"]
+    );
+
+    let prod_sftp_args = sftp_args(&prod_paths).expect("prod sftp_args");
+    let prod_sftp_tokens = shlex::split(&prod_sftp_args).expect("shlex::split prod sftp_args");
+    assert!(!prod_sftp_tokens.iter().any(|t| t == "-F"));
+    assert!(!prod_sftp_tokens.iter().any(|t| t == "IdentitiesOnly=yes"));
+    assert!(
+        prod_sftp_tokens
+            .windows(2)
+            .any(|w| w[0] == "-o" && w[1] == expected_kh),
+        "prod sftp_args missing -o UserKnownHostsFile: {prod_sftp_tokens:?}"
+    );
+    assert_strict_ssh_option_tokens(&prod_sftp_tokens, "prod sftp_args");
+
+    let spaced_cfg = Path::new("/tmp/my ssh config/config");
+    let test_paths = prod_paths.with_ssh_config(Some(spaced_cfg));
+    assert_eq!(
+        ssh_config_args(Some(spaced_cfg)),
+        vec![
+            "-F",
+            "/tmp/my ssh config/config",
+            "-o",
+            "IdentitiesOnly=yes",
+        ]
+    );
+    let test_ssh_args = sftp_ssh_args("nas.local", 22, "anna", &test_paths);
+    assert_eq!(
+        &test_ssh_args[..6],
+        &[
+            "-F",
+            "/tmp/my ssh config/config",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            expected_kh,
+        ]
+    );
+    assert_strict_ssh_option_tokens(&test_ssh_args, "test sftp_ssh_args");
+
+    let test_sftp_args = sftp_args(&test_paths).expect("test sftp_args");
+    let test_sftp_tokens = shlex::split(&test_sftp_args).expect("shlex::split test sftp_args");
+    assert_eq!(
+        &test_sftp_tokens[..6],
+        &[
+            "-F",
+            "/tmp/my ssh config/config",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            expected_kh,
+        ]
+    );
+    assert_strict_ssh_option_tokens(&test_sftp_tokens, "test sftp_args");
+
+    for bad_cfg in [
+        Path::new("/tmp/o'brien/ssh_config"),
+        Path::new("/tmp/a\"b/ssh_config"),
+        Path::new("/tmp/a\\b/ssh_config"),
+        Path::new("/tmp/a%hb/ssh_config"),
+        Path::new("/tmp/a$HOME/ssh_config"),
+        Path::new("/tmp/a\nb/ssh_config"),
+    ] {
+        let bad_paths = test_paths.clone().with_ssh_config(Some(bad_cfg));
+        assert!(
+            matches!(
+                sftp_args(&bad_paths),
+                Err(KnownHostsPathError::Unquotable(_))
+            ),
+            "expected Unquotable for {bad_cfg:?}"
+        );
+    }
+}
+
 #[test]
 fn ssh_lines_in_restic_output_name_the_failure() {
     let rejected = "subprocess ssh: anna@127.0.0.1: Permission denied (publickey).\n\

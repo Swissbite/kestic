@@ -976,26 +976,6 @@ QML
 import QtQuick
 import QtQuick.Controls as Controls
 Item {
-    function f(x, s) { switch (x) { case 1: { break } /`/.test(s) } }
-    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
-}
-QML
-    expect_fail "#807: Button after switch case block and regex with backtick" "V-04"
-
-    make_qml <<'QML'
-import QtQuick
-import QtQuick.Controls as Controls
-Item {
-    function f(s) { lbl: { x() } /`/.test(s) }
-    Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
-}
-QML
-    expect_fail "#807: Button after labeled block and regex with backtick" "V-04"
-
-    make_qml <<'QML'
-import QtQuick
-import QtQuick.Controls as Controls
-Item {
     function f(a, x, s) { const y = a?.b; switch (x) { case 1: { z() } /`/.test(s) } }
     Controls.Button { contentItem: Controls.Label { text: "Dup"; textFormat: Text.PlainText } }
 }

@@ -698,11 +698,47 @@ fn ac_m6_03_6_b_new_key_proven_first() {
     let flow = rig.flow();
     let renewed = renew(&flow).expect("renewed");
     remove_old(&flow, &renewed, &id(2), &old_kit_role()).expect("K1 removed");
-    let proofs = position(&rig, |c| c.cmd == "snapshots" && c.argv.contains(&id(10)));
-    let removes = position(&rig, |c| c.cmd == "key remove");
+    let calls = rig.calls();
+    let proofs: Vec<usize> = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.cmd == "snapshots"
+                && c.argv
+                    .windows(2)
+                    .any(|w| w[0] == "--key-hint" && w[1] == id(10))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let removes: Vec<usize> = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.cmd == "key remove")
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!proofs.is_empty(), "(b) a snapshots proof with K2");
+    assert_eq!(removes.len(), 1, "(b) one key remove");
     assert!(
-        proofs.first() < removes.first(),
+        proofs[0] < removes[0],
         "(b) snapshots with K2 before key remove"
+    );
+    let proof_call = &calls[proofs[0]];
+    assert!(
+        proof_call.argv.iter().any(|a| a == "--password-file"),
+        "(b) proof must authenticate with --password-file for K2, got {:?}",
+        proof_call.argv
+    );
+    assert!(
+        !proof_call.env.contains_key("RESTIC_PASSWORD_COMMAND"),
+        "(b) proof must not use RESTIC_PASSWORD_COMMAND (old password)"
+    );
+    assert!(
+        !proof_call.env.contains_key("RESTIC_PASSWORD"),
+        "(b) proof must not inherit RESTIC_PASSWORD"
+    );
+    assert!(
+        !proof_call.env.contains_key("RESTIC_PASSWORD_FILE"),
+        "(b) proof must not inherit RESTIC_PASSWORD_FILE"
     );
 
     let rig = rig_with_old_kit();
