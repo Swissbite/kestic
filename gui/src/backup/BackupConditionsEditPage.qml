@@ -23,6 +23,10 @@ EditorPage {
     property bool skipOnMetered: false
     property var allowedNetworks: []
     property var knownNetworks: []
+    property int _knownNetworksPending: 0
+    property bool _knownNetworksLoaded: false
+    readonly property bool knownNetworksLoaded: _knownNetworksLoaded
+    readonly property bool knownNetworksLoading: _knownNetworksPending > 0
     // Network conditions only apply to network destinations, not to a local folder or drive.
     readonly property bool networkDestination: {
         var dest = initialData ? rootWindow.findDestinationData(initialData.destinationId) : null;
@@ -59,7 +63,14 @@ EditorPage {
 
     // Asks the daemon for the known networks; the list fills in once it has answered.
     function loadKnownNetworks() {
-        page.callDaemon(appBackend.listKnownNetworksJson(), function(ok, json) {
+        var request = appBackend.listKnownNetworksJson();
+        if (request > 0) {
+            _knownNetworksPending += 1;
+        }
+        page.callDaemon(request, function(ok, json) {
+            if (request > 0) {
+                _knownNetworksPending = Math.max(0, _knownNetworksPending - 1);
+            }
             var list = rootWindow.parseJsonOr(json, []);
             var merged = list.slice();
             for (var i = 0; i < allowedNetworks.length; ++i) {
@@ -68,6 +79,9 @@ EditorPage {
                 }
             }
             knownNetworks = merged;
+            if (_knownNetworksPending === 0) {
+                _knownNetworksLoaded = true;
+            }
         });
     }
 

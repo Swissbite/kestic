@@ -26,11 +26,12 @@ namespace kestic::smoke {
 namespace {
 
 // Shared validation check for destination forms (`wizDest` wizard step 2 or `destEdit` edit page):
-// first enters an allowed value and asserts `detailsValid`, `Test Connection`, and `locked`
-// (Next/Save) are enabled (on the edit page, ensuring `dirty` and `needsVerification` are true and
-// setting `connectionVerified = true` after the edit since `onTextChanged` resets it); then enters
-// the rejected value and asserts the error message, `detailsValid == false`, `Test Connection`
-// disabled, and `locked` disabled (on the edit page, also while `connectionAccepted == true`).
+// on the edit page, first sets `connectionVerified = true` and asserts editing to an allowed value
+// resets both `connectionVerified` and `connectionAccepted` to `false`, then checks `detailsValid`,
+// `Test Connection`, and re-verifies before checking `Save`; then enters the rejected value (after
+// ensuring `connectionVerified` is `true` on the edit page), asserts editing resets verification
+// again, checks the error message, `detailsValid == false`, `Test Connection` disabled, and
+// `locked` disabled (on the edit page, also while `connectionAccepted == true`).
 int check_rejected_destination_field(QQuickWindow* w, const char* page, QObject* locked,
     const char* field_name, const char* error_name, const char* test_name,
     const QString& allowed_value, const QString& rejected_value, const QString& message) {
@@ -43,7 +44,20 @@ int check_rejected_destination_field(QQuickWindow* w, const char* page, QObject*
     CHECK(locked != nullptr, "«Next» or «Save» action missing");
 
     const bool is_edit_page = QLatin1String(page) == QLatin1String("destinationEditPage");
+    if (is_edit_page) {
+        CHECK(field->property("text").toString() != allowed_value,
+            "allowed_value must differ from current edit-page field value");
+        draft->setProperty("connectionVerified", true);
+        CHECK(draft->property("connectionVerified").toBool(),
+            "could not set connectionVerified true before allowed edit");
+    }
     field->setProperty("text", allowed_value);
+    if (is_edit_page) {
+        CHECK(wait_until([&] { return !draft->property("connectionVerified").toBool(); }, 2000),
+            "editing destination field to allowed value did not reset connectionVerified");
+        CHECK(!draft->property("connectionAccepted").toBool(),
+            "editing destination field to allowed value did not reset connectionAccepted");
+    }
     CHECK(wait_until([&] { return draft->property("detailsValid").toBool(); }, 2000),
         "destDraft.detailsValid is false for allowed value");
     CHECK(wait_until([&] { return test->isEnabled(); }, 2000),
@@ -55,6 +69,8 @@ int check_rejected_destination_field(QQuickWindow* w, const char* page, QObject*
             "edit page must require verification for distinct allowed value");
         CHECK(draft->property("testNote").toString().isEmpty(),
             "destDraft.testNote must be empty before verifying allowed value");
+        CHECK(!locked->property("enabled").toBool(),
+            "«Save» must stay disabled until allowed edit is verified");
         draft->setProperty("connectionVerified", true);
         CHECK(wait_until([&] { return draft->property("connectionAccepted").toBool(); }, 2000),
             "destDraft.connectionAccepted did not become true for allowed value");
@@ -62,7 +78,17 @@ int check_rejected_destination_field(QQuickWindow* w, const char* page, QObject*
     CHECK(wait_until([&] { return locked->property("enabled").toBool(); }, 2000),
         "«Next» or «Save» not enabled for allowed value before entering rejected value");
 
+    if (is_edit_page) {
+        CHECK(draft->property("connectionVerified").toBool(),
+            "connectionVerified must be true immediately before rejected edit");
+    }
     field->setProperty("text", rejected_value);
+    if (is_edit_page) {
+        CHECK(wait_until([&] { return !draft->property("connectionVerified").toBool(); }, 2000),
+            "editing destination field to rejected value did not reset connectionVerified");
+        CHECK(!draft->property("connectionAccepted").toBool(),
+            "editing destination field to rejected value did not reset connectionAccepted");
+    }
     QQuickItem* error = lookup(w, error_name);
     CHECK(wait_until([&] { return error && error->isVisible(); }, 2000),
         "(a) no validation message below the field");

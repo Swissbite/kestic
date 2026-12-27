@@ -45,7 +45,9 @@ void retention_edit_and_preview(const M2Scene& s, const QString& bid) {
     QObject* unsaved_dlg = child_object(window, "unsavedRetentionDialog");
     press_until(window, Qt::Key_Escape, [&] { return is_open(unsaved_dlg); }, 1000);
     SMOKE_CHECK_OPENED("M2", unsaved_dlg, "dirty Escape did not open unsavedRetentionDialog");
-    press_until(window, Qt::Key_Escape, [&] { return is_closed(unsaved_dlg); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return is_closed(unsaved_dlg); }, 1000),
+        "Escape did not close unsavedRetentionDialog");
+    SMOKE_CHECK_CLOSED("M2", unsaved_dlg, "unsavedRetentionDialog still open after Escape");
 
     // AC-M2-06-2: Open Retention Preview page.
     QObject* prev_act = child_object(window, "previewRetentionAction");
@@ -106,15 +108,20 @@ void retention_command_and_save(const M2Scene& s) {
     SMOKE_CHECK("M2", shown_cmd.contains(QStringLiteral("kestic secret get ")) && !shown_cmd.contains(QStringLiteral("<snapshot-id>")),
         QStringLiteral("retention command missing the password helper or unexpectedly includes snapshot removal: '%1'").arg(shown_cmd));
     QObject* cmd_dialog = child_object(window, "showCommandDialog");
-    wait_until([&] { return is_open(cmd_dialog); }, 1000);
+    SMOKE_CHECK("M2", wait_until([&] { return is_open(cmd_dialog); }, 1000),
+        "showCommandDialog did not open");
     QString command_shot = s.out_path;
     command_shot.replace(QStringLiteral(".png"), QStringLiteral("-command.png"));
     SMOKE_CHECK("M2", save_screenshot(window, command_shot), "could not save the command dialog screenshot");
     if (cmd_dialog) {
         QMetaObject::invokeMethod(cmd_dialog, "close");
+        SMOKE_CHECK("M2", wait_until([&] { return is_closed(cmd_dialog); }, 1000),
+            "showCommandDialog did not close");
+        SMOKE_CHECK_CLOSED("M2", cmd_dialog, "showCommandDialog still open after close");
     }
 
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupPreviewPage"); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupPreviewPage"); }, 1000),
+        "Escape did not close backupPreviewPage");
     QQuickItem* ret_page = child_item(window, "backupRetentionPage");
     QObject* save_act = child_object(window, "saveRetentionAction");
     SMOKE_CHECK("M2", save_act, "saveRetentionAction missing");
@@ -137,15 +144,17 @@ void retention_command_and_save(const M2Scene& s) {
             QStringLiteral("unexpected entry in the confirmation list: '%1'").arg(entry));
     }
     trigger(confirm_act);
-    wait_until([ret_page, confirm_dlg] {
+    SMOKE_CHECK("M2", wait_until([ret_page, confirm_dlg] {
         return !ret_page->property("dirty").toBool() && is_closed(confirm_dlg);
-    }, 15000);
+    }, 15000), "confirmRetentionRemoveDialog did not finish saving and close");
+    SMOKE_CHECK_CLOSED("M2", confirm_dlg, "confirmRetentionRemoveDialog still open after confirming save");
     SMOKE_CHECK("M2", !ret_page->property("dirty").toBool(), "retention rules still dirty after confirming save");
 
     // AC-M2-06-5 (0-snapshot removal clause): saving policy that removes 0 snapshots saves immediately without confirmation dialog.
     ret_page->setProperty("keepLastNum", 5);
     QMetaObject::invokeMethod(ret_page, "onFieldEdited");
-    wait_until([&] { return ret_page->property("dirty").toBool(); }, 1000);
+    SMOKE_CHECK("M2", wait_until([&] { return ret_page->property("dirty").toBool(); }, 1000),
+        "BackupRetentionPage did not become dirty after setting keepLastNum=5");
     trigger(save_act);
     wait_until([&] { return !ret_page->property("saveBusy").toBool() && !ret_page->property("dirty").toBool(); }, 6000);
     SMOKE_CHECK_CLOSED("M2", confirm_dlg, "confirmRetentionRemoveDialog must NOT open when 0 snapshots would be removed");
@@ -253,7 +262,8 @@ void scene_keyboard_nav(const M2Scene& s) {
     press_tab(window);
     SMOKE_CHECK3("M2", excl_area, window->activeFocusItem() != excl_area, excl_area->property("text").toString() == before_txt,
         "Tab trapped or inserted character inside excludesTextArea");
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000),
+        "Escape did not close backupExcludesEditPage");
 
     QMetaObject::invokeMethod(window, "openBackupRetentionPage", Q_ARG(QVariant, bid));
     wait_until([&] { return child_item(window, "backupRetentionPage") != nullptr; }, 2000);
@@ -331,7 +341,9 @@ void scene_exit3_unreadable_and_add_exclude(const M2Scene& s) {
     SMOKE_CHECK("M2", wait_until([&] { return dlg->property("visible").toBool(); }, 10000),
         "Enter on an unreadable file asks to add it to the exclude rules");
     QMetaObject::invokeMethod(dlg, "reject");
-    wait_until([&] { return is_closed(dlg); }, 600);
+    SMOKE_CHECK("M2", wait_until([&] { return is_closed(dlg); }, 600),
+        "addExcludePromptDialog did not close after reject");
+    SMOKE_CHECK_CLOSED("M2", dlg, "addExcludePromptDialog still open after reject");
     smoke_finish("M2", s.warnings.get());
 }
 
@@ -599,7 +611,8 @@ void scene_drive_unmounted_nested_and_full_config(const M2Scene& s) {
 
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before BackupSourceEditPage closes");
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
+    SMOKE_CHECK("M2", press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000),
+        "Escape did not close backupSourceEditPage");
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before BackupFullConfigPage opens");
     if (!check_full_config_page(s, nested_bid)) {

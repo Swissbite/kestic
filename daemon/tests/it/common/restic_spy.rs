@@ -86,7 +86,7 @@ fi
 # a SIGTERM while it prints or waits is logged like one during the real call. A call held with
 # its lock starts the real restic instead (below).
 if [ -n "$sub" ] && [ -f "$HOLD.$sub" ] && [ ! -f "$HOLD.$sub.locked" ]; then
-  trap 'echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub 143" >> "$LOG"; exit 143' TERM INT
+  trap 'if [ -f "$HOLD.$sub.sigterm_exit" ]; then [ -f "$HOLD.$sub.sigterm_stderr" ] && cat "$HOLD.$sub.sigterm_stderr" >&2; code=$(cat "$HOLD.$sub.sigterm_exit"); echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub $code" >> "$LOG"; exit "$code"; fi; echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub 143" >> "$LOG"; exit 143' TERM INT
   touch "$HOLD.$sub.armed"
   if [ -f "$HOLD.$sub.stderr" ]; then
     cat "$HOLD.$sub.stderr" >&2
@@ -172,6 +172,21 @@ exit $code
     /// Lets calls of restic subcommand `sub` run normally again.
     pub fn clear_fail(&self, sub: &str) {
         fs::remove_file(self.fail_marker(sub)).expect("remove failure marker");
+    }
+
+    /// Makes a held call of `sub` print `stderr` and exit with `code` when it receives `SIGTERM`,
+    /// until [`Self::release`].
+    pub fn fail_on_sigterm(&self, sub: &str, code: i32, stderr: &str) {
+        fs::write(
+            PathBuf::from(format!("{}.{sub}.sigterm_stderr", self.hold.display())),
+            format!("{stderr}\n"),
+        )
+        .expect("write sigterm stderr");
+        fs::write(
+            PathBuf::from(format!("{}.{sub}.sigterm_exit", self.hold.display())),
+            code.to_string(),
+        )
+        .expect("write sigterm exit");
     }
 
     fn hold_marker(&self, sub: &str) -> PathBuf {
@@ -278,6 +293,8 @@ exit $code
             "linger",
             "child",
             "armed",
+            "sigterm_exit",
+            "sigterm_stderr",
         ] {
             let _ = fs::remove_file(PathBuf::from(format!(
                 "{}.{sub}.{kind}",

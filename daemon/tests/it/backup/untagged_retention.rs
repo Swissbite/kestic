@@ -163,6 +163,127 @@ fn seed_same_group_snapshots(
     (kestic_id, meta_id, untagged_ids)
 }
 
+fn assert_disabled_untagged_maintenance(
+    client: &kestic_daemon::dbus_api::KesticClient,
+    restic_bin: &Path,
+    repo_dir: &Path,
+    password: &str,
+    dest_id: &str,
+    untagged_ids: &[String],
+    expected_all: &BTreeSet<String>,
+) {
+    let m1 = client
+        .run_destination_maintenance(dest_id)
+        .expect("maint disabled");
+    let m1_run = wait_for_run_finished(client, &m1, TIMEOUT);
+    assert_eq!(m1_run.status(), RunStatus::Ok);
+    assert!(
+        !m1_run
+            .commands()
+            .iter()
+            .any(|c| c.args.iter().any(|a| a == "forget")),
+        "disabled maintenance must run no forget command: {:?}",
+        m1_run.commands()
+    );
+    assert!(
+        !m1_run
+            .commands()
+            .iter()
+            .any(|c| c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])),
+        "disabled maintenance must not pass --group-by host,paths"
+    );
+    assert!(
+        m1_run
+            .commands()
+            .iter()
+            .any(|c| c.args.iter().any(|a| a == "prune")),
+        "disabled maintenance must still run prune"
+    );
+    let ids_after_m1: BTreeSet<String> = list_raw_snapshots(restic_bin, repo_dir, password)
+        .into_iter()
+        .map(|s| s["id"].as_str().expect("id").to_owned())
+        .collect();
+    assert_eq!(&ids_after_m1, expected_all, "(a) m1 must keep all 5 IDs");
+    let listed_before = client
+        .list_destination_snapshots(dest_id)
+        .expect("list before");
+    assert_eq!(listed_before.unassigned.len(), 3);
+    let unassigned_before: BTreeSet<String> = listed_before
+        .unassigned
+        .iter()
+        .map(|s| s.id.as_str().to_owned())
+        .collect();
+    let expected_unassigned_before: BTreeSet<String> = untagged_ids.iter().cloned().collect();
+    assert_eq!(
+        unassigned_before, expected_unassigned_before,
+        "(a) listed_before.unassigned must match the exact 3 untagged snapshot IDs"
+    );
+}
+
+fn assert_enabled_untagged_maintenance_commands(
+    m2_run: &kestic_core::model::Run,
+    untagged_ids: &[String],
+) {
+    let cmds = m2_run.commands();
+    let plan_indices: Vec<usize> = cmds
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.args.iter().any(|a| a == "forget")
+                && c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])
+                && c.args.iter().any(|a| a == "--dry-run")
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(plan_indices.len(), 1, "expected 1 untagged plan: {cmds:?}");
+    let plan_args = &cmds[plan_indices[0]].args;
+    assert!(
+        plan_args.iter().any(|a| a == "--no-lock"),
+        "untagged plan must pass --no-lock: {plan_args:?}"
+    );
+    assert!(
+        !plan_args.windows(2).any(|w| w == ["--group-by", "tags"]),
+        "untagged plan must never pass --group-by tags: {plan_args:?}"
+    );
+    assert!(
+        !plan_args.iter().any(|a| a == "--unsafe-allow-remove-all"),
+        "untagged plan must never pass --unsafe-allow-remove-all: {plan_args:?}"
+    );
+
+    let forget_indices: Vec<usize> = cmds
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.args.iter().any(|a| a == "forget") && !c.args.iter().any(|a| a == "--dry-run")
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(forget_indices.len(), 1, "expected 1 forget call: {cmds:?}");
+    let forgotten_ids: BTreeSet<String> = collect_hex_ids(&cmds[forget_indices[0]].args)
+        .into_iter()
+        .collect();
+    let expected_removed: BTreeSet<String> = untagged_ids[..2].iter().cloned().collect();
+    assert_eq!(
+        forgotten_ids, expected_removed,
+        "(a),(c) forget must remove strictly the 2 older untagged IDs"
+    );
+
+    let prune_indices: Vec<usize> = cmds
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.args.iter().any(|a| a == "prune"))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(prune_indices.len(), 1, "expected 1 prune call: {cmds:?}");
+    assert!(
+        plan_indices[0] < forget_indices[0] && forget_indices[0] < prune_indices[0],
+        "(a) strict order plan < forget < prune violated: plan={}, forget={}, prune={}",
+        plan_indices[0],
+        forget_indices[0],
+        prune_indices[0]
+    );
+}
+
 /// AC-M8-547-3 (a), (c): With `kestic:*`, `kestic-meta:*`, and 3 untagged snapshots in the SAME
 /// `(host, paths)` group (tagged snapshots older than all untagged), disabled maintenance runs no
 /// untagged `forget` and preserves all 5 IDs, while enabled maintenance (`keep_last = 1`) plans
@@ -196,39 +317,15 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                 .collect();
 
             // (a) Default disabled: no forget or --group-by host,paths; prune runs; all 5 IDs stay.
-            let m1 = client
-                .run_destination_maintenance(dest_id)
-                .expect("maint disabled");
-            let m1_run = wait_for_run_finished(client, &m1, TIMEOUT);
-            assert_eq!(m1_run.status(), RunStatus::Ok);
-            assert!(
-                !m1_run
-                    .commands()
-                    .iter()
-                    .any(|c| c.args.iter().any(|a| a == "forget")),
-                "disabled maintenance must run no forget command: {:?}",
-                m1_run.commands()
+            assert_disabled_untagged_maintenance(
+                client,
+                restic_bin,
+                &fx.repo_dir,
+                &fx.password,
+                dest_id,
+                &untagged_ids,
+                &expected_all,
             );
-            assert!(
-                !m1_run
-                    .commands()
-                    .iter()
-                    .any(|c| c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])),
-                "disabled maintenance must not pass --group-by host,paths"
-            );
-            assert!(
-                m1_run
-                    .commands()
-                    .iter()
-                    .any(|c| c.args.iter().any(|a| a == "prune")),
-                "disabled maintenance must still run prune"
-            );
-            let ids_after_m1: BTreeSet<String> =
-                list_raw_snapshots(restic_bin, &fx.repo_dir, &fx.password)
-                    .into_iter()
-                    .map(|s| s["id"].as_str().expect("id").to_owned())
-                    .collect();
-            assert_eq!(ids_after_m1, expected_all, "(a) m1 must keep all 5 IDs");
 
             // (b)/(c) Enable opt-in untagged retention with keep_last = 1.
             let cfg = UntaggedRetentionConfig {
@@ -248,65 +345,7 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                 .expect("maint enabled");
             let m2_run = wait_for_run_finished(client, &m2, TIMEOUT);
             assert_eq!(m2_run.status(), RunStatus::Ok);
-
-            let cmds = m2_run.commands();
-            let plan_indices: Vec<usize> = cmds
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| {
-                    c.args.iter().any(|a| a == "forget")
-                        && c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])
-                        && c.args.iter().any(|a| a == "--dry-run")
-                })
-                .map(|(i, _)| i)
-                .collect();
-            assert_eq!(plan_indices.len(), 1, "expected 1 untagged plan: {cmds:?}");
-            let plan_args = &cmds[plan_indices[0]].args;
-            assert!(
-                plan_args.iter().any(|a| a == "--no-lock"),
-                "untagged plan must pass --no-lock: {plan_args:?}"
-            );
-            assert!(
-                !plan_args.windows(2).any(|w| w == ["--group-by", "tags"]),
-                "untagged plan must never pass --group-by tags: {plan_args:?}"
-            );
-            assert!(
-                !plan_args.iter().any(|a| a == "--unsafe-allow-remove-all"),
-                "untagged plan must never pass --unsafe-allow-remove-all: {plan_args:?}"
-            );
-
-            let forget_indices: Vec<usize> = cmds
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| {
-                    c.args.iter().any(|a| a == "forget") && !c.args.iter().any(|a| a == "--dry-run")
-                })
-                .map(|(i, _)| i)
-                .collect();
-            assert_eq!(forget_indices.len(), 1, "expected 1 forget call: {cmds:?}");
-            let forgotten_ids: BTreeSet<String> = collect_hex_ids(&cmds[forget_indices[0]].args)
-                .into_iter()
-                .collect();
-            let expected_removed: BTreeSet<String> = untagged_ids[..2].iter().cloned().collect();
-            assert_eq!(
-                forgotten_ids, expected_removed,
-                "(a),(c) forget must remove strictly the 2 older untagged IDs"
-            );
-
-            let prune_indices: Vec<usize> = cmds
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.args.iter().any(|a| a == "prune"))
-                .map(|(i, _)| i)
-                .collect();
-            assert_eq!(prune_indices.len(), 1, "expected 1 prune call: {cmds:?}");
-            assert!(
-                plan_indices[0] < forget_indices[0] && forget_indices[0] < prune_indices[0],
-                "(a) strict order plan < forget < prune violated: plan={}, forget={}, prune={}",
-                plan_indices[0],
-                forget_indices[0],
-                prune_indices[0]
-            );
+            assert_enabled_untagged_maintenance_commands(&m2_run, &untagged_ids);
 
             // (c) Exactly kestic_id, meta_id, and newest untagged snapshot remain.
             let expected_kept: BTreeSet<String> = [kestic_id, meta_id, untagged_ids[2].clone()]
@@ -325,6 +364,11 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                 .list_destination_snapshots(dest_id)
                 .expect("list after");
             assert_eq!(listed_after.unassigned.len(), 1);
+            assert_eq!(
+                listed_after.unassigned[0].id.as_str(),
+                untagged_ids[2].as_str(),
+                "(c) listed_after.unassigned must keep only the newest untagged snapshot ID"
+            );
             let backup_snaps = client
                 .list_backup_snapshots(fx.backup.id.as_str())
                 .expect("backup snaps");

@@ -18,13 +18,13 @@ use common::fixtures::connect_local_repo;
 use common::isolation::latest_variant;
 use common::run_isolated_test;
 use common::state_wait::{
-    KesticSignalCollector, assert_dbus_error_name, backup_summary, dest_summary, has_open_fd_for,
-    wait_for_backoff_attempt, wait_for_run_finished, wait_for_state,
+    CapturedKesticSignal, KesticSignalCollector, assert_dbus_error_name, backup_summary,
+    dest_summary, has_open_fd_for, wait_for_backoff_attempt, wait_for_run_finished, wait_for_state,
 };
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, KeepCount, RetentionPolicy,
-    RunKind, RunStatus, Schedule, Source, TimeOfDay,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, KeepCount, PendingReason,
+    RetentionPolicy, Run, RunKind, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::restore::RestoreTarget;
 use kestic_daemon::dbus_api::{
@@ -1269,7 +1269,13 @@ fn ac_m9_706_4_non_mount_claim_release_drains_removable_reprobe_pending() {
     );
 }
 
-fn assert_exit11_backoff_schedule(rig: &DaemonRig, fakes: &StdFakes, backup_id: &BackupId) {
+fn assert_exit11_backoff_schedule(
+    rig: &DaemonRig,
+    fakes: &StdFakes,
+    signals: &KesticSignalCollector,
+    backup_id: &BackupId,
+) {
+    let mut seen_run_ids = std::collections::BTreeSet::new();
     for (attempt, wait_mins) in [(1u32, 5u64), (2, 15), (3, 60)] {
         wait_for_backoff_attempt(
             &rig.daemon.state_dir,
@@ -1277,6 +1283,25 @@ fn assert_exit11_backoff_schedule(rig: &DaemonRig, fakes: &StdFakes, backup_id: 
             attempt,
             Duration::from_secs(20),
         );
+        let match_backoff = |sig: &CapturedKesticSignal| -> Option<String> {
+            let CapturedKesticSignal::RunUpdated(json) = sig else {
+                return None;
+            };
+            let run = serde_json::from_str::<Run>(json).ok()?;
+            (run.backup_id() == Some(backup_id)
+                && run.finished_at().is_some()
+                && run.pending_reason() == Some(PendingReason::Backoff)
+                && !seen_run_ids.contains(run.id().as_str()))
+            .then(|| run.id().as_str().to_owned())
+        };
+        let captured = signals.wait_until(Duration::from_secs(10), |sigs| {
+            sigs.iter().any(|sig| match_backoff(sig).is_some())
+        });
+        let run_id = captured
+            .iter()
+            .find_map(match_backoff)
+            .expect("finalized backoff RunUpdated");
+        seen_run_ids.insert(run_id);
         let st = rig.daemon.client.get_state().expect("GetState");
         assert_eq!(
             backup_summary(&st, backup_id).pending_primary_code,
@@ -1331,7 +1356,7 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
             let fs_info = usb_fs("sdb1", "uuid-m15-sleep", "SleepDrive", &mount_dir);
             udisks.add_filesystem(fs_info.clone());
 
-            let (dest_id, pw) = add_usb_destination(&rig, "SleepUsb", &repo_dir);
+            let (dest_id, _pw) = add_usb_destination(&rig, "SleepUsb", &repo_dir);
             let backup_id = add_backup_for(
                 &rig,
                 "SleepBk",
@@ -1362,12 +1387,17 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 },
             );
 
+            let signals = KesticSignalCollector::start(
+                &rig.daemon.bus_name,
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
             fakes.notif.clear();
             let lock_err =
                 "unable to create lock in backend: repository is already locked exclusively";
             rig.wrapper.fail("backup", 11, lock_err);
             logind.emit_prepare_for_sleep(false);
-            assert_exit11_backoff_schedule(&rig, &fakes, &backup_id);
+            assert_exit11_backoff_schedule(&rig, &fakes, &signals, &backup_id);
 
             rig.clock.advance(Duration::from_hours(2));
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unmounted before cancel");
@@ -1391,11 +1421,38 @@ fn ac_m9_706_4_on_connect_sleep_recovery_and_cancel_exit11_race() {
                 .as_str()
                 .to_string();
 
-            // Write an exclusive lock so release() hits exit 11 if it beats SIGTERM from CancelRun,
-            // and re-arm fail("backup", 11, ...) so any spurious post-cancel retry hits exit 11.
+            // Wait until the wrapper's TERM trap is installed, then force SIGTERM to exit 11 so
+            // exit 11 deterministically arrives while CancelRun is recorded.
+            assert!(
+                kestic_test_support::wait::try_poll_within(Duration::from_secs(10), || {
+                    rig.wrapper
+                        .hold_armed_marker("backup")
+                        .exists()
+                        .then_some(())
+                })
+                .is_some(),
+                "held backup wrapper did not install TERM trap"
+            );
+            let t_before = rig.wrapper.of('T', "backup").len();
+            rig.wrapper.fail_on_sigterm("backup", 11, lock_err);
             rig.wrapper.fail("backup", 11, lock_err);
-            kestic_test_support::repo_template::write_exclusive_lock(&repo_dir, &pw);
+            signals.clear();
             rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
+            rig.wrapper
+                .wait_for('T', "backup", t_before + 1, Duration::from_secs(10));
+            rig.wrapper
+                .wait_for('E', "backup", target_starts, Duration::from_secs(10));
+            let exits = rig.wrapper.of('E', "backup");
+            assert_eq!(exits.len(), target_starts);
+            assert_eq!(exits.last().map(|e| e.detail.as_str()), Some("11"));
+            signals.wait_until(Duration::from_secs(10), |sigs| {
+                sigs.iter().any(|sig| {
+                    matches!(sig, CapturedKesticSignal::RunUpdated(json)
+                    if serde_json::from_str::<Run>(json).is_ok_and(|run| {
+                        run.id().as_str() == run_id && run.status() == RunStatus::Cancelled
+                    }))
+                })
+            });
             rig.wrapper.release("backup");
             let finished =
                 wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(15));

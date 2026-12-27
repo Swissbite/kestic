@@ -64,10 +64,12 @@ mechanical dossier, and executable proofs replace requiring a second model famil
 
 - **Normal stories (coding pod):** mechanical dossier + 1 cycle (Pass 1 → Pass 2) + mandatory
   mutation check on new/refactored tests in a disposable `/tmp` worktree.
-- **High-risk stories (`maintainer-review` touching production write/locking/security code, `> 500`
-  deleted test lines, or dossier flags `NET_ASSERTION_DROP`, `TEST_COUNT_DROP`,
-  `SPEC_018_CONFLICT`, `SUPPRESSIONS_ADDED`):** full 2 cycles (Pass 1 → Pass 2 → Pass 3 → Pass 4) +
-  executable mutation/repro proofs + PR-text fact-check.
+- **High-risk stories (`maintainer-review` touching production write/locking/security code,
+  complex C++ smoke / test-framework refactors such as new Tab/layout/harness logic, `> 500`
+  deleted test lines or cumulative milestone deltas with `> 500` deleted test lines, or dossier
+  flags `NET_ASSERTION_DROP`, `TEST_COUNT_DROP`, `SPEC_018_CONFLICT`, `SUPPRESSIONS_ADDED`):**
+  full 2 cycles (Pass 1 → Pass 2 → Pass 3 → Pass 4) + executable mutation/repro proofs + PR-text
+  fact-check.
 - **Post-`CHANGES REQUIRED` verification (after a prior 4-stage review):** on a new commit
   addressing `must-fix` findings, re-run `scripts/review-dossier.sh` on both
   `origin/{{BASE}}...<new-head>` and `<old-head>..<new-head>`. Fall back to full 4-stage review on

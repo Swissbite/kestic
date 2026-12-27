@@ -24,6 +24,7 @@ EditorPage {
 
     dirty: initialData !== null && sourcePath.trim() !== initialData.sourcePath
     readonly property bool valid: sourcePath.trim().length > 0
+    readonly property bool metadataLoading: detectAnswer.waiting || nestedAnswer.waiting
 
     function refreshSourceMetadata() {
         var trimmed = sourcePath.trim();
