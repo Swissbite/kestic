@@ -15,7 +15,7 @@ use common::isolation::{
 };
 use common::state_wait::{
     assert_dbus_error_name, backup_revision, backup_summary, dest_summary, destination_revision,
-    wait_for_state, wait_run_status,
+    runtime_state, wait_for_state, wait_run_status,
 };
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
@@ -738,6 +738,7 @@ fn assert_start_all_and_daily_slot_skip_read_only(
     client: &KesticClient,
     clock: &TickClock,
     notif: &NotificationCapture,
+    state_dir: &Path,
     writable_backup_id: &BackupId,
     ro_backup_id: &BackupId,
     ro_id: &DestinationId,
@@ -790,12 +791,51 @@ fn assert_start_all_and_daily_slot_skip_read_only(
 
     // Advance to 2 missed Daily { 00:00 } slots for ro_backup (writable_backup has only 1 missed
     // slot since 2026-12-02 00:05). Removing schedule.rs's read_only skip lets
-    // evaluate_single_backup_tick emit BackupOverdue even though runner.rs refuses the run.
+    // evaluate_single_backup_tick persist last_overdue_notified_at synchronously before spawning
+    // the BackupOverdue notification thread.
     clock.set(datetime!(2026-12-03 00:05:00 UTC));
+    wait_for_state(
+        client,
+        TIMEOUT,
+        "second scheduled writable backup ran",
+        |s| {
+            let distinct_ok: std::collections::BTreeSet<&str> = s
+                .recent_runs
+                .iter()
+                .filter(|r| {
+                    r.backup_id() == Some(writable_backup_id) && r.status() == RunStatus::Ok
+                })
+                .map(|r| r.id().as_str())
+                .collect();
+            distinct_ok.len() >= 3
+        },
+    );
     clock.wait_ticks(3);
+    let state = client
+        .get_state()
+        .expect("GetState after second daily slot");
+    assert!(backup_summary(&state, ro_backup_id).last_run.is_none());
     assert!(
-        notifications_for(notif, "BackupOverdue").is_empty(),
-        "AC-M6-06-10 (c): skipped read-only backup must not trigger BackupOverdue notifications"
+        !state
+            .recent_runs
+            .iter()
+            .any(|r| r.destination_id() == ro_id),
+        "AC-M6-06-10 (c): read-only backup must stay skipped when second Daily 00:00 fires"
+    );
+    assert!(
+        runtime_state(state_dir, ro_backup_id)
+            .last_overdue_notified_at
+            .is_none(),
+        "AC-M6-06-10 (c): skipped read-only backup must not record last_overdue_notified_at"
+    );
+    let overdue_seen =
+        kestic_test_support::wait::try_poll_within(Duration::from_millis(250), || {
+            let notices = notifications_for(notif, "BackupOverdue");
+            (!notices.is_empty()).then_some(notices)
+        });
+    assert!(
+        overdue_seen.is_none(),
+        "AC-M6-06-10 (c): skipped read-only backup must not trigger BackupOverdue notifications: {overdue_seen:?}"
     );
 }
 
@@ -916,6 +956,7 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                 client,
                 &clock,
                 &notif,
+                &daemon.state_dir,
                 &writable_fx.backup.id,
                 &ro_backup_id,
                 &ro_id,

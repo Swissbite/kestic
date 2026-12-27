@@ -14,6 +14,9 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QMetaType>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -302,6 +305,72 @@ bool close_extra_and_wait(QQuickWindow* w, const char* screen_label) {
     return ok;
 }
 
+bool read_bool_prop(QObject* obj, const char* name, bool* out) {
+    if (!obj) {
+        return false;
+    }
+    const QVariant v = obj->property(name);
+    if (!v.isValid() || v.typeId() != QMetaType::Bool) {
+        return false;
+    }
+    *out = v.toBool();
+    return true;
+}
+
+bool wait_bool_ready(QQuickWindow* w, const char* page_name, const char* screen_label,
+    const char* loading_prop, const char* loaded_prop, int timeout_ms = 15000) {
+    bool ok = false;
+    const bool done = wait_until([&] {
+        QQuickItem* page = lookup(w, page_name);
+        bool loading = true;
+        if (!page || !read_bool_prop(page, loading_prop, &loading) || loading) {
+            return false;
+        }
+        if (loaded_prop) {
+            bool loaded = false;
+            if (!read_bool_prop(page, loaded_prop, &loaded) || !loaded) {
+                return false;
+            }
+        }
+        ok = true;
+        return true;
+    }, timeout_ms);
+    if (!done || !ok) {
+        std::fprintf(stderr, "all_mvp_screens: '%s' timed out waiting for %s (%s%s%s)\n",
+            screen_label, page_name, loading_prop,
+            loaded_prop ? ", " : "", loaded_prop ? loaded_prop : "");
+        return false;
+    }
+    settle(w);
+    return true;
+}
+
+bool wait_model_state_done(QQuickWindow* w, const char* model_name, const char* screen_label,
+    int timeout_ms = 30000) {
+    QObject* model = w->findChild<QObject*>(QString::fromLatin1(model_name));
+    if (!model) {
+        std::fprintf(stderr, "all_mvp_screens: '%s' missing model '%s'\n", screen_label, model_name);
+        return false;
+    }
+    QString final_state;
+    const bool settled = wait_until([&] {
+        const QString st = model->property("state").toString();
+        if (st == QLatin1String("done") || st == QLatin1String("error")
+            || st == QLatin1String("cancelled")) {
+            final_state = st;
+            return true;
+        }
+        return false;
+    }, timeout_ms);
+    if (!settled || final_state != QLatin1String("done")) {
+        std::fprintf(stderr, "all_mvp_screens: '%s' model '%s' ended in state '%s' (expected 'done')\n",
+            screen_label, model_name, qPrintable(final_state));
+        return false;
+    }
+    settle(w);
+    return true;
+}
+
 } // namespace
 
 QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas) {
@@ -316,7 +385,11 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
     s << MvpScreen { QStringLiteral("backups"), open_tab(1, "backupsListPage", "backups") };
     s << MvpScreen { QStringLiteral("backup detail"), [w, home] {
         call(w, "openBackupDetailById", { home });
-        return wait_active_page(w, "backupDetailPage", "backup detail");
+        if (!wait_active_page(w, "backupDetailPage", "backup detail")) {
+            return false;
+        }
+        return wait_bool_ready(w, "backupDetailPage", "backup detail",
+            "snapshotPreviewLoading", "snapshotPreviewLoaded");
     } };
     const struct {
         const char* label;
@@ -337,7 +410,28 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         const char* page = ed.page;
         s << MvpScreen { QString::fromLatin1(label), [w, home, label, fn, page] {
             call(w, fn, { home });
-            return wait_active_page(w, page, label);
+            if (!wait_active_page(w, page, label)) {
+                return false;
+            }
+            if (QLatin1String(page) == QLatin1String("backupExcludesEditPage")) {
+                const bool done = wait_until([&] {
+                    QQuickItem* p = lookup(w, page);
+                    bool loading = true;
+                    if (!p || !read_bool_prop(p, "asyncChecksLoading", &loading) || loading) {
+                        return false;
+                    }
+                    const QVariant sc = p->property("missingScanCount");
+                    return sc.isValid() && sc.toInt() >= 1;
+                }, 15000);
+                if (!done) {
+                    std::fprintf(stderr, "all_mvp_screens: 'excludes' timed out waiting for async checks\n");
+                    return false;
+                }
+                settle(w);
+            } else if (QLatin1String(page) == QLatin1String("backupConditionsEditPage")) {
+                return wait_bool_ready(w, page, label, "knownNetworksLoading", "knownNetworksLoaded");
+            }
+            return true;
         } };
     }
     s << MvpScreen { QStringLiteral("backup preview"), [w, home] {
@@ -382,8 +476,7 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "adoptBackupsPage", "adopt backups")) {
             return false;
         }
-        settle(w);
-        return true;
+        return wait_bool_ready(w, "adoptBackupsPage", "adopt backups", "loading", nullptr, 30000);
     } };
     s << MvpScreen { QStringLiteral("recovery kit"), [w, nas] {
         call(w, "openDestinationDetailById", { nas });
@@ -406,14 +499,59 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "historyPage", "history")) {
             return false;
         }
-        if (!w->property("narrowMode").toBool()
-            && !wait_active_page(w, "runDetailPage", "history (runDetailPage)")) {
+        if (!w->property("narrowMode").toBool()) {
+            if (!wait_active_page(w, "runDetailPage", "history (runDetailPage)")) {
+                return false;
+            }
+            const bool done = wait_until([&] {
+                QQuickItem* detail = lookup(w, "runDetailPage");
+                bool loaded = false;
+                bool loading = true;
+                if (!detail || !read_bool_prop(detail, "hasLoadedDetailOnce", &loaded)
+                    || !read_bool_prop(detail, "detailLoading", &loading) || !loaded || loading) {
+                    return false;
+                }
+                const QString run_id = detail->property("runId").toString();
+                QObject* backend = detail->property("appBackend").value<QObject*>();
+                return !run_id.isEmpty() && backend
+                    && backend->property("selected_run_id").toString() == run_id;
+            }, 15000);
+            if (!done) {
+                std::fprintf(stderr, "all_mvp_screens: 'history' timed out waiting for runDetailPage load\n");
+                return false;
+            }
+        }
+        settle(w);
+        return true;
+    } };
+    s << MvpScreen { QStringLiteral("restore"), [w] {
+        switch_tab(w, 4);
+        if (!wait_active_page(w, "restorePage", "restore")) {
+            return false;
+        }
+        QQuickItem* restore_page = lookup(w, "restorePage");
+        QObject* backend = restore_page ? restore_page->property("appBackend").value<QObject*>() : nullptr;
+        if (!backend) {
+            if (QQmlContext* ctx = QQmlEngine::contextForObject(w)) {
+                backend = ctx->contextProperty(QStringLiteral("appBackend")).value<QObject*>();
+            }
+        }
+        bool loading = true;
+        if (!backend || !read_bool_prop(backend, "restore_overview_loading", &loading)) {
+            std::fprintf(stderr, "all_mvp_screens: 'restore' missing appBackend.restore_overview_loading\n");
+            return false;
+        }
+        const bool done = wait_until([&] {
+            bool cur_loading = true;
+            return read_bool_prop(backend, "restore_overview_loading", &cur_loading) && !cur_loading;
+        }, 30000);
+        if (!done) {
+            std::fprintf(stderr, "all_mvp_screens: 'restore' timed out waiting for restore_overview_loading == false\n");
             return false;
         }
         settle(w);
         return true;
     } };
-    s << MvpScreen { QStringLiteral("restore"), open_tab(4, "restorePage", "restore") };
     s << MvpScreen { QStringLiteral("restore snapshots"), [w, home] {
         call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
         if (!wait_active_page(w, "restoreSnapshotsPage", "restore snapshots")) {
@@ -439,8 +577,7 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "restoreBrowsePage", "browse")) {
             return false;
         }
-        settle(w);
-        return true;
+        return wait_model_state_done(w, "snapshotBrowseModel", "browse");
     } };
     s << MvpScreen { QStringLiteral("restore compare"), [w] {
         QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
@@ -455,24 +592,14 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
         if (!wait_active_page(w, "restoreComparePage", "restore compare")) {
             return false;
         }
-        settle(w);
-        return true;
+        return wait_model_state_done(w, "snapshotDiffModel", "restore compare");
     } };
     s << MvpScreen { QStringLiteral("restore search"), [w, home] {
         call(w, "openSnapshotSearch", { home, QStringLiteral("file") });
         if (!wait_active_page(w, "restoreSearchPage", "restore search")) {
             return false;
         }
-        QObject* search_model = w->findChild<QObject*>(QStringLiteral("snapshotSearchModel"));
-        const bool done = search_model && wait_until([&] {
-            return search_model->property("state").toString() == QLatin1String("done");
-        }, 30000);
-        if (!done) {
-            std::fprintf(stderr, "all_mvp_screens: 'restore search' timed out waiting for snapshotSearchModel state == done\n");
-            return false;
-        }
-        settle(w);
-        return true;
+        return wait_model_state_done(w, "snapshotSearchModel", "restore search");
     } };
     s << MvpScreen { QStringLiteral("settings"), [w] {
         if (!close_extra_and_wait(w, "settings")) {
@@ -681,25 +808,71 @@ bool is_keyboard_list(QQuickItem* item) {
     return item && QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("KeyboardList"));
 }
 
-bool expects_keyboard_list_tab_stop(QQuickItem* item) {
-    if (!is_keyboard_list(item) || item->property("count").toInt() <= 0) {
+bool expects_populated_view_tab_stop(QQuickItem* item) {
+    if (!item || is_container_internal_listview(item)) {
         return false;
     }
-    if (item->objectName() == QLatin1String("reassignDestinationsList")
-        && item->property("count").toInt() <= 1) {
+    const bool is_kb_list = is_keyboard_list(item);
+    const bool is_list = is_kb_list || item->inherits("QQuickListView");
+    const bool is_table = item->inherits("QQuickTableView");
+    if (!is_list && !is_table) {
+        return false;
+    }
+    if (!is_kb_list && !item->activeFocusOnTab() && item->objectName().isEmpty()) {
+        return false;
+    }
+    const int n = is_table ? item->property("rows").toInt() : item->property("count").toInt();
+    if (n <= 0) {
+        return false;
+    }
+    if (item->objectName() == QLatin1String("reassignDestinationsList") && n <= 1) {
         return false;
     }
     return true;
 }
 
-bool is_overflow_toolbar_button(QQuickItem* item) {
-    return item && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
-        == QLatin1String("overflow-menu-symbolic");
+// Upstream Kirigami ToolBarLayout with Qt::AlignRight orders initially-visible actions
+// right-to-left, while pages whose leading actions flip visible dynamically after creation
+// (backupPreviewPage, restoreSnapshotsPage) instantiate delegates left-to-right.
+bool right_toolbar_expects_ltr(QQuickItem* tb) {
+    for (QQuickItem* p = tb; p; p = p->parentItem()) {
+        const QString name = p->objectName();
+        if (name == QLatin1String("backupPreviewPage")
+            || name == QLatin1String("restoreSnapshotsPage")) {
+            return true;
+        }
+    }
+    return false;
 }
 
-bool is_inline_message_close_button(QQuickItem* item) {
-    return item && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
-        == QLatin1String("dialog-close");
+bool action_object_name_is_empty(QQuickItem* item) {
+    QObject* act = item ? item->property("action").value<QObject*>() : nullptr;
+    return !act || act->objectName().isEmpty();
+}
+
+bool is_overflow_toolbar_button(QQuickItem* item, QQuickItem* tb) {
+    if (!item || !tb || !item->objectName().isEmpty() || enclosing_action_toolbar(item) != tb) {
+        return false;
+    }
+    if (QQuickItem* layout = tb->property("contentItem").value<QQuickItem*>()) {
+        if (QQuickItem* more = layout->property("moreButton").value<QQuickItem*>()) {
+            return more == item;
+        }
+    }
+    return QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("PrivateActionToolButton"))
+        && action_object_name_is_empty(item)
+        && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
+            == QLatin1String("overflow-menu-symbolic");
+}
+
+bool is_inline_message_close_button(QQuickItem* item, QQuickItem* im) {
+    if (!item || !im || !item->objectName().isEmpty() || enclosing_inline_message(item) != im
+        || enclosing_action_toolbar(item) != nullptr) {
+        return false;
+    }
+    return action_object_name_is_empty(item)
+        && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
+            == QLatin1String("dialog-close");
 }
 
 bool same_visual_row(const QRectF& ra, const QRectF& rb) {
@@ -789,7 +962,7 @@ QList<QQuickItem*> collect_expected_tab_items(QQuickWindow* target_win,
         return false;
     };
     auto add_if_eligible = [&](QQuickItem* item) {
-        if (!item || (!item->activeFocusOnTab() && !expects_keyboard_list_tab_stop(item))
+        if (!item || (!item->activeFocusOnTab() && !expects_populated_view_tab_stop(item))
             || is_container_internal_listview(item)
             || is_inside_list_or_table_row(item)
             || !shown_in_window(item, target_win)
@@ -824,13 +997,114 @@ QList<QQuickItem*> collect_expected_tab_items(QQuickWindow* target_win,
         QQuickItem* tb_a = enclosing_action_toolbar(a);
         if (tb_a && tb_a == enclosing_action_toolbar(b)
             && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
-            return scene_box(a).left() > scene_box(b).left();
+            const bool a_overflow = is_overflow_toolbar_button(a, tb_a);
+            const bool b_overflow = is_overflow_toolbar_button(b, tb_a);
+            if (a_overflow != b_overflow) {
+                return b_overflow;
+            }
+            return right_toolbar_expects_ltr(tb_a)
+                ? (scene_box(a).left() < scene_box(b).left())
+                : (scene_box(a).left() > scene_box(b).left());
         }
         const QRectF ra = scene_box(a);
         const QRectF rb = scene_box(b);
         return same_visual_row(ra, rb) ? (ra.left() < rb.left()) : (ra.top() < rb.top());
     });
     return deduped;
+}
+
+void check_tab_visual_order(const QString& screen_label, const QList<QQuickItem*>& visited,
+    const QList<QQuickItem*>& sorted_pages, QStringList& issues, int& overflow_matches,
+    int& right_tb_pairs) {
+    for (int i = 1; i < visited.size(); ++i) {
+        QQuickItem* a = visited.at(i - 1);
+        QQuickItem* b = visited.at(i);
+        const int reg_a = tab_region_for_item(a, sorted_pages);
+        const int reg_b = tab_region_for_item(b, sorted_pages);
+        if (reg_b < reg_a) {
+            issues << QStringLiteral("%1: Tab jumped backwards across regions from %2 (r%3) to %4 (r%5)")
+                          .arg(screen_label, a->objectName()).arg(reg_a)
+                          .arg(b->objectName()).arg(reg_b);
+            continue;
+        }
+        if (reg_a != reg_b) {
+            continue;
+        }
+        const QRectF ra = scene_box(a);
+        const QRectF rb = scene_box(b);
+        QQuickItem* tb_a = enclosing_action_toolbar(a);
+        QQuickItem* im_a = enclosing_inline_message(a);
+        if (tb_a && tb_a == enclosing_action_toolbar(b)
+            && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
+            // Right-aligned ActionToolBar matches collect_expected_tab_items:
+            // fixed direction per toolbar followed by the optional trailing overflow button.
+            const bool a_overflow = is_overflow_toolbar_button(a, tb_a);
+            const bool b_overflow = is_overflow_toolbar_button(b, tb_a);
+            if (a_overflow || b_overflow) {
+                ++overflow_matches;
+            }
+            if (!same_visual_row(ra, rb)) {
+                issues << QStringLiteral("%1: right-aligned ActionToolBar items not on same row from %2 (%3,%4) to %5 (%6,%7)")
+                              .arg(screen_label, a->objectName())
+                              .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                              .arg(b->objectName())
+                              .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+            } else if (a_overflow) {
+                issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button was not last (%2 -> %3)")
+                              .arg(screen_label, a->objectName(), b->objectName());
+            } else if (b_overflow) {
+                if (rb.left() < ra.left() - 2.0) {
+                    issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button not at right (%2 %3 -> %4 %5)")
+                                  .arg(screen_label, a->objectName()).arg(ra.left(), 0, 'f', 0)
+                                  .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
+                }
+            } else {
+                ++right_tb_pairs;
+                const bool expect_ltr = right_toolbar_expects_ltr(tb_a);
+                const bool ok = expect_ltr ? (rb.left() >= ra.left() - 2.0) : (rb.left() <= ra.left() + 2.0);
+                if (!ok) {
+                    issues << QStringLiteral("%1: right-aligned ActionToolBar out of expected %2 order from %3 (%4) to %5 (%6)")
+                                  .arg(screen_label,
+                                      expect_ltr ? QStringLiteral("left-to-right") : QStringLiteral("right-to-left"),
+                                      a->objectName()).arg(ra.left(), 0, 'f', 0)
+                                  .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
+                }
+            }
+        } else if (im_a && im_a == enclosing_inline_message(b)) {
+            // Upstream Kirigami InlineMessage orders its right-aligned actions before its close button.
+            const bool a_close = is_inline_message_close_button(a, im_a);
+            const bool b_close = is_inline_message_close_button(b, im_a);
+            if (a_close) {
+                issues << QStringLiteral("%1: InlineMessage close button preceded action (%2 -> %3)")
+                              .arg(screen_label, a->objectName(), b->objectName());
+            } else if (b_close) {
+                const QRectF im_box = scene_box(im_a);
+                const bool single_line = im_box.height() <= ra.height() * 1.8;
+                const bool y_ok = single_line
+                    ? same_visual_row(ra, rb)
+                    : (rb.top() >= im_box.top() - 2.0 && rb.bottom() <= ra.bottom() + 2.0);
+                if (!y_ok || rb.left() < ra.left() - 2.0 || rb.right() < ra.right() - 2.0) {
+                    issues << QStringLiteral("%1: InlineMessage close button out of alignment from %2 (%3,%4) to %5 (%6,%7)")
+                                  .arg(screen_label, a->objectName())
+                                  .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                                  .arg(b->objectName())
+                                  .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                }
+            } else if (!same_visual_row(ra, rb) || rb.left() > ra.left() + 2.0) {
+                issues << QStringLiteral("%1: InlineMessage actions out of order from %2 (%3,%4) to %5 (%6,%7)")
+                              .arg(screen_label, a->objectName())
+                              .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                              .arg(b->objectName())
+                              .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+            }
+        } else if (!visual_order_ok(ra, rb)) {
+            issues << QStringLiteral("%1: Tab out of visual order from %2 (%3,%4) to %5 (%6,%7)")
+                          .arg(screen_label, a->objectName())
+                          .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                          .arg(b->objectName())
+                          .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+        }
+    }
 }
 
 // AC-M6-09-2 (a), (b): Tab focus chain traverses every Tab-reachable activatable control once
@@ -843,6 +1117,8 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
 
     QStringList issues;
     int visited_list_views = 0;
+    int overflow_matches = 0;
+    int right_tb_pairs = 0;
     const auto screens = all_mvp_screens(w, home, nas);
     for (const MvpScreen& screen : screens) {
         CHECK(screen.open(), qPrintable(QStringLiteral("AC-M6-09-2: failed to open screen '%1'").arg(screen.label)));
@@ -862,6 +1138,11 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
 
         // Start from the visually first expected item and traverse one full Tab cycle.
         expected_tab_items.first()->forceActiveFocus(Qt::TabFocusReason);
+        QQuickItem* initial_focus = target_win->activeFocusItem();
+        if (!initial_focus) {
+            issues << QStringLiteral("%1: initial activeFocusItem is null").arg(screen.label);
+            continue;
+        }
         QList<QQuickItem*> visited;
         QList<QQuickItem*> revisited;
         QQuickItem* prev_raw_cur = nullptr;
@@ -881,7 +1162,7 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
                               .arg(screen.label, cur->objectName(),
                                   QString::fromLatin1(cur->metaObject()->className()));
             } else if (matched == prev_matched) {
-                if (cur != prev_raw_cur && expected_tab_items.size() > 1) {
+                if (cur != prev_raw_cur) {
                     issues << QStringLiteral("%1: Tab moved within composite control %2 to %3")
                                   .arg(screen.label, matched->objectName(), cur->objectName());
                 }
@@ -893,11 +1174,11 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
                 revisited << matched;
             } else {
                 visited << matched;
-                if (is_keyboard_list(matched)) {
+                if (expects_populated_view_tab_stop(matched)) {
                     ++visited_list_views;
                 }
             }
-            if (expected_tab_items.size() == 1 && step > 0 && !visited.isEmpty() && matched == visited.first()) {
+            if (expected_tab_items.size() == 1 && step > 0 && cur == initial_focus) {
                 wrapped = true;
                 break;
             }
@@ -912,98 +1193,22 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
         }
         for (QQuickItem* exp : std::as_const(expected_tab_items)) {
             if (!visited.contains(exp)) {
-                issues << QStringLiteral("%1: Tab never reached %2 (%3)")
-                              .arg(screen.label, exp->objectName(),
-                                  QString::fromLatin1(exp->metaObject()->className()));
+                if (expects_populated_view_tab_stop(exp)) {
+                    issues << QStringLiteral("%1: Tab never reached populated view %2 (%3)")
+                                  .arg(screen.label, exp->objectName(),
+                                      QString::fromLatin1(exp->metaObject()->className()));
+                } else {
+                    issues << QStringLiteral("%1: Tab never reached %2 (%3)")
+                                  .arg(screen.label, exp->objectName(),
+                                      QString::fromLatin1(exp->metaObject()->className()));
+                }
             }
         }
         for (QQuickItem* rev : std::as_const(revisited)) {
             issues << QStringLiteral("%1: Tab visited %2 twice before wrapping")
                           .arg(screen.label, rev->objectName());
         }
-        QQuickItem* current_tb = nullptr;
-        int tb_dir = 0;
-        for (int i = 1; i < visited.size(); ++i) {
-            QQuickItem* a = visited.at(i - 1);
-            QQuickItem* b = visited.at(i);
-            const int reg_a = tab_region_for_item(a, sorted_pages);
-            const int reg_b = tab_region_for_item(b, sorted_pages);
-            if (reg_b < reg_a) {
-                current_tb = nullptr;
-                tb_dir = 0;
-                issues << QStringLiteral("%1: Tab jumped backwards across regions from %2 (r%3) to %4 (r%5)")
-                              .arg(screen.label, a->objectName()).arg(reg_a)
-                              .arg(b->objectName()).arg(reg_b);
-            } else if (reg_a == reg_b) {
-                const QRectF ra = scene_box(a);
-                const QRectF rb = scene_box(b);
-                QQuickItem* tb_a = enclosing_action_toolbar(a);
-                QQuickItem* im_a = enclosing_inline_message(a);
-                if (tb_a && tb_a == enclosing_action_toolbar(b)
-                    && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
-                    if (current_tb != tb_a) {
-                        current_tb = tb_a;
-                        tb_dir = 0;
-                    }
-                    // Upstream Kirigami ActionToolBar with Qt.AlignRight places actions monotonically
-                    // on one row with an optional trailing far-right overflow button.
-                    const bool a_overflow = is_overflow_toolbar_button(a);
-                    const bool b_overflow = is_overflow_toolbar_button(b);
-                    if (!same_visual_row(ra, rb)) {
-                        issues << QStringLiteral("%1: right-aligned ActionToolBar items not on same row from %2 (%3,%4) to %5 (%6,%7)")
-                                      .arg(screen.label, a->objectName())
-                                      .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
-                                      .arg(b->objectName())
-                                      .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
-                    } else if (a_overflow) {
-                        issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button was not last (%2 -> %3)")
-                                      .arg(screen.label, a->objectName(), b->objectName());
-                    } else if (b_overflow) {
-                        if (rb.left() < ra.left() - 2.0) {
-                            issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button not at right (%2 %3 -> %4 %5)")
-                                          .arg(screen.label, a->objectName()).arg(ra.left(), 0, 'f', 0)
-                                          .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
-                        }
-                    } else {
-                        const int step_dir = (rb.left() >= ra.left() - 2.0) ? 1 : -1;
-                        if (tb_dir == 0) {
-                            tb_dir = step_dir;
-                        } else if (step_dir != tb_dir) {
-                            issues << QStringLiteral("%1: right-aligned ActionToolBar zigzagged from %2 (%3) to %4 (%5)")
-                                          .arg(screen.label, a->objectName()).arg(ra.left(), 0, 'f', 0)
-                                          .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
-                        }
-                    }
-                } else {
-                    current_tb = nullptr;
-                    tb_dir = 0;
-                    if (im_a && im_a == enclosing_inline_message(b)) {
-                        // Upstream Kirigami InlineMessage orders its right-aligned actions before its top-right close button.
-                        const bool a_close = is_inline_message_close_button(a);
-                        const bool b_close = is_inline_message_close_button(b);
-                        if (a_close) {
-                            issues << QStringLiteral("%1: InlineMessage close button preceded action (%2 -> %3)")
-                                          .arg(screen.label, a->objectName(), b->objectName());
-                        } else if (!b_close && (!same_visual_row(ra, rb) || rb.left() > ra.left() + 2.0)) {
-                            issues << QStringLiteral("%1: InlineMessage actions out of order from %2 (%3,%4) to %5 (%6,%7)")
-                                          .arg(screen.label, a->objectName())
-                                          .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
-                                          .arg(b->objectName())
-                                          .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
-                        }
-                    } else if (!visual_order_ok(ra, rb)) {
-                        issues << QStringLiteral("%1: Tab out of visual order from %2 (%3,%4) to %5 (%6,%7)")
-                                      .arg(screen.label, a->objectName())
-                                      .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
-                                      .arg(b->objectName())
-                                      .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
-                    }
-                }
-            } else {
-                current_tb = nullptr;
-                tb_dir = 0;
-            }
-        }
+        check_tab_visual_order(screen.label, visited, sorted_pages, issues, overflow_matches, right_tb_pairs);
 
         // Also verify cancelDryRunButton is reachable via Tab while dryRunState is "running".
         if (screen.label == QLatin1String("backup preview")) {
@@ -1048,19 +1253,31 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
 
     // (b) Enter/Space activates controls (test CheckBox Space toggle & TabBar Return/Space).
     switch_tab(w, 0);
+    CHECK(wait_active_page(w, "overviewPage", "overview (activation test)"),
+        "overviewPage active before openBackupConditionsPage");
     call(w, "openBackupConditionsPage", { home });
+    CHECK(wait_active_page(w, "backupConditionsEditPage", "conditions"),
+        "backupConditionsEditPage active for Space activation test");
+    CHECK(wait_bool_ready(w, "backupConditionsEditPage", "conditions",
+              "knownNetworksLoading", "knownNetworksLoaded"),
+        "backupConditionsEditPage finished loading known networks");
     QQuickItem* ac_box = lookup(w, "requireAcCheck");
-    CHECK(ac_box != nullptr, "requireAcCheck found for Space activation test");
+    CHECK2(ac_box != nullptr, ac_box && ac_box->isVisible() && ac_box->isEnabled(),
+        "requireAcCheck visible and enabled for Space activation test");
     const bool before_checked = ac_box->property("checked").toBool();
     ac_box->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Space);
     CHECK(wait_until([&] { return ac_box->property("checked").toBool() != before_checked; }, 2000),
         "AC-M6-09-2 (b) Space toggles checkbox");
-    // Restore original state.
+    // Restore original state and verify it reverted.
     send_key(w, Qt::Key_Space);
+    CHECK(wait_until([&] { return ac_box->property("checked").toBool() == before_checked; }, 2000),
+        "AC-M6-09-2 (b) second Space restores checkbox");
 
-    // Also verify Return activates a button (e.g., showCommand or close/back).
+    // Also verify Return activates a PageTab.
     switch_tab(w, 1);
+    CHECK(wait_active_page(w, "backupsListPage", "backups (activation test)"),
+        "backupsListPage active before Return activation test");
     QQuickItem* tab0 = nullptr;
     const auto tab_controls = shown_controls(w);
     for (const Control& c : tab_controls) {
@@ -1075,7 +1292,9 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
     CHECK(wait_until([&] { return lookup(w, "overviewPage") != nullptr; }, 3000),
         "AC-M6-09-2 (b) Return activates PageTab");
 
-    CHECK(visited_list_views > 0, "AC-M6-09-2 (a) Tab traversal covered at least one ListView");
+    CHECK(visited_list_views > 0, "AC-M6-09-2 (a) Tab traversal covered at least one ListView/TableView");
+    CHECK(right_tb_pairs > 0, "AC-M6-09-2 (a) right-aligned ActionToolBar direction check exercised");
+    CHECK(overflow_matches > 0, "AC-M6-09-2 (a) ActionToolBar overflow button identification exercised");
     for (const QString& iss : std::as_const(issues)) {
         std::fprintf(stderr, "AC-M6-09-2 tab-chain: %s\n", qPrintable(iss));
     }

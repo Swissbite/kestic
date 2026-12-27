@@ -39,6 +39,7 @@ EditorPage {
     property string testPathResultText: ""
     property bool testPathIncluded: true
     property bool hasTestPathResult: false
+    readonly property bool asyncChecksLoading: lintAnswer.waiting || missingScanAnswer.waiting
 
     readonly property var sizeUnitLabels: ["KB", "MB", "GB", "TB"]
     readonly property var sizeUnitSuffixes: ["K", "M", "G", "T"]
