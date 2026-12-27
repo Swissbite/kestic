@@ -339,8 +339,19 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         summary:
           "D-Bus dependency security fix: updates Kestic's D-Bus library (zbus) to 6.9.0 to address RUSTSEC-2026-0724 and harden local D-Bus message handling between the desktop app and the background service.",
       },
+      "v0.10.2": {
+        summary:
+          "Maintenance & reliability improvements: cleaner background service shutdown handling, non-blocking destination connection checks when removing a destination, streamlined internal modules, and expanded automated tests across backup, restore, and desktop workflows.",
+      },
     },
     milestones: [
+      {
+        id: "v0.10.2",
+        name: "Maintenance & reliability improvements",
+        scope:
+          "Cleaner shutdown handling for the background service, non-blocking destination connection checks when removing a destination, streamlined internal modules, and expanded automated tests across backup, restore, and desktop workflows.",
+        state: "done",
+      },
       {
         id: "v0.10.1",
         name: "D-Bus dependency security fix",
