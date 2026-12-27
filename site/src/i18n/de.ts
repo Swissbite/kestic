@@ -339,8 +339,19 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         summary:
           "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie automatisches Beenden von Kindprozessen samt Versuch der Sperrfreigabe bei unerwartetem Beenden.",
       },
+      "v0.10.1": {
+        summary:
+          "Sicherheitskorrektur für D-Bus-Abhängigkeit: aktualisiert Kestics D-Bus-Bibliothek (zbus) auf 6.9.0, um RUSTSEC-2026-0724 zu beheben und die lokale D-Bus-Verarbeitung zwischen Desktop-App und Hintergrunddienst abzusichern.",
+      },
     },
     milestones: [
+      {
+        id: "v0.10.1",
+        name: "Sicherheitskorrektur für D-Bus-Abhängigkeit",
+        scope:
+          "Aktualisiert Kestics direkte zbus-Abhängigkeit auf 6.9.0, um RUSTSEC-2026-0724 (GHSA-pw6x-mf6v-82h4) zu beheben und die lokale D-Bus-Verarbeitung zwischen Desktop-App und Hintergrunddienst abzusichern.",
+        state: "erledigt",
+      },
       {
         id: "v0.10.0",
         name: "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit",
