@@ -14,6 +14,7 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRectF>
@@ -676,6 +677,31 @@ QQuickItem* enclosing_inline_message(QQuickItem* item) {
     return nullptr;
 }
 
+bool is_keyboard_list(QQuickItem* item) {
+    return item && QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("KeyboardList"));
+}
+
+bool expects_keyboard_list_tab_stop(QQuickItem* item) {
+    if (!is_keyboard_list(item) || item->property("count").toInt() <= 0) {
+        return false;
+    }
+    if (item->objectName() == QLatin1String("reassignDestinationsList")
+        && item->property("count").toInt() <= 1) {
+        return false;
+    }
+    return true;
+}
+
+bool is_overflow_toolbar_button(QQuickItem* item) {
+    return item && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
+        == QLatin1String("overflow-menu-symbolic");
+}
+
+bool is_inline_message_close_button(QQuickItem* item) {
+    return item && QQmlProperty::read(item, QStringLiteral("icon.name")).toString()
+        == QLatin1String("dialog-close");
+}
+
 bool same_visual_row(const QRectF& ra, const QRectF& rb) {
     return (ra.top() < rb.bottom() - 2.0 && rb.top() < ra.bottom() - 2.0)
         || std::abs(ra.center().y() - rb.center().y()) <= 12.0;
@@ -763,7 +789,8 @@ QList<QQuickItem*> collect_expected_tab_items(QQuickWindow* target_win,
         return false;
     };
     auto add_if_eligible = [&](QQuickItem* item) {
-        if (!item || !item->activeFocusOnTab() || is_container_internal_listview(item)
+        if (!item || (!item->activeFocusOnTab() && !expects_keyboard_list_tab_stop(item))
+            || is_container_internal_listview(item)
             || is_inside_list_or_table_row(item)
             || !shown_in_window(item, target_win)
             || !belongs_to_active_page_or_chrome(item, target_win, sorted_pages)
@@ -866,11 +893,11 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
                 revisited << matched;
             } else {
                 visited << matched;
-                if (matched->inherits("QQuickListView") && !is_container_internal_listview(matched)) {
+                if (is_keyboard_list(matched)) {
                     ++visited_list_views;
                 }
             }
-            if (expected_tab_items.size() == 1 && step > 0 && matched == visited.first()) {
+            if (expected_tab_items.size() == 1 && step > 0 && !visited.isEmpty() && matched == visited.first()) {
                 wrapped = true;
                 break;
             }
@@ -894,12 +921,16 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
             issues << QStringLiteral("%1: Tab visited %2 twice before wrapping")
                           .arg(screen.label, rev->objectName());
         }
+        QQuickItem* current_tb = nullptr;
+        int tb_dir = 0;
         for (int i = 1; i < visited.size(); ++i) {
             QQuickItem* a = visited.at(i - 1);
             QQuickItem* b = visited.at(i);
             const int reg_a = tab_region_for_item(a, sorted_pages);
             const int reg_b = tab_region_for_item(b, sorted_pages);
             if (reg_b < reg_a) {
+                current_tb = nullptr;
+                tb_dir = 0;
                 issues << QStringLiteral("%1: Tab jumped backwards across regions from %2 (r%3) to %4 (r%5)")
                               .arg(screen.label, a->objectName()).arg(reg_a)
                               .arg(b->objectName()).arg(reg_b);
@@ -910,26 +941,67 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
                 QQuickItem* im_a = enclosing_inline_message(a);
                 if (tb_a && tb_a == enclosing_action_toolbar(b)
                     && (tb_a->property("alignment").toInt() & Qt::AlignRight)) {
-                    // Upstream Kirigami ActionToolBar with Qt.AlignRight places actions right-to-left
-                    // with a trailing far-right overflow button (or left-to-right depending on overflow);
-                    // require every button inside the toolbar to stay on the same visual row.
+                    if (current_tb != tb_a) {
+                        current_tb = tb_a;
+                        tb_dir = 0;
+                    }
+                    // Upstream Kirigami ActionToolBar with Qt.AlignRight places actions monotonically
+                    // on one row with an optional trailing far-right overflow button.
+                    const bool a_overflow = is_overflow_toolbar_button(a);
+                    const bool b_overflow = is_overflow_toolbar_button(b);
                     if (!same_visual_row(ra, rb)) {
                         issues << QStringLiteral("%1: right-aligned ActionToolBar items not on same row from %2 (%3,%4) to %5 (%6,%7)")
                                       .arg(screen.label, a->objectName())
                                       .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
                                       .arg(b->objectName())
                                       .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                    } else if (a_overflow) {
+                        issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button was not last (%2 -> %3)")
+                                      .arg(screen.label, a->objectName(), b->objectName());
+                    } else if (b_overflow) {
+                        if (rb.left() < ra.left() - 2.0) {
+                            issues << QStringLiteral("%1: right-aligned ActionToolBar overflow button not at right (%2 %3 -> %4 %5)")
+                                          .arg(screen.label, a->objectName()).arg(ra.left(), 0, 'f', 0)
+                                          .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
+                        }
+                    } else {
+                        const int step_dir = (rb.left() >= ra.left() - 2.0) ? 1 : -1;
+                        if (tb_dir == 0) {
+                            tb_dir = step_dir;
+                        } else if (step_dir != tb_dir) {
+                            issues << QStringLiteral("%1: right-aligned ActionToolBar zigzagged from %2 (%3) to %4 (%5)")
+                                          .arg(screen.label, a->objectName()).arg(ra.left(), 0, 'f', 0)
+                                          .arg(b->objectName()).arg(rb.left(), 0, 'f', 0);
+                        }
                     }
-                } else if (im_a && im_a == enclosing_inline_message(b)) {
-                    // Upstream Kirigami InlineMessage orders its right-aligned actions before its top-right close button.
-                    continue;
-                } else if (!visual_order_ok(ra, rb)) {
-                    issues << QStringLiteral("%1: Tab out of visual order from %2 (%3,%4) to %5 (%6,%7)")
-                                  .arg(screen.label, a->objectName())
-                                  .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
-                                  .arg(b->objectName())
-                                  .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                } else {
+                    current_tb = nullptr;
+                    tb_dir = 0;
+                    if (im_a && im_a == enclosing_inline_message(b)) {
+                        // Upstream Kirigami InlineMessage orders its right-aligned actions before its top-right close button.
+                        const bool a_close = is_inline_message_close_button(a);
+                        const bool b_close = is_inline_message_close_button(b);
+                        if (a_close) {
+                            issues << QStringLiteral("%1: InlineMessage close button preceded action (%2 -> %3)")
+                                          .arg(screen.label, a->objectName(), b->objectName());
+                        } else if (!b_close && (!same_visual_row(ra, rb) || rb.left() > ra.left() + 2.0)) {
+                            issues << QStringLiteral("%1: InlineMessage actions out of order from %2 (%3,%4) to %5 (%6,%7)")
+                                          .arg(screen.label, a->objectName())
+                                          .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                                          .arg(b->objectName())
+                                          .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                        }
+                    } else if (!visual_order_ok(ra, rb)) {
+                        issues << QStringLiteral("%1: Tab out of visual order from %2 (%3,%4) to %5 (%6,%7)")
+                                      .arg(screen.label, a->objectName())
+                                      .arg(ra.left(), 0, 'f', 0).arg(ra.top(), 0, 'f', 0)
+                                      .arg(b->objectName())
+                                      .arg(rb.left(), 0, 'f', 0).arg(rb.top(), 0, 'f', 0);
+                    }
                 }
+            } else {
+                current_tb = nullptr;
+                tb_dir = 0;
             }
         }
 
