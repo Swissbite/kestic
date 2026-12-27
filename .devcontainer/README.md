@@ -239,7 +239,7 @@ hooks (`PreInvocation`, `Stop`) are merged into `~/.gemini/config/hooks.json`.
 ```bash
 .devcontainer/kestic-agent.sh start 42              # container + agent on issue #42
 .devcontainer/kestic-agent.sh start 51 next-release # same, branch and PR on next-release instead of main
-KESTIC_AGENT_NAME=kestic-review-42 .devcontainer/kestic-agent.sh review 42 next-release # read-only 4-stage review pod
+KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity KESTIC_AGENT_MODEL=gemini-pro-orchestrator .devcontainer/kestic-agent.sh review 42 next-release # read-only 4-stage review on an idle non-author pod
 .devcontainer/kestic-agent.sh status        # resources and the agent's last terminal lines
 .devcontainer/kestic-agent.sh attach        # watch or step in (detach: Ctrl-b d)
 .devcontainer/kestic-agent.sh stop          # stop; volumes stay
@@ -266,11 +266,24 @@ gh pr list --repo Swissbite/kestic --search 'linked:issue 42'
 gh pr checks <pr> --repo Swissbite/kestic
 ```
 
-`kestic-agent.sh review <pr> [<base>]` starts a dedicated read-only review pod
-(`kestic.agent.readonly=true`, `KESTIC_AGENT_READONLY=1`, separate
-`KESTIC_AGENT_NAME=kestic-review-<pr>`) that runs the 4-stage review pipeline inside a disposable
-`/tmp` worktree. `KESTIC_AGENT_READONLY=1` with `git-hooks/pre-push` is a guardrail against
-accidental pushes, not a hard security boundary while the RW GitHub App token is mounted.
+`kestic-agent.sh review <pr> [<base>]` runs a read-only 4-stage review pipeline
+(`kestic.agent.readonly=true`, `KESTIC_AGENT_READONLY=1`) inside a disposable `/tmp` worktree.
+Instead of creating a new volume without an agent login, reuse an idle, already logged-in pod
+(`kestic-agent-1..3`, strictly different from the PR's author pod for zero author overlap;
+stop the pod's host watcher first so `$STATE_DIR/issue` and `~/kestic` on the home volume do
+not trigger coding nudges, verify no remote-control background turn is active, and run
+`kestic-agent.sh stop` before starting review mode and again before returning the pod to
+coding and re-enabling its host watcher). If a review runs past 60 minutes without `watch.sh`
+polling the pod via `agent-state`, renew the GitHub App token with
+`KESTIC_AGENT_NAME=<pod> .devcontainer/kestic-agent.sh token`. Pin
+`KESTIC_AGENT_BACKEND=antigravity KESTIC_AGENT_MODEL=gemini-pro-orchestrator` as the default for
+high-risk PR reviews and the Milestone closing end-gate on `antigravity` pods (do not pass
+`gemini-pro-orchestrator` to `claude` pods or persist it into `watch-<name>.env`; omitting
+`KESTIC_AGENT_BACKEND` after `stop` reads `backend=` from `.devcontainer/agent.conf` and falls back
+to `claude` only when unset). Note that `kestic-agent.sh`'s error
+message when reusing a non-readonly container still prints legacy `kestic-review-<pr>` wording.
+`KESTIC_AGENT_READONLY=1` with `git-hooks/pre-push` is a guardrail against accidental pushes,
+not a hard security boundary while the RW GitHub App token is mounted.
 
 `kestic-agent.sh exec just verify` runs any command in the clone, e.g. to check
 the container itself.

@@ -115,6 +115,7 @@ setup() {
 base_branch() {
     local base="${1:-main}"
     [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "invalid base branch: $base"
+    git check-ref-format --branch "$base" >/dev/null 2>&1 || die "invalid base branch: $base"
     printf '%s' "$base"
 }
 
@@ -159,14 +160,22 @@ review_prompt() {
     cat <<EOF
 You are the Kestic read-only review agent (\`KESTIC_AGENT_READONLY=1\`). Your assignment is a full 2-cycle 4-stage review of pull request #$pr against base branch \`$base\` in $REPO_SLUG.
 
-1. Verify PR #$pr is not from a fork via \`gh pr view $pr --json number,baseRefName,headRefName,headRefOid,isCrossRepository\`. If \`isCrossRepository\` is true, stop and report it.
-2. Never edit the main checkout, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
-3. Fetch \`origin/$base\` and the PR head commit (\`git fetch origin "pull/$pr/head:refs/remotes/origin/pr/$pr"\`) into a detached disposable worktree under \`/tmp\` (\`trap 'git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune; rm -rf "\$WT_TARGET"' EXIT\`). Run \`scripts/review-dossier.sh origin/$base...\$HEAD_OID\` and \`--json\`.
-4. Execute the 4-stage fresh sub-session pipeline from \`.agents/skills/kestic-milestone-autonomy/prompts/README.md\`:
-   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion).
+1. Verify PR #$pr is open, not from a fork, and targets \`$base\` via \`gh pr view $pr --json number,state,baseRefName,headRefName,headRefOid,isCrossRepository\`, and pin \`HEAD_OID\` from its \`headRefOid\` field (e.g. \`HEAD_OID="\$(gh pr view $pr --json headRefOid --jq .headRefOid)"\`). If \`state\` is not \`OPEN\`, \`isCrossRepository\` is true, or \`baseRefName\` is not \`$base\`, stop and report it.
+2. Never edit tracked files in \`~/kestic\`, never commit, never push, never merge, and never close or relabel issues/PRs. Do NOT PATCH issue status.
+3. Run \`git fetch origin\` (explicitly force-refreshing \`+refs/heads/$base:refs/remotes/origin/$base\` and \`+pull/$pr/head:refs/remotes/origin/pr/$pr\`), pin \`BASE_OID="\$(git rev-parse "origin/$base")"\`, verify \`[[ "\$(git rev-parse "origin/pr/$pr")" == "\$HEAD_OID" ]]\` (stop and report if the PR head moved between step 1 and \`git fetch\`), and check out \`\$HEAD_OID\` in a detached disposable worktree under \`/tmp\`. Set up guarded, canonicalized cleanup so the warm target directory and paths outside \`/tmp\` are never deleted:
+   \`REPO_ROOT="\$PWD"\`
+   \`WT="\$(mktemp -d -p /tmp)"\`
+   \`WT_TARGET=""\` (set \`WT_TARGET="\$(mktemp -d -p /tmp)"\` only when concurrent builds/subagents would contend or when isolating mutation artifacts)
+   \`DOSSIER_SCRIPT="\$(mktemp /tmp/review-dossier.XXXXXX.sh)"\`
+   \`trap 'cd "\${REPO_ROOT:-/}" 2>/dev/null || cd /; git worktree remove --force "\$WT" 2>/dev/null || true; git worktree prune 2>/dev/null || true; if [[ -n "\${WT_TARGET:-}" ]]; then _p="\$(realpath -m -- "\$WT_TARGET")"; if [[ "\$_p" == /tmp/?* ]]; then rm -rf -- "\$_p"; fi; fi; if [[ -n "\${DOSSIER_SCRIPT:-}" ]]; then _p="\$(realpath -m -- "\$DOSSIER_SCRIPT")"; if [[ "\$_p" == /tmp/?* ]]; then rm -f -- "\$_p"; fi; fi' EXIT\`
+   \`git worktree add --detach "\$WT" "\$HEAD_OID"\`
+   In this standalone container read-only review pod (no concurrent \`just verify\` in \`~/kestic/target\`), reuse \`CARGO_TARGET_DIR=/home/kesticci/kestic/target\` (exporting \`CARGO_TARGET_DIR="\${WT_TARGET:-/home/kesticci/kestic/target}"\`; never delete \`/home/kesticci/kestic/target\` on exit).
+   Read tooling from \`origin/$base\` (pinned to \`\$BASE_OID\`) without mutating \`~/kestic\` (which may remain on an older branch): extract \`git show "\$BASE_OID:scripts/review-dossier.sh" > "\$DOSSIER_SCRIPT"\` (verify \`[[ -s "\$DOSSIER_SCRIPT" ]]\`), and run \`bash "\$DOSSIER_SCRIPT" --repo "\$WT" "\$BASE_OID...\$HEAD_OID"\` and \`bash "\$DOSSIER_SCRIPT" --repo "\$WT" --json "\$BASE_OID...\$HEAD_OID"\`. If \`scripts/review-dossier.sh\` or the required prompt files do not exist on \`origin/$base\`, stop and report it rather than falling back to the PR head or \`~/kestic\`.
+4. Read the 4-stage fresh sub-session prompts from \`origin/$base\` (pinned to \`\$BASE_OID\`) via \`git show "\$BASE_OID:.agents/skills/kestic-milestone-autonomy/prompts/<file>.md"\` (starting with \`README.md\`), and execute the pipeline:
+   - Pass 1 (Hostile Review, no PR text / commit messages): \`review-correctness-spec.md\` and \`review-break-it.md\` (with executable mutation checks in the disposable \`/tmp\` worktree; confirm mutated tests compile cleanly and fail on a test assertion, and restore mutated source files after each check).
    - Pass 2 (Challenger 1 + Blind-Spot Map): \`review-challenger.md\` (fill \`{{PASS}}\` with \`2\`).
    - Pass 3 (Targeted Re-Review): \`review-re-review.md\` (Blind-Spot Map + concurrency/locking races, deleted assertions, mutation checks / repro tests).
-   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (fill \`{{PASS}}\` with \`4\`) checking the PR body from \`kestic-agent thread <issue> $pr\` (look up the linked issue number first; note \`github-thread.sh\` truncates items past \`ITEM_MAX=6000\`, so cross-check truncated claims directly against the diff and dossier) sentence by sentence against the dossier and repository facts.
+   - Pass 4 (Challenger 2 + PR-Text Fact-Check): \`review-challenger.md\` (fill \`{{PASS}}\` with \`4\`) checking the PR body from \`kestic-agent thread <issue> $pr\` (look up the linked issue number first; note \`github-thread.sh\` truncates items past \`ITEM_MAX=6000\`, so cross-check truncated claims directly against the diff and dossier) sentence by sentence against the dossier and repository facts. Re-check \`headRefOid\` after Pass 4 and note if the PR head moved mid-review.
 5. Note that \`KESTIC_AGENT_READONLY=1\` + \`pre-push\` is a guardrail against mistakes while the RW token is mounted. Print your final triaged report and verbatim JSON verdicts.
 EOF
 }
