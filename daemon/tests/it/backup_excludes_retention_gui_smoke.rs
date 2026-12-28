@@ -1153,3 +1153,129 @@ fn ac_m6_46_2_and_46_3_gui_smoke() {
         },
     );
 }
+
+/// AC-M19-873-1, AC-M19-873-2, AC-M19-873-3: failed/unstarted retention preview asks with
+/// Cancel (default focus), Try Again, and Save Anyway; cancelling from Save-changes keeps page open.
+#[test]
+fn m19_873_retention_preview_failed_dialog() {
+    let restic = latest_restic();
+    let fx = SmokeFixture::new("m19-873-preview-failed", restic.clone());
+    let iso = &fx.iso;
+    let src_dir = iso.root.join("src");
+    fs::create_dir_all(&src_dir).expect("create src");
+    fs::write(src_dir.join("note.txt"), "one\n").expect("write note");
+    let repo_dir = iso.root.join("repo");
+    let cache_dir = common::restic_cache_dir(&iso.root);
+    let (dest, repo_pw) = local_destination(&fx, "Local", &repo_dir);
+    let mut backup = Backup::new("Home", Source::folder(&src_dir), dest.id.clone()).expect("bk");
+    backup.retention = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(5)),
+        ..RetentionPolicy::empty()
+    };
+    let rig = ResticRig::new(&iso.root, &restic, datetime!(2026-11-16 11:00:00 UTC));
+    let runtime = rig.runtime();
+    let res1 = execute_backup(
+        &backup,
+        &dest,
+        &iso.state_kestic_dir(),
+        &runtime,
+        None,
+        &[],
+        |_| {},
+    )
+    .expect("snap 1");
+    assert_eq!(res1.exit_code, 0);
+    fs::write(src_dir.join("note.txt"), "two\n").expect("update note");
+    rig.clock.set(datetime!(2026-11-16 12:00:00 UTC));
+    let res2 = execute_backup(
+        &backup,
+        &dest,
+        &iso.state_kestic_dir(),
+        &runtime,
+        None,
+        &[],
+        |_| {},
+    )
+    .expect("snap 2");
+    assert_eq!(res2.exit_code, 0);
+    let initial_cfg = AppConfig {
+        restic_provider: ResticProvider::Custom { path: restic.clone() },
+        destinations: vec![dest],
+        backups: vec![backup],
+        ..AppConfig::default()
+    };
+    let repo_env = repo_dir.to_string_lossy().into_owned();
+    let ctx = fx.ctx();
+    for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+        save_config(&iso.config_path(), &initial_cfg).expect("reset config");
+        let _daemon = fx.daemon(lang);
+        let shot_path = format!("target/smoke-artifacts/m19-873-preview-failed-{layout}-{lang}.png");
+        remove_smoke_png(&shot_path);
+        ctx.run_with_env(
+            "m2-retention-preview-failed",
+            layout,
+            lang,
+            &shot_path,
+            &[],
+            &[("KESTIC_SMOKE_REPO_DIR", &repo_env)],
+        );
+        assert_smoke_png(&shot_path, if layout == "wide" { (1180, 740) } else { (468, 432) });
+        let saved = load_config(&iso.config_path()).expect("reload config");
+        assert_eq!(
+            saved.backups[0].retention.keep_last,
+            Some(KeepCount::Count(1)),
+            "[{layout}/{lang}] Save Anyway must persist keep_last=1"
+        );
+        assert_eq!(
+            count_repo_snapshots(&restic, &repo_dir, &repo_pw, &cache_dir),
+            2,
+            "[{layout}/{lang}] saving retention must not delete snapshots"
+        );
+    }
+}
+
+/// AC-M19-873-4: failed preview saves without dialog when Kestic knows the backup has 0 snapshots,
+/// and asks when Kestic does not know.
+#[test]
+fn m19_873_retention_preview_failed_snapshot_knowledge() {
+    let restic = latest_restic();
+    let fx = SmokeFixture::new("m19-873-snapshot-knowledge", restic.clone());
+    let iso = &fx.iso;
+    let src_a = iso.root.join("src-a");
+    let src_b = iso.root.join("src-b");
+    fs::create_dir_all(&src_a).expect("create src_a");
+    fs::create_dir_all(&src_b).expect("create src_b");
+    let repo_dir = iso.root.join("repo");
+    let (dest, _repo_pw) = local_destination(&fx, "Local", &repo_dir);
+    let b_known_empty =
+        Backup::new("KnownEmpty", Source::folder(&src_a), dest.id.clone()).expect("b_known_empty");
+    let b_unknown =
+        Backup::new("Unknown", Source::folder(&src_b), dest.id.clone()).expect("b_unknown");
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom { path: restic },
+        destinations: vec![dest],
+        backups: vec![b_known_empty, b_unknown],
+        ..AppConfig::default()
+    };
+    save_config(&iso.config_path(), &cfg).expect("save config");
+    let repo_env = repo_dir.to_string_lossy().into_owned();
+    let _daemon = fx.daemon("en");
+    fx.ctx().run_ephemeral_with_env(
+        "m2-retention-snapshot-knowledge",
+        "wide",
+        "en",
+        &[],
+        &[("KESTIC_SMOKE_REPO_DIR", &repo_env)],
+    );
+    let saved = load_config(&iso.config_path()).expect("reload config");
+    assert_eq!(
+        saved.backups[0].retention.keep_last,
+        Some(KeepCount::Count(3)),
+        "(a) known 0-snapshot backup saved without dialog"
+    );
+    assert_ne!(
+        saved.backups[1].retention.keep_last,
+        Some(KeepCount::Count(3)),
+        "(b) unknown backup did not save without confirmation"
+    );
+}

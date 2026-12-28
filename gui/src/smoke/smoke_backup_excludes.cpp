@@ -618,6 +618,8 @@ void run_m2_smoke_scenario(
         { "m2-excludes-simple-expert-lint", scene_excludes_simple_expert_lint },
         { "m2-dry-run-preview", scene_dry_run_preview },
         { "m2-retention-editor-preview-confirm", scene_retention_editor_preview_confirm },
+        { "m2-retention-preview-failed", scene_m19_873_retention_preview_failed },
+        { "m2-retention-snapshot-knowledge", scene_m19_873_snapshot_knowledge },
         { "m2-keyboard-nav", scene_keyboard_nav },
         { "m2-exit3-unreadable-and-add-exclude", scene_exit3_unreadable_and_add_exclude },
         { "m2-drive-unmounted-nested-and-full-config", scene_drive_unmounted_nested_and_full_config },

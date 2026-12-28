@@ -62,6 +62,7 @@ EditorPage {
     property string pendingSaveRetentionJson: ""
     property int pendingRemoveCount: 0
     property var pendingRemoveSnapshots: []
+    property string previewFailedReason: ""
     property bool saveBusy: false
     // The rules take no input while the preview before saving runs: the save commits the rules
     // the preview checked.
@@ -203,19 +204,31 @@ EditorPage {
         saveStartRequest = appBackend.startRetentionPreview(backupId, jsonStr);
         if (saveStartRequest === 0) {
             saveBusy = false;
-            finishSave(jsonStr, pendingPopAfterSave, done);
+            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started."));
+            if (done) done(false);
             return false;
         }
         if (done) done(false);
         return false;
     }
 
-    // The preview before saving started (`id`), or could not start: then the rules are saved
-    // without it.
+    // Handles a preview that could not start or failed: saves directly only when Kestic knows
+    // that the backup has no snapshots; otherwise asks the user.
+    function handleSavePreviewFailure(reason) {
+        if (GuiHelpers.backupKnownToHaveNoSnapshots(backupId)) {
+            finishSave(pendingSaveRetentionJson, pendingPopAfterSave);
+            return;
+        }
+        previewFailedReason = reason || i18n("Preview failed.");
+        previewFailedDialog.open();
+    }
+
+    // The preview before saving started (`id`), or could not start: ask before saving unless
+    // Kestic knows there are no snapshots.
     function savePreviewStarted(ok, id) {
         if (!ok || id === "") {
             saveBusy = false;
-            finishSave(pendingSaveRetentionJson, pendingPopAfterSave);
+            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started."));
             return;
         }
         savePreviewId = id;
@@ -285,6 +298,10 @@ EditorPage {
         if (dto && dto.state === "cancelled") {
             return;
         }
+        if (!dto || dto.state !== "done") {
+            handleSavePreviewFailure(appBackend.retention_preview_error || i18n("Preview failed."));
+            return;
+        }
         finishSave(pendingSaveRetentionJson, pendingPopAfterSave);
     }
 
@@ -341,12 +358,75 @@ EditorPage {
 
     unsavedObjectName: "unsavedRetentionDialog"
     unsavedSubtitle: i18n("You have unsaved changes to retention rules.")
-    extraDialogs: [retentionExamplesDialog, confirmRemoveDialog, retentionTimeline.listDialog]
+    extraDialogs: [retentionExamplesDialog, confirmRemoveDialog, previewFailedDialog, retentionTimeline.listDialog]
 
     onUnsavedSaveRequested: page.triggerSave(true)
     onUnsavedDiscardRequested: {
         page.loadFromPolicyJson(page.savedPolicyJson);
         rootWindow.popSubPage();
+    }
+
+    Kirigami.PromptDialog {
+        id: previewFailedDialog
+        objectName: "retentionPreviewFailedDialog"
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
+        focus: true
+        // The prompt may allow removing snapshots without a preview: «Cancel» takes the focus.
+        readonly property bool cancelTakesFocus: true
+        readonly property var cancelAction: previewFailedCancelAction
+        title: i18n("Could not check which snapshots will be removed")
+        standardButtons: Kirigami.Dialog.NoButton
+        onOpened: {
+            var cancelBtn = footer && footer.buttonFor ? footer.buttonFor(previewFailedCancelAction) : null;
+            if (cancelBtn) {
+                cancelBtn.forceActiveFocus(Qt.TabFocusReason);
+            }
+        }
+        onRejected: page.pendingPopAfterSave = false
+        customFooterActions: [
+            DialogAction {
+                id: previewFailedRetryAction
+                objectName: "retentionPreviewFailedRetryAction"
+                icon.name: "view-refresh-symbolic"
+                text: i18n("Try Again")
+                buttonRole: Controls.DialogButtonBox.ActionRole
+                enabled: !page.saving && !page.saveBusy
+                onTriggered: {
+                    previewFailedDialog.close();
+                    page.triggerSave(page.pendingPopAfterSave);
+                }
+            },
+            DialogAction {
+                id: previewFailedSaveAnywayAction
+                objectName: "retentionPreviewFailedSaveAnywayAction"
+                icon.name: "document-save-symbolic"
+                text: i18n("Save Anyway")
+                buttonRole: Controls.DialogButtonBox.AcceptRole
+                enabled: !page.saving && !page.saveBusy
+                onTriggered: {
+                    if (page.saving || page.saveBusy) return;
+                    previewFailedDialog.close();
+                    page.finishSave(page.pendingSaveRetentionJson, page.pendingPopAfterSave);
+                }
+            },
+            DialogAction {
+                id: previewFailedCancelAction
+                objectName: "retentionPreviewFailedCancelAction"
+                icon.name: "dialog-cancel-symbolic"
+                text: Texts.label("cancel")
+                buttonRole: Controls.DialogButtonBox.RejectRole
+            }
+        ]
+        footer: DialogFooter { dialog: previewFailedDialog }
+
+        Kirigami.SelectableLabel {
+            objectName: "retentionPreviewFailedText"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            text: i18n("Saving now may remove existing snapshots on the next run without warning.\n\nReason: %1", page.previewFailedReason)
+        }
     }
 
     Kirigami.PromptDialog {
@@ -358,6 +438,7 @@ EditorPage {
         // qml-token-allow: V-06 title formats only an integer snapshot count
         title: i18np("%1 snapshot will be permanently removed on the next run", "%1 snapshots will be permanently removed on the next run", page.pendingRemoveCount)
         standardButtons: Kirigami.Dialog.Cancel
+        onRejected: page.pendingPopAfterSave = false
         customFooterActions: [
             DialogAction {
                 id: confirmRetentionSaveAction

@@ -954,11 +954,11 @@ msgstr "Nichts zu sichern"
 msgid "Preview cancelled"
 msgstr "Vorschau abgebrochen"
 
-#: gui/src/backup/BackupPreviewPage.qml
+#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
 msgid "Preview could not be started."
 msgstr "Vorschau konnte nicht gestartet werden."
 
-#: gui/src/backup/BackupPreviewPage.qml
+#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
 msgid "Preview failed."
 msgstr "Vorschau fehlgeschlagen."
 
@@ -1074,6 +1074,10 @@ msgid "By Time Period"
 msgstr "Nach Zeitraum"
 
 #: gui/src/backup/BackupRetentionPage.qml
+msgid "Could not check which snapshots will be removed"
+msgstr "Es konnte nicht geprüft werden, welche Snapshots entfernt werden"
+
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Count"
 msgstr "Anzahl"
 
@@ -1181,8 +1185,22 @@ msgid "Retention rules saved"
 msgstr "Aufbewahrungsregeln gespeichert"
 
 #: gui/src/backup/BackupRetentionPage.qml
+msgid "Save Anyway"
+msgstr "Trotzdem speichern"
+
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Save Rules"
 msgstr "Regeln speichern"
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Saving now may remove existing snapshots on the next run without warning.\n"
+"\n"
+"Reason: %1"
+msgstr ""
+"Wenn Sie jetzt speichern, werden beim nächsten Lauf möglicherweise vorhandene Snapshots ohne Warnung entfernt.\n"
+"\n"
+"Grund: %1"
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Saving retention rules…"
@@ -1223,6 +1241,10 @@ msgstr "Zeiteinheit für %1"
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Timeline"
 msgstr "Zeitachse"
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Try Again"
+msgstr "Erneut versuchen"
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Unit"

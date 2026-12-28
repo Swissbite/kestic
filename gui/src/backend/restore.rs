@@ -904,6 +904,51 @@ fn offline_snapshot_banner(
 }
 
 impl crate::gui_helpers::GuiHelpersRust {
+    /// Returns whether Kestic knows for certain that `backup_id` currently has no snapshots on
+    /// its destination.
+    pub(crate) fn backup_known_to_have_no_snapshots(&self, backup_id: &cxx_qt_lib::QString) -> bool {
+        let id = backup_id.to_string();
+        let (summary_info, target) = {
+            let guard = shared_state().lock_unpoisoned();
+            let Some(state) = &guard.state else {
+                return false;
+            };
+            let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
+                return false;
+            };
+            let dest_id = b.backup.destination_id.as_str().to_string();
+            let dest = state
+                .destinations
+                .iter()
+                .find(|d| d.destination.id.as_str() == dest_id);
+            let target = PreviewTarget {
+                destination_id: dest_id.clone(),
+                last_run_id: b
+                    .last_run
+                    .as_ref()
+                    .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
+                destination_revision: dest.map_or_default(|d| d.revision.clone()),
+                last_maintenance_run_id: dest
+                    .and_then(|d| d.last_maintenance_run.as_ref())
+                    .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
+                destination_reachable: dest.is_some_and(|d| d.availability.reachable),
+            };
+            (
+                (dest_id, b.last_success_at_unix, b.last_snapshot_missing),
+                target,
+            )
+        };
+        let cache = restore_cache().lock_unpoisoned();
+        is_backup_known_to_have_no_snapshots(
+            &id,
+            &summary_info.0,
+            summary_info.1,
+            summary_info.2,
+            &target,
+            &cache,
+        )
+    }
+
     /// Returns the cached snapshot preview JSON for `backup_id`.
     pub(crate) fn backup_snapshot_preview_json(
         &self,
@@ -931,6 +976,48 @@ impl crate::gui_helpers::GuiHelpersRust {
         let json = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
         cxx_qt_lib::QString::from(&json)
     }
+}
+
+/// Returns whether Kestic knows for certain that `backup_id` has 0 snapshots on
+/// `destination_id`.
+fn is_backup_known_to_have_no_snapshots(
+    backup_id: &str,
+    destination_id: &str,
+    last_success_at_unix: Option<i64>,
+    last_snapshot_missing: bool,
+    expected_target: &PreviewTarget,
+    cache: &RestoreCache,
+) -> bool {
+    if last_success_at_unix.is_some() {
+        return false;
+    }
+    if last_snapshot_missing {
+        return true;
+    }
+    if let Some(entry) = cache.backup_previews.get(backup_id)
+        && entry.target == *expected_target
+        && let Some(Ok(dto)) = &entry.result
+        && dto.current_error.is_none()
+    {
+        return dto.current_snapshots.is_empty();
+    }
+    if let Some((dto, _)) = cache
+        .last_known_backup_snapshots
+        .get(&(backup_id.to_string(), destination_id.to_string()))
+        && dto.current_error.is_none()
+    {
+        return dto.current_snapshots.is_empty();
+    }
+    if let Some(Ok(dto)) = cache.destinations.get(destination_id)
+        && dto.error_kind.is_none()
+    {
+        return dto
+            .backups
+            .iter()
+            .find(|b| b.backup_id == backup_id)
+            .is_none_or(|b| b.count == 0);
+    }
+    false
 }
 
 #[cfg(test)]

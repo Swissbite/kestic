@@ -124,6 +124,10 @@ Acceptance criteria for the domain model, configuration, sources, exclude rules,
 - **AC-M2-06-6** (NFR-08, P41) – *Given* a running backup on the same destination (non-exclusive lock, e.g. `restic backup --stdin` with slow source), *when* "Preview" is run, *then* result instead of exit 11; invocation contains `--no-lock` · Test: Integration (temp repo)
 - **AC-M2-06-7** (U18) – *Given* changed retention rules, *when* `[Save]` (`[Speichern]`), *then* `UpdateBackup` via D-Bus, `core` validates, only then does the change appear in `config.toml`; unchanged before · Test: D-Bus (dbus-run-session)
 - **AC-M2-06-8** (U18) – *Given* unsaved changes, *when* the editor is left, *then* prompt "Save changes?" («Änderungen speichern?») with `[Save]` (`[Speichern]`) and `[Discard]` (`[Verwerfen]`); "Discard" leaves `config.toml` unchanged · Test: GUI-Smoke
+- **AC-M19-873-1** (#873, NFR-08) – *Given* changed retention rules of a backup that has snapshots, *when* the preview (a) cannot start or (b) fails, *then* nothing is saved and the dialog names the reason · Test: GUI-Smoke
+- **AC-M19-873-2** (#873) – *Given* that dialog, *then* (a) **Cancel** has the focus, (b) cancelling keeps the old rules and the entered values, (c) **Save Anyway** saves exactly once · Test: GUI-Smoke
+- **AC-M19-873-3** (#873) – *Given* the dialog opened from "Save changes?" while leaving the page, *when* cancelled, *then* the page stays open with its unsaved values · Test: GUI-Smoke
+- **AC-M19-873-4** (#873) – *Given* a failed preview, *when* Kestic (a) knows that the backup has no snapshots, *then* it saves without the dialog; *when* it (b) does not know, *then* the dialog appears · Test: Unit + GUI-Smoke
 
 ## `forget` After Backup, Partial Success (M2-S07)
 
