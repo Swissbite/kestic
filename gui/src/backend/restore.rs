@@ -906,7 +906,10 @@ fn offline_snapshot_banner(
 impl crate::gui_helpers::GuiHelpersRust {
     /// Returns whether Kestic knows for certain that `backup_id` currently has no snapshots on
     /// its destination.
-    pub(crate) fn backup_known_to_have_no_snapshots(&self, backup_id: &cxx_qt_lib::QString) -> bool {
+    pub(crate) fn backup_known_to_have_no_snapshots(
+        &self,
+        backup_id: &cxx_qt_lib::QString,
+    ) -> bool {
         let id = backup_id.to_string();
         let (summary_info, target) = {
             let guard = shared_state().lock_unpoisoned();
@@ -982,7 +985,7 @@ impl crate::gui_helpers::GuiHelpersRust {
 /// `destination_id`.
 fn is_backup_known_to_have_no_snapshots(
     backup_id: &str,
-    destination_id: &str,
+    _destination_id: &str,
     last_success_at_unix: Option<i64>,
     last_snapshot_missing: bool,
     expected_target: &PreviewTarget,
@@ -1000,22 +1003,6 @@ fn is_backup_known_to_have_no_snapshots(
         && dto.current_error.is_none()
     {
         return dto.current_snapshots.is_empty();
-    }
-    if let Some((dto, _)) = cache
-        .last_known_backup_snapshots
-        .get(&(backup_id.to_string(), destination_id.to_string()))
-        && dto.current_error.is_none()
-    {
-        return dto.current_snapshots.is_empty();
-    }
-    if let Some(Ok(dto)) = cache.destinations.get(destination_id)
-        && dto.error_kind.is_none()
-    {
-        return dto
-            .backups
-            .iter()
-            .find(|b| b.backup_id == backup_id)
-            .is_none_or(|b| b.count == 0);
     }
     false
 }

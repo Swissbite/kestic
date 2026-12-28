@@ -1199,7 +1199,9 @@ fn m19_873_retention_preview_failed_dialog() {
     .expect("snap 2");
     assert_eq!(res2.exit_code, 0);
     let initial_cfg = AppConfig {
-        restic_provider: ResticProvider::Custom { path: restic.clone() },
+        restic_provider: ResticProvider::Custom {
+            path: restic.clone(),
+        },
         destinations: vec![dest],
         backups: vec![backup],
         ..AppConfig::default()
@@ -1209,7 +1211,8 @@ fn m19_873_retention_preview_failed_dialog() {
     for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
         save_config(&iso.config_path(), &initial_cfg).expect("reset config");
         let _daemon = fx.daemon(lang);
-        let shot_path = format!("target/smoke-artifacts/m19-873-preview-failed-{layout}-{lang}.png");
+        let shot_path =
+            format!("target/smoke-artifacts/m19-873-preview-failed-{layout}-{lang}.png");
         remove_smoke_png(&shot_path);
         ctx.run_with_env(
             "m2-retention-preview-failed",
@@ -1219,7 +1222,14 @@ fn m19_873_retention_preview_failed_dialog() {
             &[],
             &[("KESTIC_SMOKE_REPO_DIR", &repo_env)],
         );
-        assert_smoke_png(&shot_path, if layout == "wide" { (1180, 740) } else { (468, 432) });
+        assert_smoke_png(
+            &shot_path,
+            if layout == "wide" {
+                (1180, 740)
+            } else {
+                (468, 432)
+            },
+        );
         let saved = load_config(&iso.config_path()).expect("reload config");
         assert_eq!(
             saved.backups[0].retention.keep_last,

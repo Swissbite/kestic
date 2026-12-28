@@ -564,7 +564,8 @@ fn ac_m19_873_4_known_no_snapshots_check() {
         "(a) last_snapshot_missing with no remaining snapshot means 0 snapshots"
     );
 
-    // 8. DestinationSnapshotsDto with count == 0 vs count > 0.
+    // 8. Unvalidated stale caches (last_known_backup_snapshots / destinations) do not bypass
+    // the dialog when backup_previews has no fresh entry for expected_target.
     let mut cache_dest_zero = RestoreCache::default();
     cache_dest_zero.destinations.insert(
         "dest-1".to_string(),
@@ -583,8 +584,22 @@ fn ac_m19_873_4_known_no_snapshots_check() {
             error_detail: None,
         }),
     );
+    cache_dest_zero.last_known_backup_snapshots.insert(
+        ("b1".to_string(), "dest-1".to_string()),
+        (
+            BackupSnapshotsDto {
+                backup_id: "b1".to_string(),
+                current_destination_name: "Local".to_string(),
+                current_snapshots: Vec::new(),
+                current_error: None,
+                current_error_kind: None,
+                previous_destinations: Vec::new(),
+            },
+            datetime!(2026-11-15 12:00:00 UTC),
+        ),
+    );
     assert!(
-        is_backup_known_to_have_no_snapshots(
+        !is_backup_known_to_have_no_snapshots(
             "b1",
             "dest-1",
             None,
@@ -592,6 +607,6 @@ fn ac_m19_873_4_known_no_snapshots_check() {
             &target,
             &cache_dest_zero
         ),
-        "(a) destination listing with 0 snapshots for backup is known empty"
+        "(b) unvalidated last_known_backup_snapshots and destinations caches must not claim 0 snapshots"
     );
 }
