@@ -467,7 +467,13 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     v.label
                 );
                 assert_ne!(
-                    overall_headline(&state.overall.counts(state.backups.len()), None, None),
+                    overall_headline(
+                        &state
+                            .overall
+                            .counts(state.backups.len(), &state.destinations),
+                        None,
+                        None
+                    ),
                     all_backed_up_message(),
                     "{}: (e) the overview headline is not «All data backed up»",
                     v.label

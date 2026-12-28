@@ -216,6 +216,7 @@ pub struct OverallCounts {
     pub kind: OverallStatusKind,
     pub failed: usize,
     pub overdue: usize,
+    pub destination_problems: usize,
     pub warning: usize,
     pub waiting: usize,
     pub backups: usize,
@@ -244,6 +245,12 @@ pub fn overall_headline(
         return match counts.overdue {
             1 => Message::new(i18n_noop("1 backup overdue")),
             c => Message::with_args(i18n_noop("%1 backups overdue"), &[&n(c)]),
+        };
+    }
+    if counts.destination_problems > 0 {
+        return match counts.destination_problems {
+            1 => Message::new(i18n_noop("1 destination has a problem")),
+            c => Message::with_args(i18n_noop("%1 destinations have a problem"), &[&n(c)]),
         };
     }
     // A warning need not come from a run (a snapshot missing from the destination), so the
@@ -290,14 +297,14 @@ fn waiting_headline(counts: &OverallCounts) -> Message {
     }
 }
 
-/// Subtitle while a run is active next to failed or overdue backups (the headline names
-/// those); `None` otherwise.
+/// Subtitle while a run is active next to failed/overdue backups or destination problems
+/// (the headline names those); `None` otherwise.
 pub fn overall_subtitle(
     counts: &OverallCounts,
     active: Option<&ActiveRunInfo<'_>>,
 ) -> Option<Message> {
     let active = active?;
-    if counts.failed == 0 && counts.overdue == 0 {
+    if counts.failed == 0 && counts.overdue == 0 && counts.destination_problems == 0 {
         return None;
     }
     if active.kind != RunKindCode::Backup {
