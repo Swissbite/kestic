@@ -128,6 +128,7 @@ Acceptance criteria for the domain model, configuration, sources, exclude rules,
 - **AC-M19-873-2** (#873) – *Given* that dialog, *then* (a) **Cancel** has the focus, (b) cancelling keeps the old rules and the entered values, (c) **Save Anyway** saves exactly once · Test: GUI-Smoke
 - **AC-M19-873-3** (#873) – *Given* the dialog opened from "Save changes?" while leaving the page, *when* cancelled, *then* the page stays open with its unsaved values · Test: GUI-Smoke
 - **AC-M19-873-4** (#873) – *Given* a failed preview, *when* Kestic (a) knows that the backup has no snapshots, *then* it saves without the dialog; *when* it (b) does not know, *then* the dialog appears · Test: Unit + GUI-Smoke
+- **AC-M19-873-5** (#873) – *Given* that dialog at (a) the default and (b) the minimum width, *then* it shows exactly one error message, all buttons are at the bottom and none is cut off · Test: GUI-Smoke
 
 ## `forget` After Backup, Partial Success (M2-S07)
 

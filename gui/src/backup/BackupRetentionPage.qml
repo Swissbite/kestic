@@ -369,7 +369,7 @@ EditorPage {
     Kirigami.PromptDialog {
         id: previewFailedDialog
         objectName: "retentionPreviewFailedDialog"
-        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 34, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
         focus: true
         // The prompt may allow removing snapshots without a preview: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
@@ -384,6 +384,14 @@ EditorPage {
         }
         onRejected: page.pendingPopAfterSave = false
         customFooterActions: [
+            DialogAction {
+                id: previewFailedHelpAction
+                objectName: "retentionPreviewFailedHelpAction"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                buttonRole: Controls.DialogButtonBox.HelpRole
+                onTriggered: rootWindow.openHelpForErrorKind(appBackend.retention_preview_error_kind)
+            },
             DialogAction {
                 id: previewFailedRetryAction
                 objectName: "retentionPreviewFailedRetryAction"
@@ -415,9 +423,83 @@ EditorPage {
                 icon.name: "dialog-cancel-symbolic"
                 text: Texts.label("cancel")
                 buttonRole: Controls.DialogButtonBox.RejectRole
+                onTriggered: previewFailedDialog.reject()
             }
         ]
-        footer: DialogFooter { dialog: previewFailedDialog }
+        footer: Item {
+            id: previewFailedFooter
+            readonly property real maxFooterWidth: Math.max(0, page.rootWindow.width - Kirigami.Units.gridUnit * 2)
+            readonly property real singleRowWidth: previewFailedHelpBtn.implicitWidth
+                + previewFailedSaveBtn.implicitWidth + previewFailedRetryBtn.implicitWidth
+                + previewFailedCancelBtn.implicitWidth + Kirigami.Units.smallSpacing * 3
+                + Kirigami.Units.largeSpacing * 3
+            readonly property bool twoRows: singleRowWidth > Math.min(previewFailedDialog.maximumWidth, maxFooterWidth)
+            implicitWidth: twoRows
+                ? Math.min(
+                    Math.max(
+                        previewFailedHelpBtn.implicitWidth,
+                        previewFailedSaveBtn.implicitWidth + previewFailedRetryBtn.implicitWidth + previewFailedCancelBtn.implicitWidth + Kirigami.Units.smallSpacing * 2
+                    ) + Kirigami.Units.largeSpacing * 2,
+                    maxFooterWidth
+                )
+                : Math.min(singleRowWidth, maxFooterWidth)
+            implicitHeight: previewFailedFooterLayout.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+            function buttonFor(act) {
+                for (var i = 0; i < [previewFailedHelpBtn, previewFailedSaveBtn, previewFailedRetryBtn, previewFailedCancelBtn].length; ++i) {
+                    var btn = [previewFailedHelpBtn, previewFailedSaveBtn, previewFailedRetryBtn, previewFailedCancelBtn][i];
+                    if (btn.action === act) return btn;
+                }
+                return null;
+            }
+
+            Kirigami.Separator {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                }
+            }
+
+            GridLayout {
+                id: previewFailedFooterLayout
+                anchors {
+                    fill: parent
+                    margins: Kirigami.Units.largeSpacing
+                }
+                columns: previewFailedFooter.twoRows ? 1 : 2
+                rowSpacing: Kirigami.Units.smallSpacing
+                columnSpacing: Kirigami.Units.largeSpacing
+
+                Controls.Button {
+                    id: previewFailedHelpBtn
+                    action: previewFailedHelpAction
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Item { Layout.fillWidth: true }
+
+                    Controls.Button {
+                        id: previewFailedSaveBtn
+                        action: previewFailedSaveAnywayAction
+                    }
+
+                    Controls.Button {
+                        id: previewFailedRetryBtn
+                        action: previewFailedRetryAction
+                    }
+
+                    Controls.Button {
+                        id: previewFailedCancelBtn
+                        action: previewFailedCancelAction
+                    }
+                }
+            }
+        }
 
         Kirigami.SelectableLabel {
             objectName: "retentionPreviewFailedText"

@@ -413,6 +413,31 @@ fn ac_m9_706_1_removable_destination_prefers_flag_and_tightens_heuristic() {
     }
 }
 
+fn preview_cache_with(
+    target: &PreviewTarget,
+    current_snapshots: Vec<SnapshotSummaryDto>,
+    current_error: Option<&str>,
+) -> RestoreCache {
+    let mut cache = RestoreCache::default();
+    cache.backup_previews.insert(
+        "b1".to_string(),
+        BackupPreviewEntry {
+            loading: false,
+            generation: 1,
+            target: target.clone(),
+            result: Some(Ok(BackupSnapshotsDto {
+                backup_id: "b1".to_string(),
+                current_destination_name: "Local".to_string(),
+                current_snapshots,
+                current_error: current_error.map(str::to_string),
+                current_error_kind: None,
+                previous_destinations: Vec::new(),
+            })),
+        },
+    );
+    cache
+}
+
 /// AC-M19-873-4: Kestic knows a backup has no snapshots only when a fresh listing or
 /// `last_snapshot_missing` (with `last_success_at_unix == None`) confirms 0 snapshots.
 #[test]
@@ -430,32 +455,15 @@ fn ac_m19_873_4_known_no_snapshots_check() {
     // 1. Unknown: never run and no cache -> false.
     let empty_cache = RestoreCache::default();
     assert!(
-        !is_backup_known_to_have_no_snapshots("b1", "dest-1", None, false, &target, &empty_cache),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &empty_cache),
         "(b) never run without listing is unknown"
     );
 
     // 2. Has last_success_at_unix -> false even if cache has 0 snapshots (stale cache).
-    let mut cache_zero_preview = RestoreCache::default();
-    cache_zero_preview.backup_previews.insert(
-        "b1".to_string(),
-        BackupPreviewEntry {
-            loading: false,
-            generation: 1,
-            target: target.clone(),
-            result: Some(Ok(BackupSnapshotsDto {
-                backup_id: "b1".to_string(),
-                current_destination_name: "Local".to_string(),
-                current_snapshots: Vec::new(),
-                current_error: None,
-                current_error_kind: None,
-                previous_destinations: Vec::new(),
-            })),
-        },
-    );
+    let cache_zero_preview = preview_cache_with(&target, Vec::new(), None);
     assert!(
         !is_backup_known_to_have_no_snapshots(
             "b1",
-            "dest-1",
             Some(1_700_000_000),
             false,
             &target,
@@ -466,14 +474,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
 
     // 3. Fresh backup_previews with 0 snapshots and no error -> true.
     assert!(
-        is_backup_known_to_have_no_snapshots(
-            "b1",
-            "dest-1",
-            None,
-            false,
-            &target,
-            &cache_zero_preview
-        ),
+        is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_zero_preview),
         "(a) fresh 0-snapshot preview is known to have no snapshots"
     );
 
@@ -485,7 +486,6 @@ fn ac_m19_873_4_known_no_snapshots_check() {
     assert!(
         !is_backup_known_to_have_no_snapshots(
             "b1",
-            "dest-1",
             None,
             false,
             &newer_target,
@@ -495,72 +495,30 @@ fn ac_m19_873_4_known_no_snapshots_check() {
     );
 
     // 5. backup_previews with current_error.is_some() and empty snapshots -> false.
-    let mut cache_err_preview = RestoreCache::default();
-    cache_err_preview.backup_previews.insert(
-        "b1".to_string(),
-        BackupPreviewEntry {
-            loading: false,
-            generation: 1,
-            target: target.clone(),
-            result: Some(Ok(BackupSnapshotsDto {
-                backup_id: "b1".to_string(),
-                current_destination_name: "Local".to_string(),
-                current_snapshots: Vec::new(),
-                current_error: Some("unreachable".to_string()),
-                current_error_kind: None,
-                previous_destinations: Vec::new(),
-            })),
-        },
-    );
+    let cache_err_preview = preview_cache_with(&target, Vec::new(), Some("unreachable"));
     assert!(
-        !is_backup_known_to_have_no_snapshots(
-            "b1",
-            "dest-1",
-            None,
-            false,
-            &target,
-            &cache_err_preview
-        ),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_err_preview),
         "(b) listing error with empty snapshots is unknown"
     );
 
     // 6. backup_previews with >= 1 snapshot -> false.
-    let mut cache_with_snaps = RestoreCache::default();
-    cache_with_snaps.backup_previews.insert(
-        "b1".to_string(),
-        BackupPreviewEntry {
-            loading: false,
-            generation: 1,
-            target: target.clone(),
-            result: Some(Ok(BackupSnapshotsDto {
-                backup_id: "b1".to_string(),
-                current_destination_name: "Local".to_string(),
-                current_snapshots: vec![sample_snapshot(
-                    "1111111111111111",
-                    "2026-11-15T12:00:00Z",
-                    1024,
-                )],
-                current_error: None,
-                current_error_kind: None,
-                previous_destinations: Vec::new(),
-            })),
-        },
+    let cache_with_snaps = preview_cache_with(
+        &target,
+        vec![sample_snapshot(
+            "1111111111111111",
+            "2026-11-15T12:00:00Z",
+            1024,
+        )],
+        None,
     );
     assert!(
-        !is_backup_known_to_have_no_snapshots(
-            "b1",
-            "dest-1",
-            None,
-            false,
-            &target,
-            &cache_with_snaps
-        ),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_with_snaps),
         "(b) backup with snapshots is not empty"
     );
 
     // 7. last_snapshot_missing == true and last_success_at_unix == None -> true.
     assert!(
-        is_backup_known_to_have_no_snapshots("b1", "dest-1", None, true, &target, &empty_cache),
+        is_backup_known_to_have_no_snapshots("b1", None, true, &target, &empty_cache),
         "(a) last_snapshot_missing with no remaining snapshot means 0 snapshots"
     );
 
@@ -599,14 +557,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
         ),
     );
     assert!(
-        !is_backup_known_to_have_no_snapshots(
-            "b1",
-            "dest-1",
-            None,
-            false,
-            &target,
-            &cache_dest_zero
-        ),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_dest_zero),
         "(b) unvalidated last_known_backup_snapshots and destinations caches must not claim 0 snapshots"
     );
 }

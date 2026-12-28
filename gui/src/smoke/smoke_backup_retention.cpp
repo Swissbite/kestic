@@ -701,6 +701,49 @@ void scene_m19_873_retention_preview_failed(const M2Scene& s) {
     SMOKE_CHECK("M19", current_retention_json(window, bid) == initial_json,
         "AC-M19-873-1 (b): rules must not be saved when preview fails");
 
+    // AC-M19-873-5: one single error message without buttons inside it; all 4 buttons at the
+    // bottom (Help on the left, Cancel last on the right) and none cut off at default & min width.
+    QQuickItem* dlg_content = failed_dlg->property("contentItem").value<QQuickItem*>();
+    QQuickItem* dlg_footer = failed_dlg->property("footer").value<QQuickItem*>();
+    SMOKE_CHECK2("M19", dlg_content != nullptr, dlg_footer != nullptr, "dialog contentItem or footer missing");
+    QList<QQuickItem*> content_children;
+    collect_visual_descendants(dlg_content, content_children);
+    int content_buttons = 0;
+    for (QQuickItem* it : std::as_const(content_children)) {
+        if (it->inherits("QQuickAbstractButton")) {
+            ++content_buttons;
+        }
+    }
+    SMOKE_CHECK("M19", content_buttons == 0, "AC-M19-873-5: error message must not contain buttons");
+
+    auto footer_btn = [&](const char* action_name) -> QQuickItem* {
+        QObject* act = child_object(window, action_name);
+        if (!act) return nullptr;
+        QVariant btn_var;
+        QMetaObject::invokeMethod(dlg_footer, "buttonFor", Q_RETURN_ARG(QVariant, btn_var),
+            Q_ARG(QVariant, QVariant::fromValue(act)));
+        return btn_var.value<QQuickItem*>();
+    };
+    QQuickItem* help_btn = footer_btn("retentionPreviewFailedHelpAction");
+    QQuickItem* retry_btn = footer_btn("retentionPreviewFailedRetryAction");
+    QQuickItem* save_anyway_btn = footer_btn("retentionPreviewFailedSaveAnywayAction");
+    QQuickItem* cancel_btn = footer_btn("retentionPreviewFailedCancelAction");
+    SMOKE_CHECK4("M19", help_btn, retry_btn, save_anyway_btn, cancel_btn,
+        "AC-M19-873-5: all 4 footer buttons (Help, Try Again, Save Anyway, Cancel) must exist");
+    for (QQuickItem* btn : { help_btn, retry_btn, save_anyway_btn, cancel_btn }) {
+        SMOKE_CHECK3("M19", btn->isVisible(), btn->width() + 0.5 >= btn->implicitWidth(),
+            btn->mapToScene(QPointF(btn->width(), 0)).x() <= window->width() + 0.5,
+            "AC-M19-873-5: footer button must be visible and not cut off");
+    }
+    if (window->width() >= 600) {
+        const qreal hx = help_btn->mapToScene(QPointF(0, 0)).x();
+        const qreal sx = save_anyway_btn->mapToScene(QPointF(0, 0)).x();
+        const qreal rx = retry_btn->mapToScene(QPointF(0, 0)).x();
+        const qreal cx = cancel_btn->mapToScene(QPointF(0, 0)).x();
+        SMOKE_CHECK3("M19", hx < sx && hx < rx, cx > sx, cx > rx,
+            "AC-M19-873-5 (a): Help must be on the left and Cancel last at default width");
+    }
+
     LayoutInvariantOptions layout_opts;
     layout_opts.screen_name = QStringLiteral("retention-preview-failed");
     layout_opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");

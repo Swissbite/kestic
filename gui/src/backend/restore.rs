@@ -942,14 +942,7 @@ impl crate::gui_helpers::GuiHelpersRust {
             )
         };
         let cache = restore_cache().lock_unpoisoned();
-        is_backup_known_to_have_no_snapshots(
-            &id,
-            &summary_info.0,
-            summary_info.1,
-            summary_info.2,
-            &target,
-            &cache,
-        )
+        is_backup_known_to_have_no_snapshots(&id, summary_info.1, summary_info.2, &target, &cache)
     }
 
     /// Returns the cached snapshot preview JSON for `backup_id`.
@@ -982,10 +975,9 @@ impl crate::gui_helpers::GuiHelpersRust {
 }
 
 /// Returns whether Kestic knows for certain that `backup_id` has 0 snapshots on
-/// `destination_id`.
+/// its destination.
 fn is_backup_known_to_have_no_snapshots(
     backup_id: &str,
-    _destination_id: &str,
     last_success_at_unix: Option<i64>,
     last_snapshot_missing: bool,
     expected_target: &PreviewTarget,
