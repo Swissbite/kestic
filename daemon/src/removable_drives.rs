@@ -438,7 +438,7 @@ pub(crate) fn is_destination_mounted_in_udisks2(
 
 /// Failure modes for [`eject_removable_destination`].
 #[derive(Debug, Clone)]
-pub(crate) enum EjectError {
+pub enum EjectError {
     Busy(String),
     Unreachable(String),
     Failed(String),
@@ -489,10 +489,10 @@ async fn call_udisks2_empty_opts(
 /// Target filesystem and backing-drive metadata resolved from UDisks2 for [`eject_destination`].
 #[derive(Debug, Clone, Default)]
 pub struct EjectTargetInfo {
-    pub(crate) fs_uuid: Option<String>,
-    pub(crate) mount_points: Vec<PathBuf>,
-    pub(crate) drive_fs_uuids: Vec<String>,
-    pub(crate) drive_mount_points: Vec<PathBuf>,
+    pub fs_uuid: Option<String>,
+    pub mount_points: Vec<PathBuf>,
+    pub drive_fs_uuids: Vec<String>,
+    pub drive_mount_points: Vec<PathBuf>,
 }
 
 fn all_mount_points(object: &ObjectInterfaces) -> Vec<PathBuf> {
@@ -560,9 +560,9 @@ pub(crate) fn inspect_eject_target(
 
 /// Outcome of [`eject_removable_destination`], recording whether `Filesystem.Unmount`
 /// succeeded even if a later `Lock` or `PowerOff`/`Eject` step failed.
-pub(crate) struct EjectAttempt {
-    pub(crate) unmounted: bool,
-    pub(crate) result: Result<EjectOutcome, EjectError>,
+pub struct EjectAttempt {
+    pub unmounted: bool,
+    pub result: Result<EjectOutcome, EjectError>,
 }
 
 fn find_eject_target<'a>(
@@ -760,6 +760,7 @@ pub trait RemovableDriveProbe: Send + Sync {
         dest: &Destination,
         cfg: &MonitorBusConfig,
     ) -> Option<EjectTargetInfo>;
+    fn eject_destination(&self, dest: &Destination, cfg: &MonitorBusConfig) -> EjectAttempt;
 }
 
 /// Default probe backed by UDisks2 over D-Bus.
@@ -777,17 +778,54 @@ impl RemovableDriveProbe for UDisks2DriveProbe {
     ) -> Option<EjectTargetInfo> {
         inspect_eject_target(dest, cfg)
     }
+
+    fn eject_destination(&self, dest: &Destination, cfg: &MonitorBusConfig) -> EjectAttempt {
+        eject_removable_destination(dest, cfg)
+    }
 }
+
+#[cfg(test)]
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[cfg(test)]
+type FakeEjectFn = Arc<dyn Fn(&Destination) -> EjectAttempt + Send + Sync>;
 
 #[cfg(test)]
 pub(crate) struct FakeRemovableDriveProbe {
     mounted: bool,
+    eject_target_info: Option<EjectTargetInfo>,
+    eject_handler: Option<FakeEjectFn>,
+    eject_calls: AtomicUsize,
 }
 
 #[cfg(test)]
 impl FakeRemovableDriveProbe {
     pub(crate) fn new(mounted: bool) -> Self {
-        Self { mounted }
+        Self {
+            mounted,
+            eject_target_info: None,
+            eject_handler: None,
+            eject_calls: AtomicUsize::new(0),
+        }
+    }
+
+    pub(crate) fn with_eject_target(mut self, info: EjectTargetInfo) -> Self {
+        self.eject_target_info = Some(info);
+        self
+    }
+
+    pub(crate) fn with_eject_handler<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&Destination) -> EjectAttempt + Send + Sync + 'static,
+    {
+        self.eject_handler = Some(Arc::new(handler));
+        self
+    }
+
+    pub(crate) fn eject_calls(&self) -> usize {
+        self.eject_calls.load(Ordering::SeqCst)
     }
 }
 
@@ -802,7 +840,20 @@ impl RemovableDriveProbe for FakeRemovableDriveProbe {
         _dest: &Destination,
         _cfg: &MonitorBusConfig,
     ) -> Option<EjectTargetInfo> {
-        None
+        self.eject_target_info.clone()
+    }
+
+    fn eject_destination(&self, dest: &Destination, _cfg: &MonitorBusConfig) -> EjectAttempt {
+        self.eject_calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(handler) = &self.eject_handler {
+            return handler(dest);
+        }
+        EjectAttempt {
+            unmounted: false,
+            result: Err(EjectError::Unreachable(
+                "fake removable drive probe".to_string(),
+            )),
+        }
     }
 }
 

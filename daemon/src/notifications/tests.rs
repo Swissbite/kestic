@@ -174,3 +174,28 @@ fn ac_m6_25_3_buttons_are_sent_as_key_and_label() {
         "keys and labels alternate"
     );
 }
+
+/// #836 SF-2: `InMemoryNotificationSink::send_event` records and returns `Ok(id >= 1)`, and
+/// `send_configured` returns `Ok(0)` without recording when the event is disabled.
+#[test]
+fn sf2_in_memory_sink_send_event_returns_nonzero_and_send_configured_respects_disabled() {
+    let sink = InMemoryNotificationSink::new();
+    let id1 = sink
+        .send_event(KesticEvent::CloseHint, "Keep running", "")
+        .expect("send_event ok");
+    assert!(id1 >= 1, "send_event must return id >= 1, got {id1}");
+
+    use kestic_core::model::NotificationSettings;
+    let disabled = NotificationSettings {
+        on_error: false,
+        ..NotificationSettings::default()
+    };
+    let id_disabled = sink
+        .send_configured(&disabled, KesticEvent::BackupFailed, "s", "b", &[])
+        .expect("disabled ok");
+    assert_eq!(id_disabled, 0);
+    let recorded = sink.snapshot();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].event, KesticEvent::CloseHint);
+    assert!(recorded[0].actions.is_empty());
+}

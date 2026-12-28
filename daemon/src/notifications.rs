@@ -493,6 +493,8 @@ pub trait NotificationSink: Send + Sync {
         body: &str,
         actions: &[NotificationAction],
     ) -> zbus::Result<u32>;
+
+    fn send_event(&self, event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32>;
 }
 
 /// Default notification sink dispatching over `org.freedesktop.Notifications`.
@@ -508,6 +510,10 @@ impl NotificationSink for DbusNotificationSink {
         actions: &[NotificationAction],
     ) -> zbus::Result<u32> {
         send_configured_notification(settings, event, summary, body, actions)
+    }
+
+    fn send_event(&self, event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32> {
+        send_event_notification(event, summary, body)
     }
 }
 
@@ -560,6 +566,16 @@ impl NotificationSink for InMemoryNotificationSink {
             summary: summary.to_string(),
             body: body.to_string(),
             actions: actions.to_vec(),
+        });
+        Ok(u32::try_from(guard.len()).unwrap_or(u32::MAX))
+    }
+    fn send_event(&self, event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32> {
+        let mut guard = self.recorded.lock_unpoisoned();
+        guard.push(RecordedNotification {
+            event,
+            summary: summary.to_string(),
+            body: body.to_string(),
+            actions: Vec::new(),
         });
         Ok(u32::try_from(guard.len()).unwrap_or(u32::MAX))
     }

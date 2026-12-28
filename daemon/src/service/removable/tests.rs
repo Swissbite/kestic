@@ -3,6 +3,7 @@
 
 use super::*;
 use kestic_core::mount::{FakeMountInspector, FakeMountState};
+use std::sync::atomic::AtomicBool;
 
 /// AC-M9-707-3: `legacy_mount_point_for` resolves the actual mountpoint from `mountinfo`
 /// without truncating `/media/<user>/<label>` to `/media/<user>`, so unrelated drives under
@@ -390,4 +391,409 @@ fn ac_m9_706_4_non_arming_disconnect_advances_seq_and_blocks_stale_arming_probe(
         !core.ephemeral.armed_on_connect.contains_key(&backup.id),
         "stale arming probe must not spuriously arm OnConnect on an unplugged/mismatched drive"
     );
+}
+
+struct SiblingEjectRig {
+    shared: Arc<Mutex<DaemonCore>>,
+    dest_a: Destination,
+    dest_b: Destination,
+    probe: Arc<crate::removable_drives::FakeRemovableDriveProbe>,
+    clock: Arc<kestic_core::clock::FakeClock>,
+    stop_signal: Arc<AtomicBool>,
+}
+
+fn setup_two_sibling_removable_dests(
+    dir: &Path,
+    attempt_fn: impl Fn(&Destination) -> crate::removable_drives::EjectAttempt + Send + Sync + 'static,
+) -> SiblingEjectRig {
+    use crate::removable_drives::{EjectTargetInfo, FakeRemovableDriveProbe};
+    use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
+    use kestic_core::clock::FakeClock;
+    use std::sync::atomic::AtomicBool;
+    use time::macros::datetime;
+
+    let repo_a = dir.join("media/USB/a");
+    let repo_b = dir.join("media/USB/b");
+    std::fs::create_dir_all(&repo_a).expect("mkdir a");
+    std::fs::create_dir_all(&repo_b).expect("mkdir b");
+    let clock = Arc::new(FakeClock::new(datetime!(2026-12-28 10:00:00 UTC)));
+    let stop_signal = Arc::new(AtomicBool::new(false));
+    let probe = Arc::new(
+        FakeRemovableDriveProbe::new(true)
+            .with_eject_target(EjectTargetInfo {
+                fs_uuid: Some("uuid-a".to_string()),
+                mount_points: vec![dir.join("media/USB-A")],
+                drive_fs_uuids: vec!["uuid-a".to_string(), "uuid-b".to_string()],
+                drive_mount_points: vec![dir.join("media/USB-A"), dir.join("media/USB-B")],
+            })
+            .with_eject_handler(attempt_fn),
+    );
+    let cfg = DaemonRunConfig {
+        clock: Arc::clone(&clock) as Arc<dyn kestic_core::clock::Clock>,
+        stop_signal: Some(Arc::clone(&stop_signal)),
+        mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState::default()))),
+        removable_drive_probe: Some(
+            Arc::clone(&probe) as Arc<dyn crate::removable_drives::RemovableDriveProbe>
+        ),
+        ..isolated_run_config(dir)
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let mut dest_a = Destination::new("UsbA", DestinationKind::Local { path: repo_a }).expect("a");
+    dest_a.is_removable = true;
+    dest_a.fs_uuid = Some("uuid-a".to_string());
+    let mut dest_b = Destination::new("UsbB", DestinationKind::Local { path: repo_b }).expect("b");
+    dest_b.is_removable = true;
+    dest_b.fs_uuid = Some("uuid-b".to_string());
+    let mut next = core.config.clone();
+    next.add_destination(dest_a.clone()).expect("add a");
+    next.add_destination(dest_b.clone()).expect("add b");
+    core.persist_config(next).expect("persist");
+    SiblingEjectRig {
+        shared: Arc::new(Mutex::new(core)),
+        dest_a,
+        dest_b,
+        probe,
+        clock,
+        stop_signal,
+    }
+}
+
+/// #836 Item 5 & SF-4: eject failure without unmount (`!attempt.unmounted`) routes through
+/// `RemovableDriveProbe::eject_destination` and drains `removable_reprobe_pending` for all
+/// siblings sharing the drive, triggering a single background availability refresh.
+#[test]
+fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_siblings() {
+    use crate::removable_drives::EjectAttempt;
+    use kestic_test_support::wait::wait_until_within;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let SiblingEjectRig {
+        shared,
+        dest_a,
+        dest_b,
+        probe,
+        clock,
+        stop_signal,
+    } = setup_two_sibling_removable_dests(dir.path(), |_| EjectAttempt {
+        unmounted: false,
+        result: Err(EjectError::Busy("device busy".to_string())),
+    });
+
+    // (a) !attempt.unmounted drains pending reprobe for both target and sibling.
+    let before = {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(dest_a.id.clone());
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(dest_b.id.clone());
+        guard.probes.last_availability_check
+    };
+    clock.advance(Duration::from_secs(1));
+    let err = eject_destination(&shared, dest_a.id.as_str()).expect_err("expected DriveBusy");
+    assert!(
+        matches!(err, KesticServiceErr::DriveBusy(_)),
+        "(a) expected DriveBusy, got {err:?}"
+    );
+    assert_eq!(
+        probe.eject_calls(),
+        1,
+        "SF-4: eject_destination must route through RemovableDriveProbe::eject_destination"
+    );
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(
+            !guard.probes.removable_reprobe_pending.contains(&dest_a.id),
+            "(a) target pending reprobe must be drained on failed eject"
+        );
+        assert!(
+            !guard.probes.removable_reprobe_pending.contains(&dest_b.id),
+            "(a) sibling pending reprobe must be drained on failed eject"
+        );
+    }
+    wait_until_within(
+        Duration::from_secs(5),
+        "background availability refresh completes after failed eject",
+        || shared.lock_unpoisoned().probes.last_availability_check != before,
+    );
+
+    // (b) stopping() == true refuses eject and leaves removable_reprobe_pending intact.
+    stop_signal.store(true, Ordering::SeqCst);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(dest_b.id.clone());
+    }
+    let err = eject_destination(&shared, dest_a.id.as_str()).expect_err("expected STOPPING");
+    assert!(
+        matches!(err, KesticServiceErr::Internal(ref m) if m.contains("stopping")),
+        "(b) expected Internal(STOPPING), got {err:?}"
+    );
+    assert!(
+        shared
+            .lock_unpoisoned()
+            .probes
+            .removable_reprobe_pending
+            .contains(&dest_b.id),
+        "(b) stopping() must preserve removable_reprobe_pending"
+    );
+}
+
+/// #836 Item 5: partial unmount (`UnmountedOtherVolumesMounted`) drains `removable_reprobe_pending`
+/// on non-disconnected same-drive siblings cleanly while still disconnecting only `same_fs_ids`.
+#[test]
+fn item5_partial_unmount_drains_sibling_reprobe_and_disconnects_only_same_fs() {
+    use crate::removable_drives::EjectAttempt;
+    use kestic_i18n::codes::EjectOutcome;
+    use kestic_test_support::wait::wait_until_within;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let SiblingEjectRig {
+        shared,
+        dest_a,
+        dest_b,
+        probe,
+        clock,
+        ..
+    } = setup_two_sibling_removable_dests(dir.path(), |_| EjectAttempt {
+        unmounted: true,
+        result: Ok(EjectOutcome::UnmountedOtherVolumesMounted),
+    });
+
+    let before = {
+        let mut guard = shared.lock_unpoisoned();
+        guard
+            .probes
+            .removable_connected
+            .insert(dest_a.id.clone(), true);
+        guard
+            .probes
+            .removable_connected
+            .insert(dest_b.id.clone(), true);
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(dest_b.id.clone());
+        guard.probes.last_availability_check
+    };
+    clock.advance(Duration::from_secs(1));
+    let dto = eject_destination(&shared, dest_a.id.as_str()).expect("partial unmount ok");
+    assert_eq!(dto.outcome, EjectOutcome::UnmountedOtherVolumesMounted);
+    assert_eq!(probe.eject_calls(), 1);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert_eq!(
+            guard.probes.removable_connected.get(&dest_a.id).copied(),
+            Some(false),
+            "target partition must be marked disconnected"
+        );
+        assert!(
+            !guard.probes.removable_reprobe_pending.contains(&dest_b.id),
+            "non-disconnected sibling pending reprobe must be drained after partial unmount"
+        );
+    }
+    wait_until_within(
+        Duration::from_secs(5),
+        "single background refresh completes after partial unmount",
+        || shared.lock_unpoisoned().probes.last_availability_check != before,
+    );
+}
+
+/// #836 Item 5: if `stop_signal` flips to `true` while an eject is in flight, `eject_destination`
+/// leaves `removable_reprobe_pending` intact (when not unmounted) and spawns no background refresh
+/// thread (both when not unmounted and when unmounted).
+#[test]
+fn item5_stopping_during_in_flight_eject_preserves_pending_reprobe_and_skips_refresh() {
+    use crate::removable_drives::{EjectAttempt, EjectTargetInfo, FakeRemovableDriveProbe};
+    use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
+    use kestic_core::clock::FakeClock;
+    use kestic_i18n::codes::EjectOutcome;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+    use time::macros::datetime;
+
+    let run_case = |unmounted: bool| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_a = dir.path().join("media/USB/a");
+        std::fs::create_dir_all(&repo_a).expect("mkdir a");
+        let stop_signal = Arc::new(AtomicBool::new(false));
+        let stop_flip = Arc::clone(&stop_signal);
+        let clock = Arc::new(FakeClock::new(datetime!(2026-12-28 10:00:00 UTC)));
+        let probe = Arc::new(
+            FakeRemovableDriveProbe::new(true)
+                .with_eject_target(EjectTargetInfo {
+                    fs_uuid: Some("uuid-stop".to_string()),
+                    mount_points: vec![dir.path().join("media/USB")],
+                    drive_fs_uuids: vec!["uuid-stop".to_string()],
+                    drive_mount_points: vec![dir.path().join("media/USB")],
+                })
+                .with_eject_handler(move |_| {
+                    stop_flip.store(true, Ordering::SeqCst);
+                    if unmounted {
+                        EjectAttempt {
+                            unmounted: true,
+                            result: Ok(EjectOutcome::Ejected),
+                        }
+                    } else {
+                        EjectAttempt {
+                            unmounted: false,
+                            result: Err(EjectError::Busy("busy".to_string())),
+                        }
+                    }
+                }),
+        );
+        let cfg = DaemonRunConfig {
+            clock: Arc::clone(&clock) as Arc<dyn kestic_core::clock::Clock>,
+            stop_signal: Some(Arc::clone(&stop_signal)),
+            mount_inspector: Some(Arc::new(FakeMountInspector::new(FakeMountState::default()))),
+            removable_drive_probe: Some(
+                Arc::clone(&probe) as Arc<dyn crate::removable_drives::RemovableDriveProbe>
+            ),
+            ..isolated_run_config(dir.path())
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let mut dest_a =
+            Destination::new("UsbA", DestinationKind::Local { path: repo_a }).expect("a");
+        dest_a.is_removable = true;
+        dest_a.fs_uuid = Some("uuid-stop".to_string());
+        let mut next = core.config.clone();
+        next.add_destination(dest_a.clone()).expect("add a");
+        core.persist_config(next).expect("persist");
+        let before = core.probes.last_availability_check;
+        core.probes
+            .removable_reprobe_pending
+            .insert(dest_a.id.clone());
+        let shared = Arc::new(Mutex::new(core));
+
+        clock.advance(Duration::from_secs(1));
+        let res = eject_destination(&shared, dest_a.id.as_str());
+        assert_eq!(probe.eject_calls(), 1);
+        std::thread::sleep(Duration::from_millis(100));
+        let guard = shared.lock_unpoisoned();
+        assert_eq!(
+            guard.probes.last_availability_check, before,
+            "stopping() during in-flight eject (unmounted={unmounted}) must not spawn a refresh"
+        );
+        if unmounted {
+            assert_eq!(res.expect("eject ok").outcome, EjectOutcome::Ejected);
+        } else {
+            assert!(matches!(res, Err(KesticServiceErr::DriveBusy(_))));
+            assert!(
+                guard.probes.removable_reprobe_pending.contains(&dest_a.id),
+                "stopping() during failed in-flight eject must preserve removable_reprobe_pending"
+            );
+        }
+    };
+
+    run_case(false);
+    run_case(true);
+}
+
+/// #836 SF-2: `dispatch_uuid_mismatch_notices`, `eject_destination_from_tray`, and
+/// `notify_maintenance_failed` all route through `DaemonCore::notification_sink`.
+#[test]
+fn sf2_uuid_mismatch_and_eject_from_tray_and_maintenance_route_through_notification_sink() {
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::EjectAttempt;
+    use crate::service::maintenance::notify_maintenance_failed;
+    use kestic_core::model::Run;
+    use kestic_i18n::codes::EjectOutcome;
+    use kestic_test_support::wait::wait_until_within;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
+    let SiblingEjectRig {
+        shared,
+        dest_a,
+        clock,
+        ..
+    } = setup_two_sibling_removable_dests(dir.path(), |_| EjectAttempt {
+        unmounted: false,
+        result: Err(EjectError::Busy("busy".to_string())),
+    });
+    shared.lock_unpoisoned().notification_sink =
+        Arc::clone(&notif_sink) as Arc<dyn NotificationSink>;
+
+    // (a) dispatch_uuid_mismatch_notices -> BackupFailed.
+    dispatch_uuid_mismatch_notices(
+        vec![UuidMismatchNotice {
+            dest_name: "UsbA".to_string(),
+            found_label: "Other".to_string(),
+        }],
+        NotificationSettings::default(),
+        Arc::clone(&notif_sink) as Arc<dyn NotificationSink>,
+    );
+    wait_until_within(Duration::from_secs(5), "uuid mismatch notice", || {
+        notif_sink
+            .snapshot()
+            .iter()
+            .any(|n| n.event == KesticEvent::BackupFailed)
+    });
+
+    // (b) eject_destination_from_tray (error) -> ManualRunBlocked.
+    notif_sink.take();
+    eject_destination_from_tray(&shared, dest_a.id.as_str().to_string());
+    wait_until_within(Duration::from_secs(5), "tray eject error notice", || {
+        notif_sink
+            .snapshot()
+            .iter()
+            .any(|n| n.event == KesticEvent::ManualRunBlocked)
+    });
+
+    // (c) eject_destination_from_tray (partial unmount) -> RemovableBackupFinished.
+    notif_sink.take();
+    {
+        use crate::removable_drives::{EjectTargetInfo, FakeRemovableDriveProbe};
+        let partial_probe = Arc::new(
+            FakeRemovableDriveProbe::new(true)
+                .with_eject_target(EjectTargetInfo {
+                    fs_uuid: Some("uuid-a".to_string()),
+                    mount_points: vec![dir.path().join("media/USB-A")],
+                    drive_fs_uuids: vec!["uuid-a".to_string(), "uuid-b".to_string()],
+                    drive_mount_points: vec![
+                        dir.path().join("media/USB-A"),
+                        dir.path().join("media/USB-B"),
+                    ],
+                })
+                .with_eject_handler(|_| EjectAttempt {
+                    unmounted: true,
+                    result: Ok(EjectOutcome::UnmountedOtherVolumesMounted),
+                }),
+        );
+        shared.lock_unpoisoned().removable_drive_probe =
+            partial_probe as Arc<dyn crate::removable_drives::RemovableDriveProbe>;
+    }
+    eject_destination_from_tray(&shared, dest_a.id.as_str().to_string());
+    wait_until_within(
+        Duration::from_secs(5),
+        "tray partial unmount notice",
+        || {
+            notif_sink
+                .snapshot()
+                .iter()
+                .any(|n| n.event == KesticEvent::RemovableBackupFinished)
+        },
+    );
+
+    // (d) notify_maintenance_failed -> MaintenanceFailed.
+    notif_sink.take();
+    let run = Run::new_maintenance(clock.as_ref(), dest_a.id.clone()).expect("maint run");
+    notify_maintenance_failed(
+        notif_sink.as_ref(),
+        &NotificationSettings::default(),
+        &dest_a.name,
+        &run,
+    );
+    let recorded = notif_sink.snapshot();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].event, KesticEvent::MaintenanceFailed);
 }

@@ -24,7 +24,7 @@ use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResu
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
 use crate::monitors::LogindSleepInhibitor;
-use crate::notifications::{KesticEvent, maintenance_actions, send_configured_notification};
+use crate::notifications::{KesticEvent, NotificationSink, maintenance_actions};
 use kestic_core::backup::{
     BackupRunError, execute_retention, execute_untagged_retention, is_forget_lock_failure,
 };
@@ -256,7 +256,11 @@ fn run_destination_maintenance_internal(
                 if let Some(detail) = unreachable {
                     preflight_res = Err(DestinationError::Unreachable(detail));
                 }
-                dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+                dispatch_uuid_mismatch_notices(
+                    notices,
+                    guard.config.notifications.clone(),
+                    Arc::clone(&guard.notification_sink),
+                );
             } else {
                 let dto =
                     DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
@@ -834,7 +838,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         conn_opt,
     } = input;
     let run_id = run.id().clone();
-    let (state_dto, notif_settings, maint_backoff_attempt) = {
+    let (state_dto, notif_settings, notif_sink, maint_backoff_attempt) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = ops.detected_stale_locks {
@@ -863,6 +867,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         (
             guard.push_tray_state(),
             guard.config.notifications.clone(),
+            Arc::clone(&guard.notification_sink),
             recorded_attempt,
         )
     };
@@ -872,7 +877,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     }
 
     if status == RunStatus::Error && (!is_scheduled || maint_backoff_attempt == 1) {
-        notify_maintenance_failed(&notif_settings, &ctx.dest.name, &run);
+        notify_maintenance_failed(notif_sink.as_ref(), &notif_settings, &ctx.dest.name, &run);
     }
 
     if let Some(conn) = conn_opt {
@@ -887,6 +892,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 }
 
 pub(super) fn notify_maintenance_failed(
+    notification_sink: &dyn NotificationSink,
     notif_settings: &kestic_core::model::NotificationSettings,
     dest_name: &str,
     run: &Run,
@@ -895,7 +901,7 @@ pub(super) fn notify_maintenance_failed(
     let body = run
         .summary_message()
         .map_or_else(|| i18n("Maintenance failed").to_string(), str::to_owned);
-    let _ = send_configured_notification(
+    let _ = notification_sink.send_configured(
         notif_settings,
         KesticEvent::MaintenanceFailed,
         &summary,

@@ -7,10 +7,10 @@
 use crate::dbus_api::{DestinationAvailabilityDto, EjectDestinationResultDto};
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::i18n;
-use crate::notifications::{KesticEvent, NotificationAction, send_configured_notification};
+use crate::notifications::{KesticEvent, NotificationAction, NotificationSink};
 use crate::removable_drives::{
     EjectError, EjectTargetInfo, LocalDestinationProbe, RemovableDirGuard,
-    eject_removable_destination, list_removable_drives_optional, probe_local_destination,
+    list_removable_drives_optional, probe_local_destination,
 };
 use crate::service::destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
@@ -53,6 +53,7 @@ pub(in crate::service) struct UuidMismatchNotice {
 pub(in crate::service) fn dispatch_uuid_mismatch_notices(
     notices: Vec<UuidMismatchNotice>,
     notif_settings: NotificationSettings,
+    notification_sink: Arc<dyn NotificationSink>,
 ) {
     if notices.is_empty() {
         return;
@@ -71,7 +72,7 @@ pub(in crate::service) fn dispatch_uuid_mismatch_notices(
                 )
                 .subs(&[&notice.found_label])
             };
-            let _ = send_configured_notification(
+            let _ = notification_sink.send_configured(
                 &notif_settings,
                 KesticEvent::BackupFailed,
                 &summary,
@@ -204,11 +205,15 @@ pub(in crate::service) fn apply_removable_probe_results(
         if allow_arming {
             guard.probes.removable_reprobe_pending.remove(&dest_id);
         }
-        if !preserve_arming_edge {
-            guard
-                .probes
-                .removable_connected
-                .insert(dest_id.clone(), probe.connected);
+        if probe.is_removable {
+            if !preserve_arming_edge {
+                guard
+                    .probes
+                    .removable_connected
+                    .insert(dest_id.clone(), probe.connected);
+            }
+        } else {
+            guard.probes.removable_connected.remove(&dest_id);
         }
 
         if let Some((found_uuid, found_label)) = &probe.uuid_mismatch {
@@ -345,14 +350,19 @@ pub(in crate::service) fn probe_removable_if_tracked(
     now_unix: i64,
 ) -> Result<(), KesticServiceErr> {
     if let Some(probe) = probe_removable_for_run(shared, dest, now_unix) {
-        let (notices, unreachable, notif_settings) = {
+        let (notices, unreachable, notif_settings, notif_sink) = {
             let mut guard = shared.lock_unpoisoned();
             let now = guard.clock.now_utc();
             let (notices, unreachable) =
                 apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
-            (notices, unreachable, guard.config.notifications.clone())
+            (
+                notices,
+                unreachable,
+                guard.config.notifications.clone(),
+                Arc::clone(&guard.notification_sink),
+            )
         };
-        dispatch_uuid_mismatch_notices(notices, notif_settings);
+        dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
         if let Some(detail) = unreachable {
             return Err(KesticServiceErr::DestinationUnreachable(detail));
         }
@@ -372,22 +382,13 @@ pub(in crate::service) fn probe_and_apply_removable_if_tracked(
     Ok(RemovableDirGuard::open(dest))
 }
 
-/// Spawns an asynchronous availability refresh if a mount-change or wake probe skipped `dest_id`
-/// while an active run was winding down.
-pub(in crate::service) fn trigger_pending_removable_reprobe(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest_id: &DestinationId,
-) {
-    let should_reprobe = {
-        let mut guard = shared.lock_unpoisoned();
-        !guard.stopping() && guard.probes.removable_reprobe_pending.remove(dest_id)
-    };
-    if !should_reprobe {
-        return;
-    }
+fn spawn_removable_reprobe_thread(shared: &Arc<Mutex<DaemonCore>>, publish_and_tick: bool) {
     let shared_bg = Arc::clone(shared);
     thread::spawn(move || {
         let _ = refresh_availability_unlocked(&shared_bg, true);
+        if !publish_and_tick {
+            return;
+        }
         let (publication, enable_scheduler) = {
             let guard = shared_bg.lock_unpoisoned();
             if guard.stopping() {
@@ -400,6 +401,21 @@ pub(in crate::service) fn trigger_pending_removable_reprobe(
             tick_scheduler_async(&shared_bg);
         }
     });
+}
+
+/// Spawns an asynchronous availability refresh if a mount-change or wake probe skipped `dest_id`
+/// while an active run was winding down.
+pub(in crate::service) fn trigger_pending_removable_reprobe(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+) {
+    let should_reprobe = {
+        let mut guard = shared.lock_unpoisoned();
+        !guard.stopping() && guard.probes.removable_reprobe_pending.remove(dest_id)
+    };
+    if should_reprobe {
+        spawn_removable_reprobe_thread(shared, true);
+    }
 }
 
 fn apply_shifted_or_relabeled_dest(
@@ -772,7 +788,7 @@ pub(crate) fn eject_destination(
         (dest, same_fs_ids, same_drive_ids, claim_guards, eject_guard)
     };
 
-    let attempt = eject_removable_destination(&dest, &monitor_bus);
+    let attempt = drive_probe.eject_destination(&dest, &monitor_bus);
     let outcome = attempt.result.map_err(|err| match err {
         EjectError::Busy(m) => KesticServiceErr::DriveBusy(m),
         EjectError::Unreachable(m) => KesticServiceErr::DestinationUnreachable(m),
@@ -780,13 +796,14 @@ pub(crate) fn eject_destination(
     });
 
     // Release all sibling claims and disconnect affected siblings atomically in one lock.
-    let (status_update, disconnected_ids) = {
+    let (status_update, disconnected_ids, should_refresh, had_pending_reprobe) = {
         let mut guard = shared.lock_unpoisoned();
+        let stopping = guard.stopping();
         eject_guard.release_locked(&mut guard);
         for (sid, cg) in same_drive_ids.iter().zip(claim_guards.iter_mut()) {
             guard.release_claim(sid, cg);
         }
-        if attempt.unmounted {
+        let (status_update, disconnected_ids) = if attempt.unmounted {
             let now = guard.clock.now_utc();
             let disconnect_ids = if matches!(outcome, Ok(EjectOutcome::Ejected)) {
                 same_drive_ids.clone()
@@ -802,17 +819,27 @@ pub(crate) fn eject_destination(
             )
         } else {
             (None, Vec::new())
+        };
+        let mut had_pending_reprobe = false;
+        if !stopping {
+            for sid in &same_drive_ids {
+                had_pending_reprobe |= guard.probes.removable_reprobe_pending.remove(sid);
+            }
         }
+        let should_refresh = !stopping && (attempt.unmounted || had_pending_reprobe);
+        (
+            status_update,
+            disconnected_ids,
+            should_refresh,
+            had_pending_reprobe,
+        )
     };
 
-    if let Some((state_dto, conn_opt)) = status_update {
-        if let Some(conn) = conn_opt {
-            emit_status_changed(&conn, &state_dto);
-        }
-        let shared_refresh = Arc::clone(shared);
-        thread::spawn(move || {
-            refresh_availability_unlocked(&shared_refresh, true);
-        });
+    if let Some((state_dto, Some(conn))) = status_update {
+        emit_status_changed(&conn, &state_dto);
+    }
+    if should_refresh {
+        spawn_removable_reprobe_thread(shared, had_pending_reprobe);
     }
 
     // Drain any pending restores or queued backups that raced while sibling claims were held.
@@ -933,7 +960,7 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
 pub(super) fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id: String) {
     use crate::dbus_api::KesticDbusError;
     use crate::i18n::{i18n, tr};
-    use crate::notifications::{KesticEvent, send_configured_notification};
+    use crate::notifications::KesticEvent;
     use kestic_i18n::codes::EjectOutcome;
 
     let shared = Arc::clone(core);
@@ -949,7 +976,7 @@ pub(super) fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id
         if !needs_notice {
             return;
         }
-        let (drive_name, notif_settings) = {
+        let (drive_name, notif_settings, notif_sink) = {
             let guard = shared.lock_unpoisoned();
             let label = DestinationId::parse(&dest_id)
                 .ok()
@@ -964,13 +991,17 @@ pub(super) fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id
                             .to_string()
                     },
                 );
-            (label, guard.config.notifications.clone())
+            (
+                label,
+                guard.config.notifications.clone(),
+                Arc::clone(&guard.notification_sink),
+            )
         };
         match result {
             Ok(dto) if dto.outcome == EjectOutcome::UnmountedOtherVolumesMounted => {
                 let summary = i18n("Backup partition on “%1” unmounted").subs(&[&drive_name]);
                 let body = i18n("Other partitions on the drive are still mounted.").to_string();
-                let _ = send_configured_notification(
+                let _ = notif_sink.send_configured(
                     &notif_settings,
                     KesticEvent::RemovableBackupFinished,
                     &summary,
@@ -983,7 +1014,7 @@ pub(super) fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id
                 let code = KesticDbusError::from(err).code();
                 let summary = i18n("Could not safely remove “%1”").subs(&[&drive_name]);
                 let body = tr(&code.message());
-                let _ = send_configured_notification(
+                let _ = notif_sink.send_configured(
                     &notif_settings,
                     KesticEvent::ManualRunBlocked,
                     &summary,
