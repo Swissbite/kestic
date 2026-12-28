@@ -19,6 +19,10 @@ use kestic_core::removable::{
 use kestic_i18n::codes::EjectOutcome;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant, block_on};
 
 const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
@@ -783,11 +787,6 @@ impl RemovableDriveProbe for UDisks2DriveProbe {
         eject_removable_destination(dest, cfg)
     }
 }
-
-#[cfg(test)]
-use std::sync::Arc;
-#[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(test)]
 type FakeEjectFn = Arc<dyn Fn(&Destination) -> EjectAttempt + Send + Sync>;

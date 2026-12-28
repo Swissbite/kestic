@@ -37,6 +37,8 @@ use kestic_core::schedule::scheduler::{self, is_pause_active};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::EjectOutcome;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -383,6 +385,11 @@ pub(in crate::service) fn probe_and_apply_removable_if_tracked(
 }
 
 fn spawn_removable_reprobe_thread(shared: &Arc<Mutex<DaemonCore>>, publish_and_tick: bool) {
+    #[cfg(test)]
+    shared
+        .lock_unpoisoned()
+        .reprobe_spawn_count
+        .fetch_add(1, Ordering::SeqCst);
     let shared_bg = Arc::clone(shared);
     thread::spawn(move || {
         let _ = refresh_availability_unlocked(&shared_bg, true);
@@ -650,7 +657,9 @@ fn disconnect_ejected_destination(
     guard.probes.removable_connected.insert(sid.clone(), false);
     guard.probes.dest_uuid_mismatch.remove(sid);
     guard.probes.dest_uuid_mismatch_found.remove(sid);
-    guard.probes.removable_reprobe_pending.remove(sid);
+    if !guard.stopping() {
+        guard.probes.removable_reprobe_pending.remove(sid);
+    }
     guard.probes.record_dest_availability(
         sid.clone(),
         DestinationAvailabilityDto {

@@ -3,7 +3,7 @@
 
 use super::*;
 use kestic_core::mount::{FakeMountInspector, FakeMountState};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// AC-M9-707-3: `legacy_mount_point_for` resolves the actual mountpoint from `mountinfo`
 /// without truncating `/media/<user>/<label>` to `/media/<user>`, so unrelated drives under
@@ -409,7 +409,6 @@ fn setup_two_sibling_removable_dests(
     use crate::removable_drives::{EjectTargetInfo, FakeRemovableDriveProbe};
     use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
     use kestic_core::clock::FakeClock;
-    use std::sync::atomic::AtomicBool;
     use time::macros::datetime;
 
     let repo_a = dir.join("media/USB/a");
@@ -463,12 +462,16 @@ fn setup_two_sibling_removable_dests(
 /// siblings sharing the drive, triggering a single background availability refresh.
 #[test]
 fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_siblings() {
+    use crate::notifications::InMemoryNotificationSink;
     use crate::removable_drives::EjectAttempt;
+    use kestic_core::model::{Backup, Schedule, Source, TimeOfDay};
     use kestic_test_support::wait::wait_until_within;
-    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     let dir = tempfile::tempdir().expect("tempdir");
+    let src_dir = dir.path().join("src");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
     let SiblingEjectRig {
         shared,
         dest_a,
@@ -481,9 +484,28 @@ fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_si
         result: Err(EjectError::Busy("device busy".to_string())),
     });
 
-    // (a) !attempt.unmounted drains pending reprobe for both target and sibling.
+    // (a) !attempt.unmounted drains pending reprobe for both target and sibling, spawns exactly 1
+    // refresh thread, and publishes/ticks the scheduler so an overdue notice fires.
     let before = {
         let mut guard = shared.lock_unpoisoned();
+        guard.notification_sink = Arc::clone(&notif_sink) as Arc<dyn NotificationSink>;
+        guard.enable_scheduler = true;
+        let local_repo = dir.path().join("local-overdue");
+        std::fs::create_dir_all(&local_repo).expect("mkdir local overdue");
+        let dest_local =
+            Destination::new("LocalOverdue", DestinationKind::Local { path: local_repo })
+                .expect("local dest");
+        let mut backup =
+            Backup::new("Docs", Source::folder(&src_dir), dest_local.id.clone()).expect("backup");
+        backup.schedule = Schedule::Daily {
+            time: TimeOfDay::NOON,
+        };
+        backup.overdue_threshold = Some(1);
+        let mut next = guard.config.clone();
+        next.add_destination(dest_local).expect("add local dest");
+        next.backups.push(backup);
+        guard.persist_config(next).expect("persist backup");
+        guard.ensure_baselines();
         guard
             .probes
             .removable_reprobe_pending
@@ -494,7 +516,7 @@ fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_si
             .insert(dest_b.id.clone());
         guard.probes.last_availability_check
     };
-    clock.advance(Duration::from_secs(1));
+    clock.advance(Duration::from_hours(48));
     let err = eject_destination(&shared, dest_a.id.as_str()).expect_err("expected DriveBusy");
     assert!(
         matches!(err, KesticServiceErr::DriveBusy(_)),
@@ -515,11 +537,26 @@ fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_si
             !guard.probes.removable_reprobe_pending.contains(&dest_b.id),
             "(a) sibling pending reprobe must be drained on failed eject"
         );
+        assert_eq!(
+            guard.reprobe_spawn_count.load(Ordering::SeqCst),
+            1,
+            "(a) draining both siblings must spawn exactly 1 refresh thread"
+        );
     }
     wait_until_within(
         Duration::from_secs(5),
         "background availability refresh completes after failed eject",
         || shared.lock_unpoisoned().probes.last_availability_check != before,
+    );
+    wait_until_within(
+        Duration::from_secs(5),
+        "scheduler tick after failed eject reprobe emits overdue notice",
+        || {
+            notif_sink
+                .snapshot()
+                .iter()
+                .any(|n| n.event == KesticEvent::BackupOverdue)
+        },
     );
 
     // (b) stopping() == true refuses eject and leaves removable_reprobe_pending intact.
@@ -595,9 +632,23 @@ fn item5_partial_unmount_drains_sibling_reprobe_and_disconnects_only_same_fs() {
             Some(false),
             "target partition must be marked disconnected"
         );
+        assert_eq!(
+            guard.probes.removable_connected.get(&dest_b.id).copied(),
+            Some(true),
+            "non-unmounted sibling partition on the same drive must remain connected"
+        );
+        assert!(
+            !guard.probes.dest_availability.contains_key(&dest_b.id),
+            "non-unmounted sibling partition must not have disconnect availability recorded"
+        );
         assert!(
             !guard.probes.removable_reprobe_pending.contains(&dest_b.id),
             "non-disconnected sibling pending reprobe must be drained after partial unmount"
+        );
+        assert_eq!(
+            guard.reprobe_spawn_count.load(Ordering::SeqCst),
+            1,
+            "partial unmount must spawn exactly 1 background refresh thread"
         );
     }
     wait_until_within(
@@ -616,7 +667,6 @@ fn item5_stopping_during_in_flight_eject_preserves_pending_reprobe_and_skips_ref
     use crate::service::state::{DaemonRunConfig, isolated_unit_run_config as isolated_run_config};
     use kestic_core::clock::FakeClock;
     use kestic_i18n::codes::EjectOutcome;
-    use std::sync::atomic::Ordering;
     use std::time::Duration;
     use time::macros::datetime;
 
@@ -676,20 +726,24 @@ fn item5_stopping_during_in_flight_eject_preserves_pending_reprobe_and_skips_ref
         clock.advance(Duration::from_secs(1));
         let res = eject_destination(&shared, dest_a.id.as_str());
         assert_eq!(probe.eject_calls(), 1);
-        std::thread::sleep(Duration::from_millis(100));
         let guard = shared.lock_unpoisoned();
         assert_eq!(
+            guard.reprobe_spawn_count.load(Ordering::SeqCst),
+            0,
+            "stopping() during in-flight eject (unmounted={unmounted}) must not spawn a refresh thread"
+        );
+        assert_eq!(
             guard.probes.last_availability_check, before,
-            "stopping() during in-flight eject (unmounted={unmounted}) must not spawn a refresh"
+            "stopping() during in-flight eject (unmounted={unmounted}) must not update availability"
+        );
+        assert!(
+            guard.probes.removable_reprobe_pending.contains(&dest_a.id),
+            "stopping() during in-flight eject (unmounted={unmounted}) must preserve removable_reprobe_pending"
         );
         if unmounted {
             assert_eq!(res.expect("eject ok").outcome, EjectOutcome::Ejected);
         } else {
             assert!(matches!(res, Err(KesticServiceErr::DriveBusy(_))));
-            assert!(
-                guard.probes.removable_reprobe_pending.contains(&dest_a.id),
-                "stopping() during failed in-flight eject must preserve removable_reprobe_pending"
-            );
         }
     };
 
