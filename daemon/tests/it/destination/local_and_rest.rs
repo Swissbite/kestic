@@ -27,6 +27,7 @@ use kestic_core::model::{
     Backup, Destination, DestinationId, DestinationKind, RetentionPolicy, Run, RunStatus, Schedule,
     Source,
 };
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{
     BackendSecrets, DetectedSetupMode, KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH,
@@ -82,6 +83,7 @@ fn ac_m6_01_8_cancel_before_finish_creates_nothing() {
                 let bus = variant.bus_name("M6018");
                 let mut opts = TestDaemonOpts::on_request(&sub, &bus, &variant.bin);
                 opts.clock = Arc::new(FakeClock::new(datetime!(2026-12-05 10:00:00 UTC)));
+                opts.timezone = TimezoneSpec::Named("UTC".to_string());
                 let daemon = spawn_test_daemon(root, opts);
                 let work = root.join(&sub);
                 let repo = work.join("repo");
@@ -158,6 +160,7 @@ fn ac_m6_01_9_save_later_creates_without_running() {
                 let bus = variant.bus_name("M6019");
                 let mut opts = TestDaemonOpts::on_request(&sub, &bus, &variant.bin);
                 opts.clock = Arc::new(FakeClock::new(datetime!(2026-12-05 10:00:00 UTC)));
+                opts.timezone = TimezoneSpec::Named("UTC".to_string());
                 let daemon = spawn_test_daemon(root, opts);
                 let work = root.join(&sub);
                 let src = work.join("home");
