@@ -252,18 +252,22 @@ private:
         });
         opener.gone = connect(dialog, &QObject::destroyed, this, [this](QObject* gone) { open_.remove(gone); });
         open_.insert(dialog, opener);
-        focus_inside(guard, root, 40);
+        QPointer<QQuickItem> stale_focus(root->window() ? root->window()->activeFocusItem() : nullptr);
+        focus_inside(guard, root, stale_focus, 40);
     }
 
     // Focuses the initial control of `dialog` once it has opened (its footer is disabled while
-    // it opens), unless a control inside already has the focus; tries `tries` more times.
-    void focus_inside(const QPointer<QObject>& dialog, const QPointer<QQuickItem>& root, int tries) {
-        QTimer::singleShot(0, this, [this, dialog, root, tries] {
+    // it opens), unless a control inside already has the focus (for `cancelTakesFocus` dialogs,
+    // stale focus remembered from a previous open is still reset to «Cancel»); tries `tries` more times.
+    void focus_inside(const QPointer<QObject>& dialog, const QPointer<QQuickItem>& root,
+        const QPointer<QQuickItem>& stale_focus, int tries) {
+        QTimer::singleShot(0, this, [this, dialog, root, stale_focus, tries] {
             if (!dialog || !root || !root->isVisible()) {
                 return;
             }
             QQuickItem* now = root->window() ? root->window()->activeFocusItem() : nullptr;
-            if (!dialog->property("cancelTakesFocus").toBool()
+            const bool allow_stale_reset = dialog->property("cancelTakesFocus").toBool() && now == stale_focus;
+            if (!allow_stale_reset
                 && now && now != root && root->isAncestorOf(now) && takes_tab_focus(now)) {
                 return;
             }
@@ -271,7 +275,9 @@ private:
             if (first) {
                 first->forceActiveFocus(Qt::TabFocusReason);
             } else if (tries > 0) {
-                QTimer::singleShot(25, this, [this, dialog, root, tries] { focus_inside(dialog, root, tries - 1); });
+                QTimer::singleShot(25, this, [this, dialog, root, stale_focus, tries] {
+                    focus_inside(dialog, root, stale_focus, tries - 1);
+                });
             }
         });
     }
