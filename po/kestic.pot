@@ -918,14 +918,6 @@ msgid "Preview cancelled"
 msgstr ""
 
 #: gui/src/backup/BackupPreviewPage.qml
-msgid "Preview could not be started."
-msgstr ""
-
-#: gui/src/backup/BackupPreviewPage.qml
-msgid "Preview failed."
-msgstr ""
-
-#: gui/src/backup/BackupPreviewPage.qml
 msgid "Retention Preview"
 msgstr ""
 
@@ -1023,6 +1015,10 @@ msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "By Time Period"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Could not check which snapshots will be removed"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -1125,7 +1121,18 @@ msgid "Retention rules saved"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
+msgid "Save Anyway"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Save Rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Saving now may remove existing snapshots on the next run without warning.\n"
+"\n"
+"Reason: %1"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -1162,6 +1169,10 @@ msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Timeline"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Try Again"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -5639,6 +5650,14 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Preview"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview could not be started."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview failed."
 msgstr ""
 
 #: gui/src/ui_texts.rs

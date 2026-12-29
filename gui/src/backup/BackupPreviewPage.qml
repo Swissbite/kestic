@@ -50,7 +50,7 @@ ActionScrollablePage {
     function dryRunStarted(ok, id) {
         if (!ok || id === "") {
             dryRunState = "error";
-            dryRunError = appBackend.dry_run_error || appBackend.last_action_error || i18n("Preview could not be started.");
+            dryRunError = appBackend.dry_run_error || appBackend.last_action_error || Texts.label("preview_could_not_be_started");
             return;
         }
         previewId = id;
@@ -73,7 +73,7 @@ ActionScrollablePage {
     function retentionPreviewStarted(ok, id) {
         if (!ok || id === "") {
             retentionPreviewState = "error";
-            retentionPreviewError = appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started.");
+            retentionPreviewError = appBackend.retention_preview_error || appBackend.last_action_error || Texts.label("preview_could_not_be_started");
             return;
         }
         retentionPreviewId = id;
@@ -146,7 +146,7 @@ ActionScrollablePage {
     function handlePollAnswer(timer, raw, backendError, apply) {
         if (raw === "") {
             timer.stop();
-            apply("error", null, backendError || i18n("Preview failed."));
+            apply("error", null, backendError || Texts.label("preview_failed"));
             return;
         }
         var dto = rootWindow.parseJsonOr(raw, null);
@@ -159,7 +159,7 @@ ActionScrollablePage {
             timer.stop();
         }
         apply(dto.state || "error", dto.result || null,
-              dto.state === "error" ? (backendError || i18n("Preview failed.")) : null);
+              dto.state === "error" ? (backendError || Texts.label("preview_failed")) : null);
     }
 
     function applyDryRunAnswer(state, result, error) {
@@ -284,7 +284,7 @@ ActionScrollablePage {
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.dryRunState === "error"
-                plainText: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
+                plainText: page.dryRunError !== "" ? page.dryRunError : Texts.label("preview_failed")
                 actions: [
                     Kirigami.Action {
                         objectName: "dryRunHelpAction"
@@ -494,7 +494,7 @@ ActionScrollablePage {
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.retentionPreviewState === "error"
-                plainText: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
+                plainText: page.retentionPreviewError !== "" ? page.retentionPreviewError : Texts.label("preview_failed")
                 actions: [
                     Kirigami.Action {
                         objectName: "retentionPreviewHelpAction"

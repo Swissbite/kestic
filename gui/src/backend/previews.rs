@@ -157,7 +157,10 @@ impl qobject::KesticApp {
                 self.preview_failed(slots, &dbus_error_text(&err));
                 (false, String::new())
             }
-            Err(_) => (false, String::new()),
+            Err(_) => {
+                self.preview_failed(slots, &daemon_unavailable_text());
+                (false, String::new())
+            }
         }
     }
 }

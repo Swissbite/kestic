@@ -241,6 +241,10 @@ mod qobject {
         fn backup_snapshot_preview_json(self: &GuiHelpers, backup_id: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "backupKnownToHaveNoSnapshots"]
+        fn backup_known_to_have_no_snapshots(self: &GuiHelpers, backup_id: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "resticMinimumVersion"]
         fn restic_minimum_version(self: &GuiHelpers) -> QString;
 
@@ -683,6 +687,10 @@ impl qobject::GuiHelpers {
 
     fn backup_snapshot_preview_json(&self, backup_id: &QString) -> QString {
         self.rust().backup_snapshot_preview_json(backup_id)
+    }
+
+    fn backup_known_to_have_no_snapshots(&self, backup_id: &QString) -> bool {
+        self.rust().backup_known_to_have_no_snapshots(backup_id)
     }
 
     fn restic_minimum_version(&self) -> QString {

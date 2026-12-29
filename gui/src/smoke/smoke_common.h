@@ -541,6 +541,8 @@ struct M2Scene {
 
 void scene_dry_run_preview(const M2Scene& s);
 void scene_retention_editor_preview_confirm(const M2Scene& s);
+void scene_m19_873_retention_preview_failed(const M2Scene& s);
+void scene_m19_873_snapshot_knowledge(const M2Scene& s);
 void scene_keyboard_nav(const M2Scene& s);
 void scene_exit3_unreadable_and_add_exclude(const M2Scene& s);
 void scene_drive_unmounted_nested_and_full_config(const M2Scene& s);
