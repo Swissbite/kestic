@@ -101,7 +101,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse while stopping");
     assert!(
         matches!(err, KesticServiceErr::Internal(ref msg) if msg.contains("stopping")),
-        "(a) expected Internal(STOPPING), got {err:?}"
+        "(a) expected Internal(STOPPING)"
     );
     assert_no_claims(&shared, &dest.id, false);
     stop_signal.store(false, Ordering::SeqCst);
@@ -122,7 +122,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse while restoring");
     assert!(
         matches!(err, KesticServiceErr::RestoreRunning(_)),
-        "(b) expected RestoreRunning, got {err:?}"
+        "(b) expected RestoreRunning"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared
@@ -141,7 +141,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse during kit test");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c1) got {err:?}"
+        "(c1) expected AlreadyRunning during kit test"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared
@@ -160,7 +160,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         unlock_destination_async(&shared, dest.id.as_str()).expect_err("must refuse while claimed");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c2) got {err:?}"
+        "(c2) expected AlreadyRunning while claimed"
     );
     assert_no_claims(&shared, &dest.id, true);
     shared
@@ -175,7 +175,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse during backup run");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c3) got {err:?}"
+        "(c3) expected AlreadyRunning during backup run"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared.lock_unpoisoned().claims.active_runs.remove(&run_id);
@@ -190,7 +190,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         unlock_destination_async(&shared, dest.id.as_str()).expect_err("must refuse while mounted");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c4) got {err:?}"
+        "(c4) expected AlreadyRunning while mounted"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared
@@ -209,7 +209,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse during key flow");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c5) got {err:?}"
+        "(c5) expected AlreadyRunning during key flow"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared
@@ -228,7 +228,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         unlock_destination_async(&shared, dest.id.as_str()).expect_err("must refuse during meta");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(_)),
-        "(c6) got {err:?}"
+        "(c6) expected AlreadyRunning during meta"
     );
     assert_no_claims(&shared, &dest.id, false);
     shared
@@ -243,7 +243,7 @@ fn item2_unlock_refuses_while_stopping_and_restoring_and_busy_without_leaking_cl
         .expect_err("must refuse read-only");
     assert!(
         matches!(err, KesticServiceErr::ReadOnlyDestination(ref id) if id == dest_ro.id.as_str()),
-        "(d) expected ReadOnlyDestination, got {err:?}"
+        "(d) expected ReadOnlyDestination"
     );
     assert_no_claims(&shared_ro, &dest_ro.id, false);
 }

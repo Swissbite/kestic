@@ -657,9 +657,6 @@ fn disconnect_ejected_destination(
     guard.probes.removable_connected.insert(sid.clone(), false);
     guard.probes.dest_uuid_mismatch.remove(sid);
     guard.probes.dest_uuid_mismatch_found.remove(sid);
-    if !guard.stopping() {
-        guard.probes.removable_reprobe_pending.remove(sid);
-    }
     guard.probes.record_dest_availability(
         sid.clone(),
         DestinationAvailabilityDto {

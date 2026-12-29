@@ -520,7 +520,7 @@ fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_si
     let err = eject_destination(&shared, dest_a.id.as_str()).expect_err("expected DriveBusy");
     assert!(
         matches!(err, KesticServiceErr::DriveBusy(_)),
-        "(a) expected DriveBusy, got {err:?}"
+        "(a) expected DriveBusy"
     );
     assert_eq!(
         probe.eject_calls(),
@@ -571,7 +571,7 @@ fn item5_eject_failure_without_unmount_triggers_pending_removable_reprobe_for_si
     let err = eject_destination(&shared, dest_a.id.as_str()).expect_err("expected STOPPING");
     assert!(
         matches!(err, KesticServiceErr::Internal(ref m) if m.contains("stopping")),
-        "(b) expected Internal(STOPPING), got {err:?}"
+        "(b) expected Internal(STOPPING)"
     );
     assert!(
         shared
@@ -655,6 +655,78 @@ fn item5_partial_unmount_drains_sibling_reprobe_and_disconnects_only_same_fs() {
         Duration::from_secs(5),
         "single background refresh completes after partial unmount",
         || shared.lock_unpoisoned().probes.last_availability_check != before,
+    );
+}
+
+/// #836 Item 5 (Pass 3 R1): `disconnect_ejected_destination` must not swallow
+/// `removable_reprobe_pending` before `eject_destination` computes `had_pending_reprobe`, so a
+/// full unmount with only the disconnected destination pending still publishes and ticks.
+#[test]
+fn item5_full_unmount_with_pending_target_publishes_and_ticks() {
+    use crate::notifications::InMemoryNotificationSink;
+    use crate::removable_drives::EjectAttempt;
+    use kestic_core::model::{Backup, Schedule, Source, TimeOfDay};
+    use kestic_i18n::codes::EjectOutcome;
+    use kestic_test_support::wait::wait_until_within;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src_dir = dir.path().join("src");
+    let local_repo = dir.path().join("local-overdue");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    std::fs::create_dir_all(&local_repo).expect("mkdir local repo");
+    let notif_sink = Arc::new(InMemoryNotificationSink::new());
+    let SiblingEjectRig {
+        shared,
+        dest_a,
+        probe,
+        clock,
+        ..
+    } = setup_two_sibling_removable_dests(dir.path(), |_| EjectAttempt {
+        unmounted: true,
+        result: Ok(EjectOutcome::Ejected),
+    });
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.notification_sink = Arc::clone(&notif_sink) as Arc<dyn NotificationSink>;
+        guard.enable_scheduler = true;
+        let dest_local =
+            Destination::new("LocalOverdue", DestinationKind::Local { path: local_repo })
+                .expect("local dest");
+        let mut backup =
+            Backup::new("Docs", Source::folder(&src_dir), dest_local.id.clone()).expect("backup");
+        backup.schedule = Schedule::Daily {
+            time: TimeOfDay::NOON,
+        };
+        backup.overdue_threshold = Some(1);
+        let mut next = guard.config.clone();
+        next.add_destination(dest_local).expect("add local dest");
+        next.backups.push(backup);
+        guard.persist_config(next).expect("persist backup");
+        guard.ensure_baselines();
+        guard
+            .probes
+            .removable_reprobe_pending
+            .insert(dest_a.id.clone());
+    }
+    clock.advance(Duration::from_hours(48));
+    let dto = eject_destination(&shared, dest_a.id.as_str()).expect("full unmount ok");
+    assert_eq!(dto.outcome, EjectOutcome::Ejected);
+    assert_eq!(probe.eject_calls(), 1);
+    {
+        let guard = shared.lock_unpoisoned();
+        assert!(!guard.probes.removable_reprobe_pending.contains(&dest_a.id));
+        assert_eq!(guard.reprobe_spawn_count.load(Ordering::SeqCst), 1);
+    }
+    wait_until_within(
+        Duration::from_secs(5),
+        "scheduler tick after full unmount emits overdue notice",
+        || {
+            notif_sink
+                .snapshot()
+                .iter()
+                .any(|n| n.event == KesticEvent::BackupOverdue)
+        },
     );
 }
 

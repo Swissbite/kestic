@@ -822,11 +822,12 @@ fn save_update_refuses_while_ejecting() {
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");
     let dest = Destination::new("Vault", DestinationKind::Local { path: repo_dir }).expect("dest");
+    let kept_pw = kestic_test_support::password::strong_password();
     store
         .set_secret(
             &dest.id,
             &SecretKind::Repo,
-            &SecretValue::from_str_secret("PW_KEEP"),
+            &SecretValue::from_str_secret(&kept_pw),
         )
         .expect("seed pw");
     let mut next = core.config.clone();
@@ -854,7 +855,7 @@ fn save_update_refuses_while_ejecting() {
     .expect_err("save_update must refuse while ejecting");
     assert!(
         matches!(err, KesticServiceErr::AlreadyRunning(ref msg) if msg.contains("ejected")),
-        "expected AlreadyRunning(ejected), got {err:?}"
+        "expected AlreadyRunning(ejected)"
     );
     assert_eq!(
         core.config.destination(&dest.id).expect("dest").name,
@@ -868,7 +869,7 @@ fn save_update_refuses_while_ejecting() {
             .expect("present")
             .as_str()
             .expect("utf8"),
-        "PW_KEEP",
+        kept_pw.as_str(),
         "secret store must stay unchanged after refused save"
     );
 }
@@ -954,7 +955,8 @@ fn run_unlocked_err_case(
     });
     let input = DestinationInput::with_id(dest.id.clone(), &dest.name, dest.kind.clone());
     let dest_json = serde_json::to_string(&input).expect("json");
-    update_destination_unlocked(&shared, &dest_json, "connect", "", "{}", true, &rev)
+    let repo_pw = kestic_test_support::password::strong_password();
+    update_destination_unlocked(&shared, &dest_json, "connect", &repo_pw, "{}", true, &rev)
         .err()
         .expect("expected update_destination_unlocked error")
 }
