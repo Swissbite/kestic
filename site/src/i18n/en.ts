@@ -279,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.10.0.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.10.3.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -343,8 +343,19 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         summary:
           "Maintenance & reliability improvements: cleaner background service shutdown handling, non-blocking destination connection checks when removing a destination, streamlined internal modules, and expanded automated tests across backup, restore, and desktop workflows.",
       },
+      "v0.10.3": {
+        summary:
+          "Clear prompts & honest status: overall and System Tray status now name destination problems, Update Saved Password lives under Security alongside Change Repository Password and Edit Connection, releasing a stale lock asks for confirmation, and saving retention rules asks before proceeding when the preview cannot run.",
+      },
     },
     milestones: [
+      {
+        id: "v0.10.3",
+        name: "Clear prompts & honest status",
+        scope:
+          "Destination problems named in overall and System Tray status, Update Saved Password grouped under Security, Change Repository Password, and Edit Connection, confirmation before releasing stale locks, confirmation before saving retention rules when preview fails, plus USB UUID mismatch and background service reliability fixes.",
+        state: "done",
+      },
       {
         id: "v0.10.2",
         name: "Maintenance & reliability improvements",

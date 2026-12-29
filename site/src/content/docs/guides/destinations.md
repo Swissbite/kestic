@@ -107,7 +107,7 @@ Already have a restic repository created from the command line or another tool? 
 
 ## Editing or removing a destination
 
-- **Edit Connection…** (`⋮` menu on a destination): Update the host, path, credentials, or name if your server moved or credentials changed. Kestic checks the repository ID and refuses to silently switch an existing destination to a *different* repository — use **Add as New Destination…** if you want to connect a separate repository.
+- **Edit Connection…** (`⋮` menu on a destination): Update the host, path, credentials, or name if your server moved or credentials changed. For an existing repository, you can also open **Update Saved Password…** directly from **Edit Connection…** (as well as under **Destinations → Security**) to update the password stored on this computer without changing the repository's own password. Kestic checks the repository ID and refuses to silently switch an existing destination to a *different* repository — use **Add as New Destination…** if you want to connect a separate repository.
 - **Remove Destination…** (`⋮` menu): Removes the destination from Kestic's configuration **without deleting any files or snapshots on the storage**. You must remove any backups linked to that destination from Kestic first.
 
 ## Append-only destinations
