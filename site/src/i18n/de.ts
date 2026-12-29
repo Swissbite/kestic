@@ -349,7 +349,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       "v0.10.3": {
         summary:
-          "Klare Rückfragen & ehrlicher Status: Gesamtstatus und Systemabschnitt nennen nun Zielprobleme, „Gespeichertes Passwort aktualisieren…“ liegt unter Sicherheit neben „Repo-Passwort ändern…“ sowie in „Verbindung bearbeiten…“, das Aufheben veralteter Sperren fragt nach Bestätigung, und geänderte Aufbewahrungsregeln fragen bei fehlgeschlagener Vorschau vor dem Speichern nach.",
+          "Klare Rückfragen & ehrlicher Status: Gesamtstatus und Systemabschnitt melden nun Zielprobleme als Warnung, „Gespeichertes Passwort aktualisieren…“ liegt unter Sicherheit neben (und in) „Repo-Passwort ändern…“ sowie in „Verbindung bearbeiten…“, das Aufheben veralteter Sperren fragt nach Bestätigung, und geänderte Aufbewahrungsregeln fragen bei fehlgeschlagener Vorschau vor dem Speichern nach.",
       },
     },
     milestones: [
@@ -357,7 +357,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.3",
         name: "Klare Rückfragen & ehrlicher Status",
         scope:
-          "Zielprobleme im Gesamtstatus und im Systemabschnitt benannt, „Gespeichertes Passwort aktualisieren…“ in Sicherheit, „Repo-Passwort ändern…“ und „Verbindung bearbeiten…“ integriert, Bestätigung vor dem Aufheben veralteter Sperren, Rückfrage vor dem Speichern von Aufbewahrungsregeln bei fehlgeschlagener Vorschau sowie Verbesserungen bei abweichender USB-Kennung und Hintergrunddienst-Zuverlässigkeit.",
+          "Zielprobleme im Gesamtstatus und im Systemabschnitt als Warnung gemeldet, „Gespeichertes Passwort aktualisieren…“ in Sicherheit, in „Repo-Passwort ändern…“ und in „Verbindung bearbeiten…“ verfügbar, Bestätigung vor dem Aufheben veralteter Sperren, Rückfrage vor dem Speichern von Aufbewahrungsregeln bei fehlgeschlagener Vorschau sowie Verbesserungen bei abweichender USB-Kennung und Hintergrunddienst-Zuverlässigkeit.",
         state: "erledigt",
       },
       {
