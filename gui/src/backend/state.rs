@@ -841,7 +841,9 @@ fn overall_display_state(
         );
     }
 
-    let mut counts = state.overall.counts(state.backups.len());
+    let mut counts = state
+        .overall
+        .counts(state.backups.len(), &state.destinations);
     if counts.kind == OverallStatusKind::Running {
         counts.kind = if counts.failed > 0 {
             OverallStatusKind::Error
