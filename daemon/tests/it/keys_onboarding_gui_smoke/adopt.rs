@@ -837,6 +837,9 @@ fn adopt_page_reload_clears_stale_rows() {
 /// before confirming or when cancelled with Return/Escape, and confirming releases the lock once.
 #[test]
 fn release_lock_dialog_asks_and_cancels_or_confirms() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     run_isolated_test(
         "release_lock_dialog_asks_and_cancels_or_confirms",
         "KESTIC_M19_874_RELEASE_LOCK_GUI_INNER",
@@ -851,14 +854,14 @@ fn release_lock_dialog_asks_and_cancels_or_confirms() {
                 datetime!(2026-12-01 09:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
-            let unlock_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let unlock_calls_gate = std::sync::Arc::clone(&unlock_calls);
+            let unlock_calls = Arc::new(AtomicUsize::new(0));
+            let unlock_calls_gate = Arc::clone(&unlock_calls);
             let dbus_addr =
                 std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
             let _stand_in =
                 DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
                     if member == "UnlockDestination" {
-                        unlock_calls_gate.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        unlock_calls_gate.fetch_add(1, Ordering::SeqCst);
                     }
                 });
 
@@ -888,7 +891,7 @@ fn release_lock_dialog_asks_and_cancels_or_confirms() {
                 ("narrow", "en"),
                 ("wide", "de"),
             ] {
-                unlock_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+                unlock_calls.store(0, Ordering::SeqCst);
                 seed_stale_lock(root, &rig, &fx);
                 smoke(
                     root,
@@ -900,7 +903,7 @@ fn release_lock_dialog_asks_and_cancels_or_confirms() {
                     ],
                 );
                 assert_eq!(
-                    unlock_calls.load(std::sync::atomic::Ordering::SeqCst),
+                    unlock_calls.load(Ordering::SeqCst),
                     1,
                     "AC-M19-874-2 (a): UnlockDestination called exactly once ({layout_lang:?})"
                 );
