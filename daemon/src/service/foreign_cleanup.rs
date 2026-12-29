@@ -718,7 +718,7 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
 
-    let (state_dto, notif_settings) = {
+    let (state_dto, notif_settings, notif_sink) = {
         let mut guard = args.shared_worker.lock_unpoisoned();
         if let Some(stale_count) = out.detected_stale_locks {
             guard
@@ -742,10 +742,16 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         }
         let state_dto = guard.push_tray_state();
         let notif_settings = guard.config.notifications.clone();
-        (state_dto, notif_settings)
+        let notif_sink = Arc::clone(&guard.notification_sink);
+        (state_dto, notif_settings, notif_sink)
     };
     if matches!(status, RunStatus::Error | RunStatus::Warning) {
-        super::maintenance::notify_maintenance_failed(&notif_settings, &dest.name, &run);
+        super::maintenance::notify_maintenance_failed(
+            notif_sink.as_ref(),
+            &notif_settings,
+            &dest.name,
+            &run,
+        );
     }
 
     if let Some(conn) = args.bus.as_ref() {

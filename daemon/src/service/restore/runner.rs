@@ -10,7 +10,7 @@ use crate::dbus_api::RestoreRequest;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobDestination, JobViewHandle};
-use crate::notifications::{KesticEvent, send_event_notification};
+use crate::notifications::{KesticEvent, NotificationSink};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::destination::availability::{
     apply_single_removable_probe, dispatch_uuid_mismatch_notices, maybe_emit_removable_safe_notice,
@@ -702,9 +702,10 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
             .remove(dest_id);
         guard.end_pending(&run, &setup);
         let window_active = guard.window_active;
+        let notif_sink = Arc::clone(&guard.notification_sink);
         drop(guard);
         if !window_active {
-            notify_restore_finished(&setup.ctx.destination.name, &run);
+            notify_restore_finished(notif_sink.as_ref(), &setup.ctx.destination.name, &run);
         }
         maybe_emit_removable_safe_notice(shared, dest_id);
     }
@@ -720,10 +721,14 @@ fn localized_start_failure(err: &KesticServiceErr) -> (String, ErrorKind) {
 }
 
 /// Tells the user that a restore from `destination_name` ended, with its summary.
-fn notify_restore_finished(destination_name: &str, run: &Run) {
+fn notify_restore_finished(
+    notification_sink: &dyn NotificationSink,
+    destination_name: &str,
+    run: &Run,
+) {
     let title = i18n("Restore from %1 finished").subs(&[destination_name]);
     let body = run.summary_message().unwrap_or_default();
-    let _ = send_event_notification(restore_finished_event(run.status()), &title, body);
+    let _ = notification_sink.send_event(restore_finished_event(run.status()), &title, body);
 }
 
 /// The notification event of a restore that ended with `status`: an error stays on screen.
@@ -947,7 +952,7 @@ fn restore_worker(mut worker: RestoreWorker) {
         .ctx
         .replace_repository_path(&old_kind, &new_kind);
     let unreachable_err = if let Some(probe) = rem_probe {
-        let (notices, unreachable_detail, notif_settings) = {
+        let (notices, unreachable_detail, notif_settings, notif_sink) = {
             let mut guard = worker.shared.lock_unpoisoned();
             let now = guard.clock.now_utc();
             let (notices, unreachable_detail) = apply_single_removable_probe(
@@ -961,9 +966,10 @@ fn restore_worker(mut worker: RestoreWorker) {
                 notices,
                 unreachable_detail,
                 guard.config.notifications.clone(),
+                Arc::clone(&guard.notification_sink),
             )
         };
-        dispatch_uuid_mismatch_notices(notices, notif_settings);
+        dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
         unreachable_detail
     } else {
         None
@@ -1158,7 +1164,7 @@ fn finalize(
     detected_stale_locks: Option<usize>,
 ) {
     let run_id: RunId = run.id().clone();
-    let (state_dto, window_active) = {
+    let (state_dto, window_active, notif_sink) = {
         let mut guard = worker.shared.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         remove_created_if_empty(&worker.setup);
@@ -1178,14 +1184,18 @@ fn finalize(
         if let Err(err) = guard.upsert_run_cached(run, secrets) {
             eprintln!("kestic-daemon: failed to record finished restore {run_id}: {err}");
         }
-        (guard.push_tray_state(), guard.window_active)
+        (
+            guard.push_tray_state(),
+            guard.window_active,
+            Arc::clone(&guard.notification_sink),
+        )
     };
     if let Some(conn) = &worker.conn {
         emit_run_updated(conn, run);
         emit_status_changed(conn, &state_dto);
     }
     if !window_active {
-        notify_restore_finished(&worker.setup.ctx.destination.name, run);
+        notify_restore_finished(notif_sink.as_ref(), &worker.setup.ctx.destination.name, run);
     }
     maybe_emit_removable_safe_notice(&worker.shared, &worker.setup.ctx.destination.id);
     trigger_pending_removable_reprobe(&worker.shared, &worker.setup.ctx.destination.id);

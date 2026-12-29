@@ -37,27 +37,12 @@ pub(crate) fn unlock_destination_async(
             ));
         }
 
-        if guard.is_destination_busy(&dest.id) {
-            return Err(KesticServiceErr::AlreadyRunning(format!(
-                "another run is already active on destination '{}'",
-                dest.name
-            )));
-        }
-        guard.refuse_while_meta(&dest)?;
+        guard.refuse_while_restoring(&dest.id)?;
         guard.claims.refuse_while_mounted(&dest.id)?;
         guard.refuse_while_key_flow(&dest.id)?;
-        guard.claims.refuse_while_kit_testing(&dest.id)?;
-
-        guard.claims.claiming_destinations.insert(d_id.clone());
-        guard
-            .claims
-            .exclusive_claiming_destinations
-            .insert(d_id.clone());
-        (
-            dest,
-            guard.restic_deps(),
-            DestinationClaimGuard::new(Arc::clone(shared), d_id.clone()),
-        )
+        guard.refuse_while_meta(&dest)?;
+        let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
+        (dest, guard.restic_deps(), claim_guard)
     };
 
     let result = run_unlock_destination_body(shared, &mut dest, &deps);
@@ -145,3 +130,6 @@ pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) 
         0
     }
 }
+
+#[cfg(test)]
+mod tests;

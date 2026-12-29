@@ -120,7 +120,11 @@ impl DaemonCore {
             }
             let notices =
                 apply_removable_probe_results(self, local_probes, now, allow_arming).notices;
-            dispatch_uuid_mismatch_notices(notices, self.config.notifications.clone());
+            dispatch_uuid_mismatch_notices(
+                notices,
+                self.config.notifications.clone(),
+                Arc::clone(&self.notification_sink),
+            );
 
             for backup in &self.config.backups {
                 let status = check_source_status_with(
@@ -543,7 +547,7 @@ pub(crate) fn refresh_availability_unlocked(
         ..
     } = plan;
 
-    let (snapshot, notices, notif_settings) = {
+    let (snapshot, notices, notif_settings, notif_sink) = {
         let mut guard = shared.lock_unpoisoned();
         if guard.stopping() {
             return guard.current_availability_snapshot();
@@ -566,6 +570,7 @@ pub(crate) fn refresh_availability_unlocked(
         }
         let snapshot = guard.current_availability_snapshot();
         let notif_settings = guard.config.notifications.clone();
+        let notif_sink = Arc::clone(&guard.notification_sink);
         if !probes.restic_checks.is_empty()
             && guard.probes.restic_availability_generation == restic_gen
         {
@@ -575,13 +580,13 @@ pub(crate) fn refresh_availability_unlocked(
                 guard.probes.restic_availability_in_flight = true;
                 drop(guard);
                 spawn_restic_availability_checks(shared, probes.restic_checks, deps, restic_gen);
-                dispatch_uuid_mismatch_notices(notices, notif_settings);
+                dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
                 return snapshot;
             }
         }
-        (snapshot, notices, notif_settings)
+        (snapshot, notices, notif_settings, notif_sink)
     };
-    dispatch_uuid_mismatch_notices(notices, notif_settings);
+    dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
     snapshot
 }
 

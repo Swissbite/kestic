@@ -13,7 +13,7 @@ use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_manual_run_blocked, emit_status_changed};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::job_view::JobViewHandle;
-use crate::notifications::{KesticEvent, send_event_notification};
+use crate::notifications::KesticEvent;
 use crate::service::destination::availability::{
     DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
     dispatch_uuid_mismatch_notices, maybe_emit_removable_safe_notice, probe_removable_for_run,
@@ -223,10 +223,11 @@ fn notify_manual_run_blocked(
         emit_manual_run_blocked(conn, &backup.id, reason);
         emit_status_changed(conn, &state_dto);
     }
+    let notif_sink = Arc::clone(&guard.notification_sink);
     let title = i18n("%1: Backup cannot start").subs(&[&backup.name]);
     let body = body.to_owned();
     thread::spawn(move || {
-        let _ = send_event_notification(KesticEvent::ManualRunBlocked, &title, &body);
+        let _ = notif_sink.send_event(KesticEvent::ManualRunBlocked, &title, &body);
     });
     KesticServiceErr::ManualRunBlocked(reason)
 }
@@ -395,7 +396,11 @@ fn start_backup_internal(
                     if let Some(detail) = unreachable {
                         dest_res = Err(DestinationError::Unreachable(detail));
                     }
-                    dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+                    dispatch_uuid_mismatch_notices(
+                        notices,
+                        guard.config.notifications.clone(),
+                        Arc::clone(&guard.notification_sink),
+                    );
                 } else {
                     let dto = DestinationAvailabilityDto::from_probe(
                         &ctx.dest.id,

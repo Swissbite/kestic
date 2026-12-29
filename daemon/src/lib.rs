@@ -13,7 +13,7 @@ mod inhibit;
 pub mod job_view;
 pub mod monitors;
 pub mod notifications;
-mod removable_drives;
+pub mod removable_drives;
 pub mod secrets;
 pub mod service;
 mod single_instance;
