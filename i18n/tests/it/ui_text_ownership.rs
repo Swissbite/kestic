@@ -154,6 +154,8 @@ fn qml_shows_texts_only_through_the_catalog() {
 const RUST_SINKS: &[&str] = &[
     "send_event_notification(",
     "send_configured_notification(",
+    ".send_event(",
+    ".send_configured(",
     "acquire_default(",
     "PortalInhibitGuard::acquire(",
     "JobViewHandle::request(",

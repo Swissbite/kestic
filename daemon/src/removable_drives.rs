@@ -424,10 +424,7 @@ impl RemovableDirGuard {
 }
 
 /// Returns whether UDisks2 currently reports `dest` as mounted on a removable drive.
-pub(crate) fn is_destination_mounted_in_udisks2(
-    dest: &Destination,
-    cfg: &MonitorBusConfig,
-) -> bool {
+fn is_destination_mounted_in_udisks2(dest: &Destination, cfg: &MonitorBusConfig) -> bool {
     let Some(drives) = list_removable_drives_optional(cfg) else {
         return false;
     };
@@ -440,7 +437,7 @@ pub(crate) fn is_destination_mounted_in_udisks2(
     deepest_matching_drive(path, &drives).is_some()
 }
 
-/// Failure modes for [`eject_removable_destination`].
+/// Failure modes for [`RemovableDriveProbe::eject_destination`].
 #[derive(Debug, Clone)]
 pub enum EjectError {
     Busy(String),
@@ -490,7 +487,8 @@ async fn call_udisks2_empty_opts(
         .map_err(|e| map_udisks2_error(&e))
 }
 
-/// Target filesystem and backing-drive metadata resolved from UDisks2 for [`eject_destination`].
+/// Target filesystem and backing-drive metadata resolved from UDisks2 for
+/// [`RemovableDriveProbe::inspect_eject_target`].
 #[derive(Debug, Clone, Default)]
 pub struct EjectTargetInfo {
     pub fs_uuid: Option<String>,
@@ -515,10 +513,7 @@ fn all_mount_points(object: &ObjectInterfaces) -> Vec<PathBuf> {
 
 /// Inspects UDisks2 for `dest`'s target filesystem and any sibling partitions on the same
 /// physical drive so `EjectDestination` can guard and update all sibling destinations atomically.
-pub(crate) fn inspect_eject_target(
-    dest: &Destination,
-    cfg: &MonitorBusConfig,
-) -> Option<EjectTargetInfo> {
+fn inspect_eject_target(dest: &Destination, cfg: &MonitorBusConfig) -> Option<EjectTargetInfo> {
     block_on(async move {
         let conn = connect_target_bus(cfg).await.ok()?;
         if !name_has_owner(&conn, UDISKS2_DEST).await {
@@ -562,7 +557,7 @@ pub(crate) fn inspect_eject_target(
     })
 }
 
-/// Outcome of [`eject_removable_destination`], recording whether `Filesystem.Unmount`
+/// Outcome of [`RemovableDriveProbe::eject_destination`], recording whether `Filesystem.Unmount`
 /// succeeded even if a later `Lock` or `PowerOff`/`Eject` step failed.
 pub struct EjectAttempt {
     pub unmounted: bool,
@@ -679,10 +674,7 @@ fn crypto_backing_chain(objects: &ManagedObjects, block: &ObjectInterfaces) -> V
 /// Safely unmounts `dest` via UDisks2 (never passing `force: true`), locks any LUKS backing
 /// container(s), and powers off or ejects the physical drive when no other partition on it remains
 /// mounted or unlocked.
-pub(crate) fn eject_removable_destination(
-    dest: &Destination,
-    cfg: &MonitorBusConfig,
-) -> EjectAttempt {
+fn eject_removable_destination(dest: &Destination, cfg: &MonitorBusConfig) -> EjectAttempt {
     block_on(async move {
         let conn = match connect_target_bus(cfg).await {
             Ok(c) => c,

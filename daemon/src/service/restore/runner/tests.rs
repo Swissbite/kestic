@@ -40,7 +40,7 @@ fn sf2_notify_restore_finished_routes_through_notification_sink() {
     .expect("dest");
     let mut run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore run");
     run.set_summary_message(Some("Restored 3 files".to_string()));
-    let _ = run.finish_ok(&clock, Some(0));
+    run.finish_ok(&clock, Some(0)).expect("finish ok");
     notify_restore_finished(&sink, &dest.name, &run);
     let recorded = sink.snapshot();
     assert_eq!(recorded.len(), 1);

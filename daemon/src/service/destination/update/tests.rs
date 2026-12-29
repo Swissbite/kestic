@@ -963,9 +963,9 @@ fn run_unlocked_err_case(
 
 /// #840 test gap: exercises all three `map_unlocked_check_err` call sites end-to-end through
 /// `update_destination_unlocked`:
-/// (a) `update.rs:412` (`or_stored` error on `Generic` `azure:` destination),
-/// (b) `update.rs:414` (`refuse_missing_credentials` error on `Generic` `azure:` destination),
-/// (c) `update.rs:429` (`verify_edited_connection` error on `Local` destination).
+/// (a) `or_stored` error on `Generic` `azure:` destination,
+/// (b) `refuse_missing_credentials` error on `Generic` `azure:` destination,
+/// (c) `verify_edited_connection` error on `Local` destination.
 #[test]
 fn update_destination_unlocked_maps_all_three_unlocked_check_err_sites_to_conflict_and_not_found() {
     use kestic_core::destination::generic::EnvVar;

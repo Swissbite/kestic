@@ -658,7 +658,7 @@ fn item5_partial_unmount_drains_sibling_reprobe_and_disconnects_only_same_fs() {
     );
 }
 
-/// #836 Item 5 (Pass 3 R1): `disconnect_ejected_destination` must not swallow
+/// #836 Item 5: `disconnect_ejected_destination` must not swallow
 /// `removable_reprobe_pending` before `eject_destination` computes `had_pending_reprobe`, so a
 /// full unmount with only the disconnected destination pending still publishes and ticks.
 #[test]
@@ -731,7 +731,7 @@ fn item5_full_unmount_with_pending_target_publishes_and_ticks() {
 }
 
 /// #836 Item 5: if `stop_signal` flips to `true` while an eject is in flight, `eject_destination`
-/// leaves `removable_reprobe_pending` intact (when not unmounted) and spawns no background refresh
+/// leaves `removable_reprobe_pending` intact and spawns no background refresh
 /// thread (both when not unmounted and when unmounted).
 #[test]
 fn item5_stopping_during_in_flight_eject_preserves_pending_reprobe_and_skips_refresh() {

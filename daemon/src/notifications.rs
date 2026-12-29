@@ -376,7 +376,7 @@ fn is_event_enabled(
 
 /// Sends a notification with the buttons `actions` only when enabled in
 /// [`NotificationSettings`].
-pub(crate) fn send_configured_notification(
+fn send_configured_notification(
     settings: &kestic_core::model::NotificationSettings,
     event: KesticEvent,
     summary: &str,
@@ -390,11 +390,7 @@ pub(crate) fn send_configured_notification(
 }
 
 /// Sends a notification without buttons; see [`send_notification`].
-pub(crate) fn send_event_notification(
-    event: KesticEvent,
-    summary: &str,
-    body: &str,
-) -> zbus::Result<u32> {
+fn send_event_notification(event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32> {
     send_notification(event, summary, body, &[])
 }
 
