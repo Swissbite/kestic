@@ -55,6 +55,8 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -313,6 +315,8 @@ pub struct DaemonCore {
     pub(super) window_page: String,
     /// The hint on the first close of the window is on its way to the notification server.
     pub(super) close_hint_in_flight: bool,
+    #[cfg(test)]
+    pub(in crate::service) reprobe_spawn_count: Arc<AtomicUsize>,
     pub(crate) registered_gui_sender: Option<String>,
     simulated_status: Option<SimulatedOverallStatus>,
     icon_theme_path: String,
@@ -446,6 +450,8 @@ impl DaemonCore {
             window_active: false,
             window_page: String::new(),
             close_hint_in_flight: false,
+            #[cfg(test)]
+            reprobe_spawn_count: Arc::new(AtomicUsize::new(0)),
             registered_gui_sender: None,
             simulated_status: run_config.simulated_status,
             icon_theme_path: run_config.tray_state.icon_theme_path.clone(),

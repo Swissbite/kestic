@@ -1274,7 +1274,9 @@ fn m3_running_maintenance_shows_maintenance_wording() {
             let active = running.overall.active_run_info();
             assert_eq!(
                 kestic_i18n::messages::overall_headline(
-                    &running.overall.counts(running.backups.len()),
+                    &running
+                        .overall
+                        .counts(running.backups.len(), &running.destinations),
                     active.as_ref(),
                     None,
                 )
@@ -1294,6 +1296,78 @@ fn m3_running_maintenance_shows_maintenance_wording() {
             );
 
             rig.wrapper.release("prune");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M19-875-1 (a, b): when all backups are fine and one destination has a failed check,
+/// both the shared overall headline and the System Tray menu show the destination problem text.
+#[test]
+fn ac_m19_875_1_destination_problem_in_headline_and_tray() {
+    run_isolated_test(
+        "ac_m19_875_1_destination_problem_in_headline_and_tray",
+        "KESTIC_M19_875_DEST_HEADLINE_INNER",
+        |root| {
+            let fakes = DesktopFakes::start();
+            let rig = DaemonRig::start(
+                root,
+                &latest_variant(),
+                "M19DestHeadline",
+                datetime!(2026-12-01 12:00:00 UTC),
+                |o| {
+                    o.enable_monitors = false;
+                },
+            );
+            let client = &rig.daemon.client;
+            let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let fx = rig.add_backup("Docs", |_| {});
+
+            client
+                .start_backup(&fx.backup_id_str)
+                .expect("start backup");
+            wait_for_state(client, Duration::from_secs(15), "backup ok", |s| {
+                s.backups
+                    .iter()
+                    .any(|b| b.backup.id == fx.backup.id && b.last_success_at_unix.is_some())
+            });
+
+            rig.wrapper.fail("check", 1, "check failed");
+            let dest = rig.add_destination("CheckZiel", |d| {
+                d.maintenance.check = MaintenanceEntrySchedule::Daily {
+                    time: TimeOfDay::new(13, 0).expect("valid time"),
+                };
+            });
+            client
+                .run_destination_maintenance(dest.id.as_str())
+                .expect("run maintenance");
+            let state = wait_for_state(client, Duration::from_secs(15), "check failed", |s| {
+                dest_summary(s, &dest.id)
+                    .last_maintenance_run
+                    .as_ref()
+                    .is_some_and(|r| r.status() == RunStatus::Error)
+            });
+
+            let expected = "1 destination has a problem";
+            assert_eq!(
+                kestic_i18n::messages::overall_headline(
+                    &state
+                        .overall
+                        .counts(state.backups.len(), &state.destinations),
+                    state.overall.active_run_info().as_ref(),
+                    None,
+                )
+                .english(),
+                expected,
+                "AC-M19-875-1(a): headline names the destination problem"
+            );
+            let items = fetch_dbusmenu_items(client.connection(), &sni_service);
+            let labels: Vec<&str> = items.iter().map(|m| m.label.as_str()).collect();
+            assert!(
+                labels.contains(&expected),
+                "AC-M19-875-1(b): tray shows the same destination problem text: {labels:?}"
+            );
+
             rig.daemon.stop();
         },
     );

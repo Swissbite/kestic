@@ -14,7 +14,7 @@ use super::meta::{MetaDispatch, dispatch_meta_writes, plan_meta_writes};
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::{i18n, i18np, tr};
-use crate::notifications::{KesticEvent, overdue_actions, send_configured_notification};
+use crate::notifications::{KesticEvent, NotificationSink, overdue_actions};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NotificationSettings, RunKind, RunStatus,
     Schedule,
@@ -203,6 +203,7 @@ struct TickPlan {
     conn_opt: Option<zbus::Connection>,
     state_dto_opt: Option<crate::dbus_api::DaemonStateDto>,
     notif_settings: NotificationSettings,
+    notification_sink: Arc<dyn NotificationSink>,
     /// A queued backup's destination is idle (e.g. its earlier start lost a claim race).
     drain_queue: bool,
     meta_writes: Vec<MetaDispatch>,
@@ -226,13 +227,14 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
 
     if !plan.overdue_notices.is_empty() || !plan.unplugged_notices.is_empty() {
         let notif_settings = plan.notif_settings.clone();
+        let notif_sink = Arc::clone(&plan.notification_sink);
         let notices = plan.overdue_notices;
         let unplugged = plan.unplugged_notices;
         thread::spawn(move || {
             for notice in notices {
                 let summary = i18n("%1: Backup overdue").subs(&[&notice.name]);
                 let body = notice.body();
-                let _ = send_configured_notification(
+                let _ = notif_sink.send_configured(
                     &notif_settings,
                     KesticEvent::BackupOverdue,
                     &summary,
@@ -248,7 +250,7 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
                     notice.days,
                     &[],
                 );
-                let _ = send_configured_notification(
+                let _ = notif_sink.send_configured(
                     &notif_settings,
                     KesticEvent::UnpluggedReminder,
                     &summary,
@@ -412,6 +414,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         conn_opt: guard.conn.clone(),
         state_dto_opt,
         notif_settings: guard.config.notifications.clone(),
+        notification_sink: Arc::clone(&guard.notification_sink),
         drain_queue,
         meta_writes,
     }

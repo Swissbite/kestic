@@ -404,7 +404,6 @@ impl AdoptWorker {
             on_adopted: &mut on_adopted,
         };
         let outcome = execute_adoption(&self.ids, &self.dest, &mut access);
-        self.dir_guard = None;
         let interruption = shared.lock_unpoisoned().run_interruption(self.run.id());
         let status = adopt_run_status(
             &outcome,
@@ -420,6 +419,8 @@ impl AdoptWorker {
             status,
             interrupted_or_cancelled,
         );
+        // Keep the directory handle open through stale-lock detection (`restic list locks`).
+        self.dir_guard = None;
         self.record(&outcome, status, interruption, &secrets);
         self.finish(detected_stale_locks, &secrets);
     }

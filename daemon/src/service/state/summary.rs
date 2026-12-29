@@ -714,7 +714,7 @@ impl DaemonCore {
             .unwrap_or_else(|| {
                 let active = overall.active_run_info();
                 tr(&overall_headline(
-                    &overall.counts(backups.len()),
+                    &overall.counts(backups.len(), destinations),
                     active.as_ref(),
                     blocking_message(blocking, restic_status),
                 ))

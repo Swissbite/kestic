@@ -199,7 +199,6 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
 #[test]
 fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disabled() {
     use crate::notifications::{InMemoryNotificationSink, KesticEvent};
-    use crate::removable_drives::FakeRemovableDriveProbe;
     use crate::service::schedule::is_destination_maintenance_due;
     use kestic_core::clock::FakeClock;
     use kestic_core::model::{
@@ -219,7 +218,6 @@ fn ac_m9_707_2_maintenance_due_check_is_read_only_and_respects_scheduler_disable
     let cfg = DaemonRunConfig {
         clock: Arc::new(FakeClock::new(now)),
         notification_sink: Some(notif_sink.clone()),
-        removable_drive_probe: Some(Arc::new(FakeRemovableDriveProbe::new(false))),
         ..isolated_run_config(dir.path())
     };
     let mut core = DaemonCore::new(&cfg).expect("daemon core");

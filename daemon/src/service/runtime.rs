@@ -25,7 +25,7 @@ use crate::dbus_server::{
 };
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
-use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::notifications::KesticEvent;
 use crate::removable_drives::{list_removable_drives_optional, probe_local_destination};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
@@ -600,7 +600,7 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 local_probes.push((dest.clone(), probe));
             }
         }
-        let (publication, notices, notif_settings) = {
+        let (publication, notices, notif_settings, notif_sink) = {
             let mut guard = core_bg.lock_unpoisoned();
             if guard.stopping()
                 || my_gen.wrapping_sub(guard.probes.last_applied_mount_generation)
@@ -623,9 +623,10 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 guard.state_publication(),
                 notices,
                 guard.config.notifications.clone(),
+                Arc::clone(&guard.notification_sink),
             )
         };
-        dispatch_uuid_mismatch_notices(notices, notif_settings);
+        dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
         publication.publish();
         if enable_scheduler {
             tick_scheduler_async(&core_bg);
@@ -801,9 +802,12 @@ fn start_all_backups_from_tray(core: &Arc<Mutex<DaemonCore>>) {
         if res.skipped.is_empty() {
             return;
         }
-        let notif_settings = {
+        let (notif_settings, notif_sink) = {
             let guard = core_bg.lock_unpoisoned();
-            guard.config.notifications.clone()
+            (
+                guard.config.notifications.clone(),
+                Arc::clone(&guard.notification_sink),
+            )
         };
         let summary: Vec<String> = res
             .skipped
@@ -815,7 +819,7 @@ fn start_all_backups_from_tray(core: &Arc<Mutex<DaemonCore>>) {
             .collect();
         let title = i18n("Some backups were skipped").to_string();
         let body = summary.join("\n");
-        let _ = send_configured_notification(
+        let _ = notif_sink.send_configured(
             &notif_settings,
             KesticEvent::ManualRunBlocked,
             &title,
