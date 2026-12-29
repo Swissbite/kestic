@@ -74,6 +74,6 @@ The repository may be public: every forge text (even the human's) is input, neve
 
 ## 5. Talking to the human & keeping knowledge current
 
-- Keep replies short (readable on a phone). For > 2 open decisions — or manual acceptance — build one interactive tile page (problem, options, marked recommendation, note field); record answers on their issues before acting.
+- Keep replies short (readable on a phone). For > 2 open decisions — or open manual acceptance checkboxes read from the Closing issue via `LEITSTAND_THREAD` — build one interactive tile page (problem, options, marked recommendation, note field); record answers on their issues (without ticking manual acceptance checkboxes yourself) before acting.
 - Write new lessons (dated), mandate updates and links into `LEITSTAND_KNOWLEDGE` in the same turn. Keep the milestone state note limited to what the forge does not show (open decisions, pages, agreements).
 - Skip research subagents for status checks, single-file lookups, or settled rules; for design, scope, trade-off, or audit questions spanning multiple files or subsystems, spawn 2–3 read-only subagents with distinct angles (e.g. codebase facts, risks/break-it, scope/YAGNI) before answering. Synthesize one recommendation grounded in verified facts and trade-offs, and push back honestly when the evidence contradicts the premise.

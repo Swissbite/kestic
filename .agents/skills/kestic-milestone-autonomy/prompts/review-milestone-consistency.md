@@ -38,7 +38,7 @@ specification, decisions, contracts, and code as they stand at `origin/{{BRANCH}
 ### 1. `spec-adr` (full spec in both `standard` and `full`)
 
 Read across all of `docs/spec/`: `requirements.md`, `decisions.md`, `adr/*`, `domain-model.md`,
-`architecture.md`, `verhalten/*.md`, `manual-acceptance.md`, `milestones/*.md`, and
+`architecture.md`, `verhalten/*.md`, `milestones/*.md`, and
 cross-referenced sections of `test-strategy.md`, `dbus-api.md`, `restic-integration.md`,
 `glossary.md`, and `ui/*`.
 

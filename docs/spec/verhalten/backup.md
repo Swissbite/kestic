@@ -163,7 +163,7 @@ Acceptance criteria for the domain model, configuration, sources, exclude rules,
 
 - **AC-M2-11-1** (FR-04) – *Given* a fully configured backup, *when* the overview opens, *then* it shows source, source type, destination, all exclude rules (incl. expert rules), retention in plain text, options, and exclude-file path · Test: GUI-Smoke (screenshot)
 - **AC-M2-11-2** (FR-04, NFR-02) – *Given* the overview, *then* no secret values, only notices such as "Password in KWallet" («Passwort in KWallet») · Test: GUI-Smoke
-- **AC-M2-11-3** (manual) – Comprehensibility of exclude and retention editors verified by a person without restic knowledge · Test: manual (→ `manual-acceptance.md`)
+- **AC-M2-11-3** (manual) – Comprehensibility of exclude and retention editors verified by a person without restic knowledge · Test: manual (→ Closing issue)
 
 ## Format Log View (M6-S12)
 

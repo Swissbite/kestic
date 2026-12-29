@@ -23,7 +23,7 @@ Kestic aims to be usable for everyone on KDE Plasma 6, following the KDE Human I
   - `AC-M6-09-3`: non-empty `Accessible.name` and non-color status representation across all application screens, alongside the `AC-M6-41-*` screen-reader and focus checks.
   - `AC-M6-09-5`: QML source check ensuring only `Kirigami.Theme.*` colors are used.
 - **UI review:** offscreen screenshots in Breeze Light and Dark (English and German) are reviewed before milestone completion.
-- **Manual acceptance ([docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md)):** keyboard-only everyday operation, Orca screen reader walkthrough (`AC-M6-41-11`), and Breeze High Contrast / RTL layout (`AC-M6-09-7`).
+- **Manual acceptance:** tracked in the milestone's closing issue on GitHub (alongside [#105](https://github.com/Swissbite/kestic/issues/105), [#107](https://github.com/Swissbite/kestic/issues/107)) — covers keyboard-only everyday operation, Orca screen reader walkthrough (`AC-M6-41-11`), and Breeze High Contrast / RTL layout (`AC-M6-09-7`).
 
 ## Known Limitations
 
