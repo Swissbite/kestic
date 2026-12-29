@@ -944,3 +944,142 @@ fn ac_m6_09_6_accessibility_md_and_links() {
         "(c) S13 man page must link to ACCESSIBILITY.md"
     );
 }
+
+/// Issue #901: retired manual acceptance file is removed and replaced by Closing issue test cards
+/// documented in `docs/spec/test-strategy.md`.
+#[test]
+fn issue_901_manual_acceptance_closing_issue_workflow() {
+    let retired = ["manual", "acceptance"].join("-");
+    assert!(
+        !workspace_root()
+            .join(format!("docs/spec/{retired}.md"))
+            .exists(),
+        "(1) docs/spec/{retired}.md must be deleted"
+    );
+
+    let touched_files = [
+        "docs/spec/test-strategy.md",
+        "AGENTS.md",
+        "docs/spec/verhalten/index.md",
+        "docs/spec/verhalten/backup.md",
+        "docs/spec/verhalten/zeitsteuerung.md",
+        "docs/spec/verhalten/wiederherstellen.md",
+        "ACCESSIBILITY.md",
+        "core/tests/it/pdeathsig_isolation.rs",
+        ".agents/skills/kestic-milestone-autonomy/SKILL.md",
+        ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
+        ".agents/skills/kestic-milestone-autonomy/prompts/review-milestone-consistency.md",
+        ".agents/skills/leitstand/SKILL.md",
+    ];
+    for rel in touched_files {
+        let text = read(rel);
+        assert!(
+            !text.to_lowercase().contains(&retired),
+            "(2) {rel} must not contain retired reference '{retired}'"
+        );
+    }
+
+    let strategy = read("docs/spec/test-strategy.md");
+    for needle in [
+        "## Manual Acceptance",
+        "Test: manual",
+        "Closing issue",
+        "Never check off yourself",
+        "maintainer",
+        "kestic-agent thread",
+        "LEITSTAND_THREAD",
+        "just verify",
+        "cargo build --bin kestic",
+        "just deb",
+        "AC ID",
+        "Prerequisites",
+        "Exact steps",
+        "Expected result",
+        "Feedback & cleanup",
+        "acceptance blocker",
+        "follow-up issue",
+        "## Limits of Automation",
+        "look & feel",
+        "closing the lid",
+        "PowerDevil",
+        "Portal Inhibit",
+        "KWallet",
+        "Plasma Autostart",
+        "hotspot",
+        "NAS",
+        "USB",
+        "behaviour on the road",
+        "Orca",
+        "High Contrast",
+        "RTL",
+        "AC-M6-09-7",
+    ] {
+        assert!(
+            strategy.contains(needle),
+            "(3) docs/spec/test-strategy.md must contain '{needle}'"
+        );
+    }
+
+    let file_checks: &[(&str, &[&str])] = &[
+        ("AGENTS.md", &["Closing issue", "§Manual Acceptance"]),
+        (
+            "docs/spec/verhalten/index.md",
+            &["Closing issue", "§Manual Acceptance"],
+        ),
+        (
+            "ACCESSIBILITY.md",
+            &["closing issue", "#105", "#107", "Manual acceptance"],
+        ),
+        (
+            ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
+            &[
+                "Closing issue",
+                "§Manual Acceptance",
+                "linking the Closing issue",
+            ],
+        ),
+        (
+            ".agents/skills/kestic-milestone-autonomy/prompts/review-milestone-consistency.md",
+            &["`verhalten/*.md`, `milestones/*.md`, and"],
+        ),
+        (
+            ".agents/skills/leitstand/SKILL.md",
+            &["Closing issue", "LEITSTAND_THREAD"],
+        ),
+    ];
+    for (rel, needles) in file_checks {
+        let text = read(rel);
+        for needle in *needles {
+            assert!(text.contains(needle), "(4) {rel} must contain '{needle}'");
+        }
+    }
+
+    let line_checks = [
+        (
+            "docs/spec/verhalten/backup.md",
+            "AC-M2-11-3",
+            "(→ Closing issue)",
+        ),
+        (
+            "docs/spec/verhalten/zeitsteuerung.md",
+            "AC-M3-09-4",
+            "(→ Closing issue)",
+        ),
+        (
+            "docs/spec/verhalten/wiederherstellen.md",
+            "AC-M8-552-6",
+            "`hauptbereiche.md`, and `po/de/kestic.po`",
+        ),
+    ];
+    for (rel, ac, expected) in line_checks {
+        let text = read(rel);
+        let line = text
+            .lines()
+            .find(|l| l.contains(ac))
+            .unwrap_or_else(|| panic!("{rel} missing line for {ac}"));
+        assert!(
+            line.contains(expected),
+            "(4) {rel} line for {ac} must contain '{expected}', got: {line}"
+        );
+    }
+}

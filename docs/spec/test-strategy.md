@@ -1,6 +1,6 @@
 # Test Strategy
 
-Every acceptance criterion (AC) in [verhalten/](verhalten/) is backed by an automated test, unless marked as "Test: manual" (then [manual-acceptance.md](manual-acceptance.md)). Traceability: FR/NFR → Story → AC → Test; test names or comments name the AC ID.
+Every acceptance criterion (AC) in [verhalten/](verhalten/) is backed by an automated test, unless marked as "Test: manual" (tracked as open test cards in the milestone's Closing issue; see §Manual Acceptance below). Traceability: FR/NFR → Story → AC → Test; test names or comments name the AC ID.
 
 ## Verification Command
 
@@ -21,7 +21,7 @@ Every acceptance criterion (AC) in [verhalten/](verhalten/) is backed by an auto
 | Integration | against real restic and temp repo; REST via `rest-server`, S3 via `rclone serve s3`, SFTP via user `sshd`, each local on a random port with auth | `cargo test` (integration tests), `bootstrap.sh` binaries |
 | D-Bus | daemon API and system services in a dedicated `dbus-run-session`; Notifications, UPower, NetworkManager, logind, UDisks2, Portal as D-Bus fakes via traits | `zbus`, fakes |
 | GUI smoke | `QT_QPA_PLATFORM=offscreen`: app starts, screens load without QML errors, model bound, screenshot per screen | QML test, screenshot artifacts |
-| manual | look & feel, hardware and session behaviour | [manual-acceptance.md](manual-acceptance.md) |
+| manual | look & feel, hardware and session behaviour | Milestone Closing issue (§Manual Acceptance) |
 
 "Integration" means: against real restic, in the latest version and, where behaviour depends on the version, also in 0.18.0 (section "restic Versions").
 
@@ -69,7 +69,7 @@ All build, lint, and smoke stages run without warnings (`cargo clippy --workspac
 
 ## Lessons from Manual Acceptance (Decision 2026-11-20)
 
-- Every finding from manual acceptance becomes an automated test where possible (name with `acceptance`; comment describes the tested behaviour, date and finding live in the commit message and [manual-acceptance.md](manual-acceptance.md)).
+- Every finding from manual acceptance becomes an automated test where possible (name with `acceptance`; comment describes the tested behaviour, date and finding live in the commit message and the milestone's Closing issue).
 - Fakes support not only the normal case but also **burst** (many signals in quick succession), **delay** (slow or missing response), and **errors** (typical restic messages like "no space left on device").
 - Configs of **all previous versions** are kept as fixtures and loaded in a test (migration).
 - Smoke screenshots are generated in **light and dark** (Breeze, Breeze Dark; DE and EN), with focused elements, plus text snapshots of visible texts (de/en). Accessible names are checked by smoke via Qt's accessibility interface (`QAccessible`, as exported over AT-SPI); automatic contrast checking follows if runtime stays reasonable. Orca remains a spot check in manual acceptance. Breeze High Contrast and an RTL locale (U16) are checked by a human in manual acceptance (M6-S09, AC-M6-09-7), not `just verify`.
@@ -80,4 +80,17 @@ Every testable statement in [ui/](ui/index.md) (shortcuts, texts, states, action
 
 ## Limits of Automation (Q8)
 
-Logic, integration, and packaging are fully automatable. Not automatable and therefore in [manual-acceptance.md](manual-acceptance.md): look & feel, closing the lid during a run, PowerDevil and Portal Inhibit (F9), real KWallet unlocking at login or KWallet without PAM, Plasma Autostart page (E11), hotspot detection, real network destination (e.g. NAS), behaviour on the road.
+Logic, integration, and packaging are fully automatable. Not automatable and therefore verified via manual acceptance in the milestone's Closing issue: look & feel, closing the lid during a run, PowerDevil and Portal Inhibit (F9), real KWallet unlocking at login or KWallet without PAM, Plasma Autostart page (E11), hotspot detection, real network destination (e.g. NAS) or USB hardware, behaviour on the road, and live Orca screen reader, Breeze High Contrast, and RTL checks.
+
+## Manual Acceptance
+
+- **Definition vs tracking:** Manual ACs remain defined in `docs/spec/verhalten/<area>.md` marked `Test: manual` and are executed and tracked as open `- [ ]` test cards inside the milestone's **Closing issue** (`Closing: …`) on GitHub (linked from the Closing PR).
+- **Never check off yourself:** Agents never tick `- [x]`; only the human maintainer checks off completed items directly on GitHub (recording commit/tag, system details, and observations). Agents and Leitstand read open checkboxes exclusively via the standard safe thread reader (`kestic-agent thread <closing-issue>` / `LEITSTAND_THREAD`).
+- **Preparation and header data:** Before testing, ensure `just verify` is green, name the artifact (`cargo build --bin kestic` or `just deb` with path), and record tag/commit SHA as well as system details (OS, Plasma/Qt, restic version).
+- **Test-card format** (per AC or small logical group):
+  1. **AC ID & goal** – which risk or behaviour is tested.
+  2. **Prerequisites** – `.deb`, test repository, clean config, or system setting (never endanger real user data; revert temporary system changes at the end).
+  3. **Exact steps** – copyable commands and exact Plasma click paths (incl. `kcmshell6 <module>`).
+  4. **Expected result** – precisely what should happen and what must *not* happen.
+  5. **Feedback & cleanup** – concrete confirmation, terminal output, or screenshot to report, and reminder to reset changed settings.
+- **Triage:** Classify every finding immediately as an **acceptance blocker** (fix before milestone completion) or a **follow-up issue** (non-blocking / separate scope).

@@ -22,6 +22,6 @@ Versions and releases (`v0.4.0` to `v0.7.0`, thematic releases from `v0.7.1`, pr
 
 ## Definition of Done and AC Format
 
-- **Story:** All ACs of the story pass as automated tests in `just verify` ([test-strategy.md](../test-strategy.md)) and are recorded in the matching functional area; ACs marked "Test: manual" remain open in [manual-acceptance.md](../manual-acceptance.md) until acceptance.
-- **Milestone:** All stories of the GitHub milestone are complete, manual acceptance in [manual-acceptance.md](../manual-acceptance.md) is complete, and the closing PR to `main` adds the highlights in `docs/releases/<tag>.md`.
+- **Story:** All ACs of the story pass as automated tests in `just verify` ([test-strategy.md](../test-strategy.md)) and are recorded in the matching functional area; ACs marked "Test: manual" are tracked as open `- [ ]` test cards in the milestone's Closing issue ([test-strategy.md](../test-strategy.md) §Manual Acceptance) until accepted by the maintainer.
+- **Milestone:** All stories of the GitHub milestone are complete, all open manual acceptance `- [ ]` test cards in the milestone's Closing issue ([test-strategy.md](../test-strategy.md) §Manual Acceptance) are checked off by the maintainer, and the closing PR to `main` adds the highlights in `docs/releases/<tag>.md`.
 - **AC format:** `AC-M<n>-<story>-<nr>` (references in parentheses) – *Given* … *when* … *then* … · Test: Unit | Integration | D-Bus | GUI-Smoke | manual.

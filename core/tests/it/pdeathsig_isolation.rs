@@ -151,7 +151,7 @@ fn ac_m6_65_3_crate_and_docs_checks() {
     );
 }
 
-/// Issue #784 (3a–3d): public docs and manual-acceptance truthfulness checks (EN/DE 1:1 parity).
+/// Issue #784 (3a, 3b, 3d): public docs truthfulness checks (EN/DE 1:1 parity).
 #[test]
 fn issue_784_v0_10_0_docs_truthfulness() {
     let rel_v010 = read_repo_file("docs/releases/v0.10.0.md");
@@ -194,14 +194,6 @@ fn issue_784_v0_10_0_docs_truthfulness() {
     assert!(
         !de_ts.contains("saubere Sperrfreigabe bei"),
         "(3a) site/src/i18n/de.ts must soften unqualified crash lock-release claims"
-    );
-
-    let manual = read_repo_file("docs/spec/manual-acceptance.md");
-    assert!(
-        manual.contains("- [x] **AC-M6-65-real**")
-            && manual.contains("SIGPIPE")
-            && manual.contains("Verified live on `v0.9.3-next.20`"),
-        "(3c) manual-acceptance.md must align AC-M6-65-real with AC-M6-65-1 while preserving [x] verification note"
     );
 
     let dest_en = read_repo_file("site/src/content/docs/guides/destinations.md");

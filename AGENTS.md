@@ -22,8 +22,7 @@ Kestic is a native KDE Plasma desktop app that makes restic backups easy for end
 | [docs/spec/restic-integration.md](docs/spec/restic-integration.md) | restic commands, flags, JSON, exit codes → messages, minimum version | anything that invokes restic |
 | [docs/spec/dbus-api.md](docs/spec/dbus-api.md) | Daemon ↔ GUI | D-Bus, GUI stories |
 | [docs/spec/ui/index.md](docs/spec/ui/index.md) + [docs/spec/ui/verfassung.md](docs/spec/ui/verfassung.md) + one part from `docs/spec/ui/` | GUI spec (index, constitution `V-01`–`V-08` + part per "Parts" table) | GUI stories |
-| [docs/spec/test-strategy.md](docs/spec/test-strategy.md) | Test levels, AC structure, test quality, fixtures, isolation | every story with tests |
-| [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) | Checks performed by a human | milestone closing |
+| [docs/spec/test-strategy.md](docs/spec/test-strategy.md) | Test levels, AC structure, test quality, fixtures, isolation, manual acceptance | every story with tests |
 
 Specification language: English. Code, identifiers, and `msgid` are in English; `po/de/kestic.po` uses Standard German with `ß` and `„…“` (U11), and `de_CH` and `de_LI` are generated at build time using `msgfilter` (`ss`, `«…»`, `%1%`).
 
@@ -49,7 +48,7 @@ Project-specific skills live agent-neutrally under [.agents/skills/](.agents/ski
 3. **Tests first:** Read ACs (record new/changed ACs in `docs/spec/verhalten/` in the same PR). Every AC (except "Test: manual") has an automated test; Rust tests are written first and fail. Test names/comments name the AC ID; each sub-statement `(a)`, `(b)`, … has its own assertion without `||` fallback and without `let _ =` on measured values ([docs/spec/test-strategy.md](docs/spec/test-strategy.md)).
 4. **Implementation:** Per [docs/spec/architecture.md](docs/spec/architecture.md) §Code Structure (`core/src/<module>.rs` or `core/src/<area>/<module>.rs`, unit tests in `<module>/tests.rs`, `daemon/src/service/…`, `gui/src/<area>/…` with a dedicated QML file instead of `Main.qml`); keep GUI thin, logic in `core`.
 5. **GUI wrap-up:** Visually inspect offscreen screenshots under `target/smoke-artifacts/`; update new UI strings in `po/de/kestic.po`.
-6. **Verification:** `just verify` must be green. Do not check off manual ACs yourself; leave them open in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md).
+6. **Verification:** `just verify` must be green. Do not check off manual ACs yourself; add or leave them as open `- [ ]` test cards in the milestone's Closing issue ([docs/spec/test-strategy.md](docs/spec/test-strategy.md) §Manual Acceptance).
 7. **Milestone closing:** Align English [README.md](README.md) with the milestone state. The closing PR to `main` creates `docs/releases/<tag>.md` ([docs/releases/README.md](docs/releases/README.md)). Do not change version numbers in `Cargo.toml`; versions come only from Git tags, and only the release workflow creates tags/releases (started by the maintainer; agents cannot start it).
 
 ## Verification Command
