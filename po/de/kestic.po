@@ -954,14 +954,6 @@ msgstr "Nichts zu sichern"
 msgid "Preview cancelled"
 msgstr "Vorschau abgebrochen"
 
-#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
-msgid "Preview could not be started."
-msgstr "Vorschau konnte nicht gestartet werden."
-
-#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
-msgid "Preview failed."
-msgstr "Vorschau fehlgeschlagen."
-
 #: gui/src/backup/BackupPreviewPage.qml
 msgid "Retention Preview"
 msgstr "Aufbewahrungsvorschau"
@@ -1198,7 +1190,8 @@ msgid ""
 "\n"
 "Reason: %1"
 msgstr ""
-"Wenn Sie jetzt speichern, werden beim nächsten Lauf möglicherweise vorhandene Snapshots ohne Warnung entfernt.\n"
+"Wenn Sie jetzt speichern, werden beim nächsten Lauf möglicherweise "
+"vorhandene Snapshots ohne Warnung entfernt.\n"
 "\n"
 "Grund: %1"
 
@@ -5899,6 +5892,14 @@ msgstr "Bitte alle Pflichtfelder ausfüllen."
 #: gui/src/ui_texts.rs
 msgid "Preview"
 msgstr "Vorschau"
+
+#: gui/src/ui_texts.rs
+msgid "Preview could not be started."
+msgstr "Vorschau konnte nicht gestartet werden."
+
+#: gui/src/ui_texts.rs
+msgid "Preview failed."
+msgstr "Vorschau fehlgeschlagen."
 
 #: gui/src/ui_texts.rs
 msgid "Preview: What Would Be Backed Up?"

@@ -61,6 +61,8 @@ gui_texts! {
     OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),
     NeedsAttention = "needs_attention" => i18n_noop("needs attention"),
     Preview = "preview" => i18n_noop("Preview"),
+    PreviewCouldNotBeStarted = "preview_could_not_be_started" => i18n_noop("Preview could not be started."),
+    PreviewFailed = "preview_failed" => i18n_noop("Preview failed."),
     PreviewWhatWouldBeBackedUp = "preview_what_would_be_backed_up" => i18n_noop("Preview: What Would Be Backed Up?"),
     Remove = "remove" => i18n_noop("Remove"),
     RemoveOldKey = "remove_old_key" => i18n_noop("Remove Old Key"),

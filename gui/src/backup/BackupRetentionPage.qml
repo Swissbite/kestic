@@ -204,7 +204,7 @@ EditorPage {
         saveStartRequest = appBackend.startRetentionPreview(backupId, jsonStr);
         if (saveStartRequest === 0) {
             saveBusy = false;
-            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started."));
+            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || Texts.label("preview_could_not_be_started"));
             if (done) done(false);
             return false;
         }
@@ -219,7 +219,7 @@ EditorPage {
             finishSave(pendingSaveRetentionJson, pendingPopAfterSave);
             return;
         }
-        previewFailedReason = reason || i18n("Preview failed.");
+        previewFailedReason = reason || Texts.label("preview_failed");
         previewFailedDialog.open();
     }
 
@@ -228,7 +228,7 @@ EditorPage {
     function savePreviewStarted(ok, id) {
         if (!ok || id === "") {
             saveBusy = false;
-            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started."));
+            handleSavePreviewFailure(appBackend.retention_preview_error || appBackend.last_action_error || Texts.label("preview_could_not_be_started"));
             return;
         }
         savePreviewId = id;
@@ -299,7 +299,7 @@ EditorPage {
             return;
         }
         if (!dto || dto.state !== "done") {
-            handleSavePreviewFailure(appBackend.retention_preview_error || i18n("Preview failed."));
+            handleSavePreviewFailure(appBackend.retention_preview_error || Texts.label("preview_failed"));
             return;
         }
         finishSave(pendingSaveRetentionJson, pendingPopAfterSave);

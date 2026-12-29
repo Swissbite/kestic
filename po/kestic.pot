@@ -917,14 +917,6 @@ msgstr ""
 msgid "Preview cancelled"
 msgstr ""
 
-#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
-msgid "Preview could not be started."
-msgstr ""
-
-#: gui/src/backup/BackupPreviewPage.qml gui/src/backup/BackupRetentionPage.qml
-msgid "Preview failed."
-msgstr ""
-
 #: gui/src/backup/BackupPreviewPage.qml
 msgid "Retention Preview"
 msgstr ""
@@ -5644,6 +5636,14 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Preview"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview could not be started."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview failed."
 msgstr ""
 
 #: gui/src/ui_texts.rs
