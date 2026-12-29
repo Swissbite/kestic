@@ -1208,6 +1208,11 @@ fn m19_873_retention_preview_failed_dialog() {
         ..AppConfig::default()
     };
     let repo_env = repo_dir.to_string_lossy().into_owned();
+    let missing_offline_docs_env = iso
+        .root
+        .join("no-offline-docs")
+        .to_string_lossy()
+        .into_owned();
     let url_log_path = iso.root.join("help-url.log");
     let url_log_env = url_log_path.to_string_lossy().into_owned();
     let ctx = fx.ctx();
@@ -1225,6 +1230,7 @@ fn m19_873_retention_preview_failed_dialog() {
             &[],
             &[
                 ("KESTIC_SMOKE_REPO_DIR", &repo_env),
+                ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_offline_docs_env),
                 ("KESTIC_SMOKE_URL_LOG", &url_log_env),
                 ("KESTIC_SMOKE_URL_FAIL", "1"),
             ],

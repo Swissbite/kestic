@@ -930,36 +930,22 @@ impl crate::gui_helpers::GuiHelpersRust {
         backup_id: &cxx_qt_lib::QString,
     ) -> bool {
         let id = backup_id.to_string();
-        let (last_success_at_unix, last_snapshot_missing, has_active_run, target) = {
+        let Some(inputs) = ({
             let guard = shared_state().lock_unpoisoned();
-            let Some(state) = &guard.state else {
-                return false;
-            };
-            let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
-                return false;
-            };
-            let has_active_run = b.active_run.is_some()
-                || b.last_run.as_ref().is_some_and(|r| {
-                    matches!(
-                        r.status(),
-                        kestic_core::model::RunStatus::Pending
-                            | kestic_core::model::RunStatus::Running
-                    )
-                });
-            (
-                b.last_success_at_unix,
-                b.last_snapshot_missing,
-                has_active_run,
-                backup_preview_target_in_state(state, &id),
-            )
+            guard
+                .state
+                .as_ref()
+                .and_then(|state| backup_snapshot_knowledge_inputs(state, &id))
+        }) else {
+            return false;
         };
         let cache = restore_cache().lock_unpoisoned();
         is_backup_known_to_have_no_snapshots(
             &id,
-            last_success_at_unix,
-            last_snapshot_missing,
-            has_active_run,
-            &target,
+            inputs.last_success_at_unix,
+            inputs.last_snapshot_missing,
+            inputs.has_active_run,
+            &inputs.target,
             &cache,
         )
     }
@@ -991,6 +977,39 @@ impl crate::gui_helpers::GuiHelpersRust {
         let json = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
         cxx_qt_lib::QString::from(&json)
     }
+}
+
+/// Snapshot-knowledge inputs extracted from `DaemonStateDto` for one backup.
+struct BackupSnapshotKnowledgeInputs {
+    last_success_at_unix: Option<i64>,
+    last_snapshot_missing: bool,
+    has_active_run: bool,
+    target: PreviewTarget,
+}
+
+/// Extracts snapshot-knowledge inputs for `backup_id` from `state`, returning `None` if the
+/// backup is not present in `state`.
+fn backup_snapshot_knowledge_inputs(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    backup_id: &str,
+) -> Option<BackupSnapshotKnowledgeInputs> {
+    let b = state
+        .backups
+        .iter()
+        .find(|b| b.backup.id.as_str() == backup_id)?;
+    let has_active_run = b.active_run.is_some()
+        || b.last_run.as_ref().is_some_and(|r| {
+            matches!(
+                r.status(),
+                kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
+            )
+        });
+    Some(BackupSnapshotKnowledgeInputs {
+        last_success_at_unix: b.last_success_at_unix,
+        last_snapshot_missing: b.last_snapshot_missing,
+        has_active_run,
+        target: backup_preview_target_in_state(state, backup_id),
+    })
 }
 
 /// Returns whether Kestic knows for certain that `backup_id` has 0 snapshots on
