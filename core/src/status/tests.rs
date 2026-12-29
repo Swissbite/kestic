@@ -222,13 +222,17 @@ fn ac_511_5_collect_overall_counts() {
             schedule: &daily,
         },
     ];
-    let counts = collect_overall_counts(&summaries, 1, false);
+    let counts = collect_overall_counts(&summaries, 1, 0, false);
+    assert_eq!(counts.destination_problems, 0);
     assert_eq!(counts.warning_count, 1);
     assert_eq!(counts.waiting_count, 1);
     assert_eq!(counts.running_count, 1);
     assert!(counts.any_paused);
     assert!(!counts.all_paused);
     assert!(!counts.all_manual);
+
+    let with_dest_problems = collect_overall_counts(&summaries, 1, 2, false);
+    assert_eq!(with_dest_problems.destination_problems, 2);
 }
 
 /// AC-M7-511-5 (a): `select_worst_overall_kind` follows the documented severity precedence ladder.
@@ -237,6 +241,7 @@ fn ac_511_5_select_worst_overall_kind_precedence() {
     let base = OverallStatusCounts {
         failed_count: 0,
         overdue_count: 0,
+        destination_problems: 0,
         warning_count: 0,
         running_count: 0,
         waiting_count: 0,
@@ -348,4 +353,154 @@ fn ac_511_5_select_worst_overall_kind_precedence() {
             expected
         );
     }
+}
+
+/// AC-M19-875-1, AC-M19-875-2, AC-M19-875-3: `destination_problems > 0` maps to
+/// `OverallStatusKind::Warning` strictly between `Overdue` and `Warning`/`Running`/`ManualOnly`/
+/// `Ok`/`NeverRun` (including `no_backups = true`).
+#[test]
+fn ac_m19_875_destination_problems_overall_kind_precedence() {
+    let base = OverallStatusCounts {
+        failed_count: 0,
+        overdue_count: 0,
+        destination_problems: 0,
+        warning_count: 0,
+        running_count: 0,
+        waiting_count: 0,
+        global_paused: false,
+        any_paused: false,
+        all_paused: false,
+        has_interrupted: false,
+        has_cancelled: false,
+        has_never_run: false,
+        all_manual: false,
+    };
+
+    // AC-M19-875-1: destination problem overrides Ok, ManualOnly, Running, Pending, Paused,
+    // Interrupted, Cancelled, NeverRun, and no_backups.
+    let overrides_cases = [
+        (false, base, "ok"),
+        (
+            false,
+            OverallStatusCounts {
+                all_manual: true,
+                ..base
+            },
+            "manual_only",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                running_count: 1,
+                ..base
+            },
+            "running",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                waiting_count: 1,
+                ..base
+            },
+            "pending",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                all_paused: true,
+                ..base
+            },
+            "paused",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                has_interrupted: true,
+                ..base
+            },
+            "interrupted",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                has_cancelled: true,
+                ..base
+            },
+            "cancelled",
+        ),
+        (
+            false,
+            OverallStatusCounts {
+                has_never_run: true,
+                ..base
+            },
+            "never_run",
+        ),
+        (true, base, "no_backups"),
+    ];
+    for (no_backups, counts, label) in overrides_cases {
+        let with_problem = OverallStatusCounts {
+            destination_problems: 1,
+            ..counts
+        };
+        assert_eq!(
+            select_worst_overall_kind(false, no_backups, &with_problem),
+            OverallStatusKind::Warning,
+            "AC-M19-875-1: destination problem must map to Warning over {label}"
+        );
+    }
+
+    // AC-M19-875-2: Blocked, Error, and Overdue take precedence over destination problems.
+    let with_dest = OverallStatusCounts {
+        destination_problems: 1,
+        ..base
+    };
+    assert_eq!(
+        select_worst_overall_kind(true, false, &with_dest),
+        OverallStatusKind::Blocked,
+        "AC-M19-875-2: Blocked overrides destination_problems"
+    );
+    assert_eq!(
+        select_worst_overall_kind(
+            false,
+            false,
+            &OverallStatusCounts {
+                failed_count: 1,
+                ..with_dest
+            }
+        ),
+        OverallStatusKind::Error,
+        "AC-M19-875-2: Error overrides destination_problems"
+    );
+    assert_eq!(
+        select_worst_overall_kind(
+            false,
+            false,
+            &OverallStatusCounts {
+                overdue_count: 1,
+                ..with_dest
+            }
+        ),
+        OverallStatusKind::Overdue,
+        "AC-M19-875-2: Overdue overrides destination_problems"
+    );
+
+    // AC-M19-875-3: zero destination problems leaves Ok and ManualOnly unchanged.
+    assert_eq!(
+        select_worst_overall_kind(false, false, &base),
+        OverallStatusKind::Ok,
+        "AC-M19-875-3: no problem stays Ok"
+    );
+    assert_eq!(
+        select_worst_overall_kind(
+            false,
+            false,
+            &OverallStatusCounts {
+                all_manual: true,
+                ..base
+            }
+        ),
+        OverallStatusKind::ManualOnly,
+        "AC-M19-875-3: no problem stays ManualOnly"
+    );
 }

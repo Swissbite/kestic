@@ -46,11 +46,12 @@ pub struct BackupStatusSummary<'a> {
     pub schedule: &'a Schedule,
 }
 
-/// Counts across all configured backups used to pick the overall status kind.
+/// Counts across all configured backups and destinations used to pick the overall status kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverallStatusCounts {
     pub failed_count: usize,
     pub overdue_count: usize,
+    pub destination_problems: usize,
     pub warning_count: usize,
     pub running_count: usize,
     pub waiting_count: usize,
@@ -147,15 +148,17 @@ pub fn maintenance_pending_code(
     }
 }
 
-/// Aggregates counts over all backup summaries.
+/// Aggregates counts over all backup summaries and headline destination problems.
 pub fn collect_overall_counts<'a>(
     backups: &[BackupStatusSummary<'a>],
     running_count: usize,
+    destination_problems: usize,
     global_paused: bool,
 ) -> OverallStatusCounts {
     OverallStatusCounts {
         failed_count: backups.iter().filter(|b| b.has_error).count(),
         overdue_count: backups.iter().filter(|b| b.is_overdue).count(),
+        destination_problems,
         warning_count: backups
             .iter()
             .filter(|b| {
@@ -202,6 +205,8 @@ pub fn collect_overall_counts<'a>(
 }
 
 /// Selects the highest-priority [`OverallStatusKind`] according to the status precedence ladder.
+/// Headline destination problems sit between `Overdue` and `Warning`/`Running` and map to
+/// [`OverallStatusKind::Warning`].
 pub fn select_worst_overall_kind(
     has_blocking: bool,
     no_backups: bool,
@@ -213,7 +218,7 @@ pub fn select_worst_overall_kind(
         OverallStatusKind::Error
     } else if counts.overdue_count > 0 {
         OverallStatusKind::Overdue
-    } else if counts.warning_count > 0 {
+    } else if counts.destination_problems > 0 || counts.warning_count > 0 {
         OverallStatusKind::Warning
     } else if counts.running_count > 0 {
         OverallStatusKind::Running

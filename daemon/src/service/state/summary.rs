@@ -793,7 +793,16 @@ impl DaemonCore {
                 schedule: &b.backup.schedule,
             })
             .collect();
-        let counts = collect_overall_counts(&summaries, shown_runs, global_pause.is_some());
+        let destination_problems = destinations
+            .iter()
+            .filter(|d| d.has_headline_problem())
+            .count();
+        let counts = collect_overall_counts(
+            &summaries,
+            shown_runs,
+            destination_problems,
+            global_pause.is_some(),
+        );
         let worst_kind = select_worst_overall_kind(blocking.is_some(), backups.is_empty(), &counts);
         let (tray_status, overlay) =
             compute_tray_presentation(worst_kind, counts.running_count > 0, counts.any_paused);

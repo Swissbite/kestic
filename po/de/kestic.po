@@ -2391,7 +2391,7 @@ msgid ""
 "An interrupted run has locked the destination ‘%1’. While the lock remains, "
 "no backups are possible."
 msgstr ""
-"Ein abgebrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre "
+"Ein unterbrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre "
 "besteht, sind keine Backups möglich."
 
 #: gui/src/destination/DestinationDetailPage.qml

@@ -120,7 +120,7 @@ Layout, breadcrumb "Backups › Home folder › Retention", actions `[Preview]` 
 - Preset ≠ "Custom Rules" → fields read-only with the preset's values; editing a field switches to "Custom Rules".
 - Validation: at least one rule, otherwise `InlineMessage` (Error) and `[Save]` disabled.
 - **Preview** (`forget --dry-run`): table Snapshot · Result ("Keep" `emblem-ok-symbolic` / "Remove" `edit-delete`) · Reason ("daily", "monthly", "latest").
-- **Confirmation on save** (P10): if the preview would remove snapshots, `PromptDialog` "n snapshots will be permanently removed on the next run" with list; otherwise no dialog.
+- **Confirmation on save** (P10): if the preview would remove snapshots, `PromptDialog` "n snapshots will be permanently removed on the next run" with list; if the preview cannot start or fails and Kestic does not know that the backup has no snapshots, `Kirigami.Dialog` "Could not check which snapshots will be removed" naming the reason with `[Try Again]`, `[Save Anyway]`, and `[Cancel]` (default focus, `AC-M19-873-1..5`); if the preview succeeds without removing snapshots (or fails when Kestic knows the backup has no snapshots), save without a dialog.
 
 ### 7.6 Snapshots (FR-06, FR-07, FR-10, FR-36, F5, F6, P18–P20)
 
@@ -177,7 +177,7 @@ Detail layout, title "NAS", actions `[Test Connection]` `[Safely Remove]` (only 
 - **More:** "Take over backups from this destination ›" (§8.3).
 
 Rules:
-- `⋮`: "Edit Connection…" (§8.9), "Release Lock…" (only on stale lock, §8.5), "Show Command" (FR-34), "Copy Shell Environment" (comment line "Paste into a new terminal session of its own.", then `unset` and `export` lines for restic in a dedicated shell, confirmation as toast "Shell environment copied to clipboard", FR-34, M6-S60), "Remove Destination…" (§12.3; disabled with tooltip as long as backups point to it, §8.8).
+- `⋮`: "Edit Connection…" (§8.9), "Show Command" (FR-34), "Copy Shell Environment" (comment line "Paste into a new terminal session of its own.", then `unset` and `export` lines for restic in a dedicated shell, confirmation as toast "Shell environment copied to clipboard", FR-34, M6-S60), "Remove Destination…" (§12.3; disabled with tooltip as long as backups point to it, §8.8).
 - `[Run Maintenance Now…]` and `[Apply Retention Now…]` open `RunMaintenanceDialog` (`Kirigami.Dialog`, `AC-M15-747-1`): automatically runs `PreviewDestinationMaintenance` (`prune --dry-run --no-lock`) showing data blocks to remove/keep and space to free, consequence notice ("cannot be undone"), pending retention count and current schedule summary, `[Show Command]`, `[Run Maintenance]` (disabled until preview settles cleanly), and `[Cancel]` (default focus, NFR-08).
 - In expert mode, "Maintenance" shows the restic terms in parentheses (`prune`, `check`) and expert options (FR-47, P2).
 
