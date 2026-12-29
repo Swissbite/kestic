@@ -345,7 +345,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       "v0.10.3": {
         summary:
-          "Clear prompts & honest status: overall and System Tray status now report destination problems as a warning count, Update Saved Password… lives under Security alongside (and inside) Change Repository Password… as well as in Edit Connection…, releasing a stale lock asks for confirmation, and saving retention rules asks before proceeding when the preview cannot run.",
+          "Clear prompts & honest status: overall and System Tray status now report destination problems as a warning count, Update Saved Password… lives under Security alongside Change Repository Password… (and inside Change Repository Password) as well as in Edit Connection… when connecting an existing repository, releasing a stale lock asks for confirmation, and saving retention rules asks before proceeding when the preview cannot run.",
       },
     },
     milestones: [
@@ -353,7 +353,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.10.3",
         name: "Clear prompts & honest status",
         scope:
-          "Destination problems reported as a warning count in overall and System Tray status, Update Saved Password… available under Security, inside Change Repository Password…, and in Edit Connection…, confirmation before releasing stale locks, confirmation before saving retention rules when preview fails, plus USB identifier mismatch and background service reliability fixes.",
+          "Destination problems reported as a warning count in overall and System Tray status, Update Saved Password… available under Security, inside Change Repository Password, and in Edit Connection… when connecting an existing repository, confirmation before releasing stale locks, confirmation before saving retention rules when preview fails, plus USB identifier mismatch and background service reliability fixes.",
         state: "done",
       },
       {
