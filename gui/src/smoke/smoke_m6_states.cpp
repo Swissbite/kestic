@@ -488,7 +488,8 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(!dest_id.isEmpty() && !hold_file.isEmpty(), "dest-unlock-busy env vars missing");
     CHECK(wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
 
-    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id)),
+        "openDestinationDetailById failed");
     QQuickItem* detail = nullptr;
     CHECK(wait_until([&] {
         finish_incubation(w);
@@ -527,6 +528,8 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
         QQuickItem* err_confirm_btn = action_button(w, QStringLiteral("confirmReleaseLockAction"));
         CHECK(err_confirm_btn && click_ui_item(w, err_confirm_btn, "Release Lock confirm"),
             "confirmReleaseLockAction button takes no click (error path)");
+        CHECK(wait_until([&] { return is_closed(err_dlg); }, 3000),
+            "releaseLockDialog did not close (error path)");
         const int held_rc = check_dest_unlock_held(w, detail, lang);
         hold_err.release();
         if (held_rc != 0) {
@@ -554,6 +557,8 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     QQuickItem* ok_confirm_btn = action_button(w, QStringLiteral("confirmReleaseLockAction"));
     CHECK(ok_confirm_btn && click_ui_item(w, ok_confirm_btn, "Release Lock confirm"),
         "confirmReleaseLockAction button takes no click (success path)");
+    CHECK(wait_until([&] { return is_closed(ok_dlg); }, 3000),
+        "releaseLockDialog did not close (success path)");
     CHECK_RC(check_dest_unlock_held(w, detail, lang));
     settle(w);
     CHECK_RC(shot(w, out_path));
@@ -570,7 +575,8 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     // the busy indicator or disabled actions onto the other destination, and switching back must
     // restore the busy state while the unlock is still in flight.
     if (!other_dest_id.isEmpty()) {
-        QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_dest_id));
+        CHECK(QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_dest_id)),
+            "openDestinationDetailById (other) failed");
         CHECK(wait_until([&] {
             return detail->property("destinationId").toString() == other_dest_id
                 && !detail->property("unlocking").toBool()
@@ -580,7 +586,8 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
                 && remove_act->property("enabled").toBool()
                 && adopt_row->isEnabled() && kit_row->isEnabled();
         }, 5000), "DestinationDetailPage: switching to another destination leaked unlock busy state");
-        QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+        CHECK(QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id)),
+            "openDestinationDetailById (back) failed");
         CHECK(wait_until([&] {
             return detail->property("destinationId").toString() == dest_id;
         }, 5000), "DestinationDetailPage: failed to switch back to unlocking destination");
@@ -698,18 +705,17 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
     return shot(w, m4::screenshot_variant(out_path, "-after"));
 }
 
-} // namespace
-
 // Issue #874 (AC-M19-874-1, AC-M19-874-2): clicking «Release Lock…» on DestinationDetailPage
 // opens releaseLockDialog naming the destination with Cancel focused; Return/Escape cancel without
-// releasing the lock, while confirming releases it once.
+// releasing the lock, re-opening after Tab+Escape resets focus to Cancel, and confirming releases it once.
 int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString dest_name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
     CHECK(!dest_id.isEmpty() && !dest_name.isEmpty(), "dest-release-lock-dialog env vars missing");
     CHECK(wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
 
-    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id)),
+        "openDestinationDetailById failed");
     QQuickItem* detail = nullptr;
     CHECK(wait_until([&] {
         finish_incubation(w);
@@ -720,8 +726,9 @@ int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const 
     QQuickItem* banner = lookup(w, "destStaleLockBanner");
     QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
     QObject* dlg = lookup<QObject>(w, "releaseLockDialog");
-    QObject* msg_lbl = lookup<QObject>(w, "releaseLockMessageLabel");
-    CHECK(banner && unlock_act && dlg && msg_lbl, "release-lock controls missing");
+    QObject* confirm_act = lookup<QObject>(w, "confirmReleaseLockAction");
+    QQuickItem* msg_lbl = lookup(w, "releaseLockMessageLabel");
+    CHECK(banner && unlock_act && dlg && confirm_act && msg_lbl, "release-lock controls missing");
     CHECK(wait_until([&] {
         return banner->isVisible() && unlock_act->property("enabled").toBool()
             && action_button(w, QStringLiteral("destUnlockAction")) != nullptr;
@@ -729,18 +736,31 @@ int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const 
     CHECK_EQ(unlock_act->property("text").toString(),
         m3::loc(lang, "Release Lock…", "Sperre aufheben…"),
         "destUnlockAction binding label");
+    CHECK_EQ(confirm_act->property("text").toString(),
+        m3::loc(lang, "Release Lock", "Sperre aufheben"),
+        "confirmReleaseLockAction button text");
 
-    // 1. Open dialog and verify AC-M19-874-1 (a) destination name + PlainText, (b) Cancel focus,
-    // (c) nothing released before confirming.
+    // 1. Open dialog and verify AC-M19-874-1 (a) title + destination name + consequence + PlainText,
+    // (b) Cancel focus, (c) nothing released before confirming.
     CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Release Lock"),
         "destUnlockAction button takes no click");
     CHECK(wait_until([&] { return is_open(dlg); }, 3000), "releaseLockDialog did not open");
     settle(w);
 
+    CHECK_EQ(dlg->property("title").toString(),
+        m3::loc(lang, "Release Lock?", "Sperre aufheben?"),
+        "releaseLockDialog title");
+    CHECK(msg_lbl->isVisible(), "releaseLockMessageLabel must be visible");
     CHECK(msg_lbl->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
         "releaseLockMessageLabel must use Text.PlainText (V-06)");
     const QString msg_text = msg_lbl->property("text").toString();
     CHECK(msg_text.contains(dest_name), "releaseLockMessageLabel must contain destination name");
+    const QString expected_msg = m3::loc(
+        lang,
+        "An interrupted run has locked the destination ‘%1’. While the lock remains, no backups are possible.",
+        "Ein abgebrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre besteht, sind keine Backups möglich.")
+        .arg(dest_name);
+    CHECK_EQ(msg_text, expected_msg, "releaseLockMessageLabel consequence text");
     CHECK(!detail->property("unlocking").toBool() && banner->isVisible(),
         "AC-M19-874-1 (c): nothing released before confirming");
 
@@ -765,16 +785,41 @@ int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const 
     CHECK(!detail->property("unlocking").toBool() && banner->isVisible(),
         "AC-M19-874-2 (b): Return cancel must leave stale lock in place");
 
-    // Re-open and cancel with Escape.
-    CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Release Lock (re-open)"),
+    // Re-open, Tab to Release Lock, and cancel with Escape.
+    CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Release Lock (re-open for Tab+Esc)"),
         "destUnlockAction button takes no click on re-open");
     CHECK(wait_until([&] { return is_open(dlg); }, 3000), "releaseLockDialog did not re-open");
+    settle(w);
+    send_key(w, Qt::Key_Tab);
+    QCoreApplication::processEvents();
+    QQuickItem* tab_focused = w->activeFocusItem();
+    CHECK(tab_focused != nullptr, "releaseLockDialog must have focus after Tab");
+    CHECK_EQ(tab_focused->property("text").toString().remove(QLatin1Char('&')),
+        m3::loc(lang, "Release Lock", "Sperre aufheben"),
+        "Tab must move focus to Release Lock before Escape");
     send_key(w, Qt::Key_Escape);
     CHECK(wait_until([&] { return is_closed(dlg); }, 3000),
         "AC-M19-874-2 (b): Escape did not close releaseLockDialog");
     settle(w);
     CHECK(!detail->property("unlocking").toBool() && banner->isVisible(),
         "AC-M19-874-2 (b): Escape cancel must leave stale lock in place");
+
+    // Re-open again: focus must reset to Cancel (not Release Lock), so Return cancels without unlocking.
+    CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Release Lock (re-open after Tab+Esc)"),
+        "destUnlockAction button takes no click on second re-open");
+    CHECK(wait_until([&] { return is_open(dlg); }, 3000), "releaseLockDialog did not re-open after Tab+Esc");
+    settle(w);
+    QQuickItem* reopened_focused = w->activeFocusItem();
+    CHECK(reopened_focused != nullptr, "re-opened releaseLockDialog must have activeFocusItem");
+    CHECK_EQ(reopened_focused->property("text").toString().remove(QLatin1Char('&')),
+        m3::loc(lang, "Cancel", "Abbrechen"),
+        "AC-M19-874-1 (b): re-opening after Tab+Escape must reset focus to Cancel");
+    send_key(w, Qt::Key_Return);
+    CHECK(wait_until([&] { return is_closed(dlg); }, 3000),
+        "AC-M19-874-2 (b): Return on re-opened Cancel did not close releaseLockDialog");
+    settle(w);
+    CHECK(!detail->property("unlocking").toBool() && banner->isVisible(),
+        "AC-M19-874-2 (b): Return after Tab+Escape re-open must leave stale lock in place");
 
     // 3. AC-M19-874-2 (a): Confirm releases the lock once and hides the stale-lock banner.
     CHECK(click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Release Lock (confirm)"),
@@ -789,6 +834,8 @@ int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const 
     }, 15000), "AC-M19-874-2 (a): stale-lock banner did not clear after confirming");
     return 0;
 }
+
+} // namespace
 
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
     if (scene == QLatin1String("m6-forms-empty-start")) {

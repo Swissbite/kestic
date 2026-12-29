@@ -617,7 +617,7 @@ fn seed_stale_lock(root: &Path, rig: &DaemonRig, fx: &LocalBackupFixture) {
     );
 }
 
-/// Issue #493 (1): on `DestinationDetailPage`, clicking «Unlock…» (`destUnlockAction`) shows a
+/// Issue #493 (1): on `DestinationDetailPage`, clicking «Release Lock…» (`destUnlockAction`) shows a
 /// running `BusyIndicator` (`smallMedium`, `Accessible.name` = status text) alongside
 /// «Removing lock…» / «Sperre wird entfernt…», disables `destUnlockAction` and colliding actions
 /// while `UnlockDestination` is held, clears on both error and success, and cleans up on Escape.

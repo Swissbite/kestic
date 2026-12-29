@@ -263,7 +263,8 @@ private:
                 return;
             }
             QQuickItem* now = root->window() ? root->window()->activeFocusItem() : nullptr;
-            if (now && now != root && root->isAncestorOf(now) && takes_tab_focus(now)) {
+            if (!dialog->property("cancelTakesFocus").toBool()
+                && now && now != root && root->isAncestorOf(now) && takes_tab_focus(now)) {
                 return;
             }
             QQuickItem* first = dialog->property("opened").toBool() ? initial_focus_of(dialog.data()) : nullptr;

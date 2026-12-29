@@ -235,7 +235,7 @@ impl SkipReason {
             }
             Some(ErrorKind::SecretStoreLocked) => i18n_noop("choose ‘Unlock…’"),
             Some(ErrorKind::ResticUnavailable) => i18n_noop("choose ‘Configure restic Source…’"),
-            Some(ErrorKind::Locked) => i18n_noop("choose ‘Unlock…’ on the destination"),
+            Some(ErrorKind::Locked) => i18n_noop("choose ‘Release Lock…’ on the destination"),
             Some(ErrorKind::RepoMissing) => {
                 i18n_noop("check the path with ‘Edit Connection…’ on the destination")
             }

@@ -98,7 +98,7 @@ fn ac_m6_43_3_skip_reason_names_fix() {
     );
     assert_eq!(
         fix(SkipReason::Error, Some(ErrorKind::Locked)),
-        "choose ‘Unlock…’ on the destination",
+        "choose ‘Release Lock…’ on the destination",
         "repository locked"
     );
     assert_eq!(

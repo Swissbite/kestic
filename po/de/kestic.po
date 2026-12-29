@@ -7066,12 +7066,12 @@ msgid "choose ‘Configure restic Source…’"
 msgstr "„restic-Quelle konfigurieren…“ wählen"
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’"
-msgstr "„Entsperren…“ wählen"
+msgid "choose ‘Release Lock…’ on the destination"
+msgstr "beim Ziel „Sperre aufheben…“ wählen"
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’ on the destination"
-msgstr "beim Ziel „Entsperren…“ wählen"
+msgid "choose ‘Unlock…’"
+msgstr "„Entsperren…“ wählen"
 
 #: i18n/src/messages/schedule.rs
 msgid "choose ‘Update Saved Password…’ on its card"

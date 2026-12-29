@@ -118,6 +118,9 @@ ActionScrollablePage {
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(GuiHelpers.recoveryKitStatus(destinationId));
+        if ((releaseLockDialog.visible || releaseLockDialog.opened) && (!currentData || !currentData.hasStaleLock)) {
+            releaseLockDialog.close();
+        }
         if ((!currentData || currentData.pendingOldDailyKeyId === "") && removePendingDailyErrors[destinationId]) {
             var errs = Object.assign({}, removePendingDailyErrors);
             delete errs[destinationId];
@@ -125,8 +128,20 @@ ActionScrollablePage {
         }
     }
 
+    function handleEscape() {
+        if (releaseLockDialog.visible || releaseLockDialog.opened) {
+            releaseLockDialog.close();
+            return true;
+        }
+        if (foreignCleanupDialog.visible || foreignCleanupDialog.opened) {
+            foreignCleanupDialog.close();
+            return true;
+        }
+        return false;
+    }
+
     onDestinationIdChanged: {
-        if (releaseLockDialog.opened) releaseLockDialog.close();
+        if (releaseLockDialog.visible || releaseLockDialog.opened) releaseLockDialog.close();
     }
 
     Connections {
@@ -686,7 +701,7 @@ ActionScrollablePage {
                 objectName: "confirmReleaseLockAction"
                 icon.name: "unlock-symbolic"
                 text: i18n("Release Lock")
-                enabled: page.currentData !== null && !page.currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
+                enabled: page.currentData !== null && page.currentData.hasStaleLock && !page.currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
                 onTriggered: {
                     releaseLockDialog.close();
                     page.unlockDestination();

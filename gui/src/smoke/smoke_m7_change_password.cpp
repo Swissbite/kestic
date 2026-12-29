@@ -79,17 +79,11 @@ int check_unlocking_disables_row(QQuickWindow* w, const QString& gate_dir) {
     QFile arm(gate_dir + QStringLiteral("/arm-unlock"));
     CHECK(arm.open(QIODevice::WriteOnly), "create arm-unlock");
     arm.close();
-    QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
     QQuickItem* detail = lookup(w, "destinationDetailPage");
     QQuickItem* row = lookup(w, "changeRepoPasswordRow");
     QQuickItem* reason = lookup(w, "changeRepoPasswordReasonLabel");
-    CHECK(unlock_act && detail && row && reason, "unlocking check controls missing");
-    QMetaObject::invokeMethod(unlock_act, "trigger");
-    QObject* dlg = lookup<QObject>(w, "releaseLockDialog");
-    QObject* confirm_act = lookup<QObject>(w, "confirmReleaseLockAction");
-    CHECK(dlg && confirm_act && wait_until([&] { return is_open(dlg); }, 3000),
-        "releaseLockDialog did not open");
-    QMetaObject::invokeMethod(confirm_act, "trigger");
+    CHECK(detail && row && reason, "unlocking check controls missing");
+    CHECK(QMetaObject::invokeMethod(detail, "unlockDestination"), "unlockDestination failed");
     CHECK(wait_until([&] {
         return QFile::exists(gate_dir + QStringLiteral("/in-unlock"))
             && detail->property("unlocking").toBool()

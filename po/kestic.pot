@@ -6724,11 +6724,11 @@ msgid "choose ‘Configure restic Source…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’"
+msgid "choose ‘Release Lock…’ on the destination"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’ on the destination"
+msgid "choose ‘Unlock…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
