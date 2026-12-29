@@ -758,7 +758,7 @@ int dest_release_lock_dialog_checks(QQuickWindow* w, const QString& lang, const 
     const QString expected_msg = m3::loc(
         lang,
         "An interrupted run has locked the destination ‘%1’. While the lock remains, no backups are possible.",
-        "Ein abgebrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre besteht, sind keine Backups möglich.")
+        "Ein unterbrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre besteht, sind keine Backups möglich.")
         .arg(dest_name);
     CHECK_EQ(msg_text, expected_msg, "releaseLockMessageLabel consequence text");
     CHECK(!detail->property("unlocking").toBool() && banner->isVisible(),

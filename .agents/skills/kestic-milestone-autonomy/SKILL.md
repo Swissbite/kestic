@@ -54,19 +54,20 @@ Post the question on the story's issue (options, recommendation, what continues)
      (`prompts/review-challenger.md`, `{{PASS}}` = `4`, fresh sub-session). Leitstand also
      auto-starts an isolated read-only review on an idle, already logged-in non-author pod before
      merging high-risk PRs into `next-release`. On a new commit addressing `must-fix` findings from
-     a prior 4-stage review (`CHANGES REQUIRED`), Leitstand runs **1 targeted verification cycle**
-     (Pass 1 targeted diff/fix check + executable proofs on the fixed items → Pass 2 Challenger +
-     PR-text fact-check via `review-challenger.md` with `{{PASS}}` = `4`, falling back to full
-     4-stage on non-FF/force-push, unrelated files (excluding merges from `origin/<base>`), or new
-     dossier flags, and running `review-ui.md` / `review-copy-tone.md` if screens or copy changed)
-     rather than repeating all 4 full passes on unchanged code; if any remaining or newly
-     introduced `must-fix` persists after that verification cycle, Leitstand stops automatic review
-     launches, adds `needs-maintainer` with a summary comment, and escalates to the human
-     maintainer (no infinite loops). Invalidate any in-flight review verdict if a new head commit
-     arrives mid-review.
+     a prior 4-stage review (`CHANGES REQUIRED`), Leitstand allows up to **3 automatic targeted
+     fix-and-verify rounds** (1 targeted verification cycle per fix commit: Pass 1 targeted diff/fix
+     check + executable proofs on the fixed items → Pass 2 Challenger + PR-text fact-check via
+     `review-challenger.md` with `{{PASS}}` = `4`, falling back to full 4-stage on non-FF/force-push,
+     unrelated files (excluding merges from `origin/<base>`), or new dossier flags, and running
+     `review-ui.md` / `review-copy-tone.md` if screens or copy changed) rather than repeating all 4
+     full passes on unchanged code; Leitstand stops early, adds `needs-maintainer` with a summary
+     comment, and escalates to the human maintainer if (a) the same `must-fix` persists unresolved
+     across two consecutive rounds (non-convergence), or (b) any `must-fix` remains after the 3rd
+     automatic round (hard cap; reset only by explicit maintainer direction). Invalidate any
+     in-flight review verdict if a new head commit arrives mid-review.
 
    Once `just verify` is green, push and open a draft PR into `<base>` (`gh pr create --draft`) so CI runs while reviews finish. Any story changing visible screens (QML, UI texts in `gui/` or `po/`) also runs the **UI review** (`prompts/review-ui.md`) over the smoke screenshots in `target/smoke-artifacts/` (DE and EN, wide and narrow) without code diff; any story changing `po/`, `site/`, `README.md`, `docs/releases/`, or visible UI copy also runs the **copy & tone review** (`prompts/review-copy-tone.md`). For small UI fixes, UI and copy & tone reviews may be combined into a single review pass. Their `must-fix` findings count equally.
-4. **Fix rounds.** Fix every `must-fix`. Locally run only targeted checks for what changed (step 2) — CI runs full `just verify` on every push in the same image. Re-run full `just verify` locally only if a fix touches `Cargo.toml`, `Cargo.lock`, a `build.rs`, `justfile`, `.config/nextest.toml` or packaging. Push and re-run targeted verification of the fixes while CI runs (at most two fix cycles during initial story self-review; after a Leitstand 4-stage `CHANGES REQUIRED` review, Leitstand runs 1 targeted verification cycle and escalates to the human maintainer if any remaining or newly introduced `must-fix` persists; new `should-fix` items go to the milestone's clean-up issue). Merging `origin/<base>` into the branch needs no new reviews or local `just verify`; CI validates the merge.
+4. **Fix rounds.** Fix every `must-fix`. Locally run only targeted checks for what changed (step 2) — CI runs full `just verify` on every push in the same image. Re-run full `just verify` locally only if a fix touches `Cargo.toml`, `Cargo.lock`, a `build.rs`, `justfile`, `.config/nextest.toml` or packaging. Push and re-run targeted verification of the fixes while CI runs (at most two fix cycles during initial story self-review; after a Leitstand 4-stage `CHANGES REQUIRED` review, Leitstand allows up to 3 automatic targeted fix-and-verify rounds and stops early to escalate to the human maintainer on non-convergence across two consecutive rounds or if any `must-fix` remains after the 3rd round; new `should-fix` items go to the milestone's clean-up issue). Merging `origin/<base>` into the branch needs no new reviews or local `just verify`; CI validates the merge.
 5. When all reviews report `must_fix: 0`, finalize the PR body (AC → test map, `review-dossier.sh` summary, executed mutation/repro proofs, level-2 `Revert cost`, and each reviewer's verbatim verdict JSON block — verified sentence by sentence by Pass 4 on high-risk PRs and milestone end-gates), run `gh pr ready <pr>`, update the issue status to `In review` (`gh api --silent -X PATCH repos/Swissbite/kestic/issues/<issue> -f status="In review"`), and wait for CI (`gh pr checks <pr> --watch`, 40 min timeout). Only `gh pr view <pr> --json headRefOid,statusCheckRollup` counts: both `verify` and `CodeQL` must be `SUCCESS` for that exact head. Missing required check → do not merge, ask (§2). A red `verify` or `CodeQL` run counts as a failed attempt (§4).
 6. **Self-merge (single owner for standard stories).** Coding agents own merging and closing non-`maintainer-review` PRs that touch no protected path; Leitstand handles only `maintainer-review` and protected-path PRs. Merge via `gh pr merge <pr> --squash --match-head-commit <head> --delete-branch` only when all hold:
    - both `verify` and `CodeQL` are `SUCCESS` on `<head>` (step 5);

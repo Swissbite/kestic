@@ -45,11 +45,11 @@ Rules: Taken-over backups receive a new ID, their snapshots switch to it (FR-49)
 
 ![dialogs a light](assets/kestic-dialogs-a-light.png)
 
-`Kirigami.Dialog` "Update Saved Password": explanation "The password stored in the password store for 'S3' does not match (anymore). The password of the destination itself is not changed by this." · password field · `[Verify and Save]` (verifies against the repo, saves only on success). Separate from "Change Destination Password…" (`key passwd`, FR-41, P2).
+`Kirigami.Dialog` "Update Saved Password": explanation gated on `passwordRejected` (`AC-M19-844-4`) — when rejected: "The saved password for ‘S3’ does not match. Here you only change the saved password, not the password of the destination."; otherwise: "Updates the password Kestic has saved for ‘S3’, for example if it was changed on another computer. The password of the destination itself is not changed by this." · password field · `[Verify and Save]` (verifies against the repo, saves only on success). Separate from "Change Repository Password…" (`FR-41a`, `#386`).
 
 ### 8.5 Release Lock (FR-19, P16)
 
-`PromptDialog` "Release Lock?": "An interrupted run (e.g. crash or power-off) has locked the destination 'NAS' (from this computer; the run has ended). While the lock remains, no backups are possible." `[Release Lock]` `[Cancel]`.
+`PromptDialog` "Release Lock?": "An interrupted run has locked the destination 'NAS'. While the lock remains, no backups are possible." `[Release Lock]` `[Cancel]`.
 
 ### 8.6 Export as Script (FR-24, F16, P30; post-MVP)
 
@@ -91,7 +91,7 @@ Form as in wizard step 3 (§9.1), per destination type. `[Save]` (= `UpdateDesti
 | S3-compatible | Name, **Endpoint**, **Bucket**, Path, Region, **Access Key**, **Secret Key** | bucket name valid |
 | Generic | Name, **Repository URL** (`b2:`, `azure:`, `gs:`, `swift:`, `rclone:`), Environment variables (Name, Value, "Secret" switch, P22) | known scheme; secret values only in password store |
 
-The saved repo password is not changed here; a rejected password is updated via §8.4 (FR-57).
+The saved repo password is not changed here; *Connect existing repository* shows **Update Saved Password…** in place of the password field (§8.4, FR-57, `AC-M19-844-5`), while *Create new repository* keeps the password field.
 
 - Check: reachable, credentials valid, repo password matches; then comparison of the repo ID (`restic cat config`, field `id`) with the destination's stored ID (FR-56, P42, AC-M5-05-5, -05-7):
   1. **Same repo ID** (new URL, new host or port, new path, moved or copied directory): save without prompt, everything continues.
