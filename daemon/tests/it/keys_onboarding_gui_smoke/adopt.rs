@@ -882,7 +882,12 @@ fn release_lock_dialog_asks_and_cancels_or_confirms() {
             write_incompressible_dataset(&fx.src_dir, 16, 1024 * 1024);
             initial_backup_ok(&rig, &fx);
 
-            for layout_lang in [("wide", "en"), ("narrow", "de"), ("narrow", "en"), ("wide", "de")] {
+            for layout_lang in [
+                ("wide", "en"),
+                ("narrow", "de"),
+                ("narrow", "en"),
+                ("wide", "de"),
+            ] {
                 unlock_calls.store(0, std::sync::atomic::Ordering::SeqCst);
                 seed_stale_lock(root, &rig, &fx);
                 smoke(
