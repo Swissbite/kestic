@@ -224,8 +224,9 @@ pub struct OverallCounts {
     pub paused: bool,
 }
 
-/// Headline of the overall status (priority: blocked, failed, overdue, warning, running,
-/// waiting, paused, empty, interrupted, cancelled, never run, ok) for overview and tray.
+/// Headline of the overall status (priority: blocked, failed, overdue, destination problems,
+/// warning, running, waiting, paused, empty, interrupted, cancelled, never run, ok) for overview
+/// and tray.
 pub fn overall_headline(
     counts: &OverallCounts,
     active: Option<&ActiveRunInfo<'_>>,

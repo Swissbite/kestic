@@ -381,6 +381,18 @@ impl VariantFixture for Fixture {
 /// longer «All data backed up»; a failed list keeps the mark, a newer success clears it, a
 /// snapshot rewritten twice from outside still counts as present, and the destination list
 /// marks a missing snapshot as well.
+fn overall_headline_for_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+) -> kestic_i18n::messages::Message {
+    overall_headline(
+        &state
+            .overall
+            .counts(state.backups.len(), &state.destinations),
+        None,
+        None,
+    )
+}
+
 #[test]
 fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
     run_isolated_test(
@@ -467,13 +479,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     v.label
                 );
                 assert_ne!(
-                    overall_headline(
-                        &state
-                            .overall
-                            .counts(state.backups.len(), &state.destinations),
-                        None,
-                        None
-                    ),
+                    overall_headline_for_state(&state),
                     all_backed_up_message(),
                     "{}: (e) the overview headline is not «All data backed up»",
                     v.label
