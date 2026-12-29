@@ -96,6 +96,22 @@ fn assert_overall_and_sni(
     );
 }
 
+fn assert_tray_menu_contains(
+    client: &kestic_daemon::dbus_api::KesticClient,
+    sni_service: &str,
+    expected: &str,
+    label: &str,
+) {
+    let labels: Vec<String> = fetch_dbusmenu_items(client.connection(), sni_service)
+        .into_iter()
+        .map(|m| m.label)
+        .collect();
+    assert!(
+        labels.iter().any(|l| l == expected),
+        "[{label}] tray menu missing {expected:?}: {labels:?}"
+    );
+}
+
 /// AC-M19-875-1, AC-M19-875-2, AC-M19-875-3: headline destination problems promote overall status
 /// to `Warning`, tray `Active`, and overlay `"state-warning"` (including over `ManualOnly`, `Ok`,
 /// and a concurrent active run), while backup errors still take precedence and a missing recovery
@@ -146,6 +162,11 @@ fn ac_m19_875_destination_problem_overall_kind_and_tray_status() {
                 "",
                 "manual-missing-kit",
             );
+            assert_eq!(
+                headline_of(&manual_ok),
+                "All data backed up",
+                "AC-M19-875-3: missing recovery kit leaves headline unchanged"
+            );
 
             // Phase 2 (AC-M19-875-1): failed check on CheckZiel while only ManualOnly backup is Ok.
             rig.wrapper.fail("check", 1, "check failed");
@@ -169,13 +190,11 @@ fn ac_m19_875_destination_problem_overall_kind_and_tray_status() {
                 "manual-dest-problem",
             );
             assert_eq!(headline_of(&manual_warn), "1 destination has a problem");
-            let labels: Vec<String> = fetch_dbusmenu_items(client.connection(), &sni_service)
-                .into_iter()
-                .map(|m| m.label)
-                .collect();
-            assert!(
-                labels.iter().any(|l| l == "1 destination has a problem"),
-                "AC-M19-875-1: tray menu contains destination problem text: {labels:?}"
+            assert_tray_menu_contains(
+                client,
+                &sni_service,
+                "1 destination has a problem",
+                "manual-dest-problem",
             );
 
             // Phase 3 (AC-M19-875-1): scheduled Daily backup Ok + failed check on CheckZiel.
@@ -195,6 +214,13 @@ fn ac_m19_875_destination_problem_overall_kind_and_tray_status() {
                 OverallStatusKind::Warning,
                 TrayStatus::Active,
                 "state-warning",
+                "ok-dest-problem",
+            );
+            assert_eq!(headline_of(&daily_warn), "1 destination has a problem");
+            assert_tray_menu_contains(
+                client,
+                &sni_service,
+                "1 destination has a problem",
                 "ok-dest-problem",
             );
 

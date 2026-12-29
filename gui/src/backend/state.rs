@@ -842,9 +842,10 @@ fn overall_display_state(
     {
         counts.kind = effective_visual_kind(counts.kind, has_blocking, &counts);
         let (icon, color) = format_overall_visual(counts.kind);
+        let active = state.overall.active_run_info();
         return (
-            overall_headline(state),
-            overall_subtitle(state),
+            overall_headline_for(state, &counts, active.as_ref()),
+            overall_subtitle_message(&counts, active.as_ref()).map_or_default(|m| tr(&m)),
             icon,
             color,
         );
