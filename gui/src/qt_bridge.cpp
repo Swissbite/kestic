@@ -215,6 +215,9 @@ public:
 
     void focus_in(QQuickItem* item) {
         QObject* popup = popup_containing(item);
+        if (!popup) {
+            last_handoff_ = {};
+        }
         if (popup && popup->inherits("QQuickDialog") && !open_.contains(popup)) {
             enter(popup);
         }
@@ -236,6 +239,28 @@ private:
         if (auto* menu = last_ ? last_->property("menu").value<QObject*>() : nullptr) {
             opener.menu_button = menu->property("parent").value<QQuickItem*>();
         }
+        QObject* last_popup = last_ ? popup_containing(last_) : nullptr;
+        const bool from_other_dialog = last_popup && last_popup != dialog;
+        const bool from_fallback_focus = !last_ || !last_->isVisible() || !takes_tab_focus(last_);
+        if (from_other_dialog || from_fallback_focus) {
+            if (from_other_dialog && open_.contains(last_popup)) {
+                const Opener& prev = open_.value(last_popup);
+                opener.item = prev.item;
+                opener.menu_button = prev.menu_button;
+            } else if (!open_.isEmpty()) {
+                for (auto it = open_.constBegin(); it != open_.constEnd(); ++it) {
+                    if (it.key() != dialog && (it.value().item || it.value().menu_button)) {
+                        opener.item = it.value().item;
+                        opener.menu_button = it.value().menu_button;
+                        break;
+                    }
+                }
+            } else if (last_handoff_.item || last_handoff_.menu_button) {
+                opener.item = last_handoff_.item;
+                opener.menu_button = last_handoff_.menu_button;
+                last_handoff_ = {};
+            }
+        }
         QPointer<QQuickItem> root(overlay_child_of(dialog));
         if (!root) {
             return;
@@ -247,7 +272,11 @@ private:
                 const Opener closed = open_.take(guard.data());
                 disconnect(closed.closing);
                 disconnect(closed.gone);
-                QTimer::singleShot(0, this, [closed, root] { leave(closed, root); });
+                if (closed.item || closed.menu_button) {
+                    last_handoff_.item = closed.item;
+                    last_handoff_.menu_button = closed.menu_button;
+                }
+                QTimer::singleShot(0, this, [this, guard, closed, root] { leave(guard, closed, root); });
             }
         });
         opener.gone = connect(dialog, &QObject::destroyed, this, [this](QObject* gone) { open_.remove(gone); });
@@ -282,15 +311,19 @@ private:
         });
     }
 
-    static void leave(const Opener& opener, const QPointer<QQuickItem>& root) {
-        if (!root) {
+    void leave(const QPointer<QObject>& dialog, const Opener& opener, const QPointer<QQuickItem>& root) const {
+        if (!root || !open_.isEmpty()) {
+            return;
+        }
+        QQuickWindow* win = root->window();
+        QObject* top = win ? topmost_open_popup(win) : nullptr;
+        if (top && top != dialog.data()) {
             return;
         }
         QQuickItem* target = opener.item;
         if (!target || !target->isVisible() || !target->isEnabled()) {
             target = opener.menu_button;
         }
-        QQuickWindow* win = root->window();
         QQuickItem* now = win ? win->activeFocusItem() : nullptr;
         // A control the user or the page focused after the dialog keeps the focus.
         const bool moved_on = now && takes_tab_focus(now) && !root->isAncestorOf(now) && now != root;
@@ -300,6 +333,7 @@ private:
     }
 
     QPointer<QQuickItem> last_;
+    Opener last_handoff_;
     QHash<QObject*, Opener> open_;
 };
 

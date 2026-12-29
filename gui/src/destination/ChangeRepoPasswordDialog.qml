@@ -64,12 +64,17 @@ Kirigami.Dialog {
     function switchToUpdateSavedPassword() {
         var id = dialog.destId;
         var name = dialog.destName;
+        var wasStoredWrong = dialog.storedPasswordWrong;
         dialog.clearFields();
         dialog.errorText = "";
         dialog.storedPasswordWrong = false;
         dialog.appBackend.change_password_error_kind = "";
         dialog.close();
-        dialog.rootWindow.openUpdatePasswordDialog(id, name);
+        if (wasStoredWrong) {
+            dialog.rootWindow.openUpdatePasswordDialogForMismatch(id, name);
+        } else {
+            dialog.rootWindow.openUpdatePasswordDialog(id, name);
+        }
     }
 
     function submit() {

@@ -43,6 +43,28 @@ EditorPage {
 
     Component.onCompleted: loadInitialData()
 
+    property bool _refreshRevisionOnModelsUpdate: false
+
+    Connections {
+        target: rootWindow
+        function onSavedPasswordUpdated(savedDestId) {
+            if (savedDestId === page.destinationId) {
+                page.revision = appBackend.destinationRevision(page.destinationId);
+                page._refreshRevisionOnModelsUpdate = true;
+            }
+        }
+    }
+
+    Connections {
+        target: appBackend
+        function onModelsUpdated() {
+            if (page._refreshRevisionOnModelsUpdate) {
+                page._refreshRevisionOnModelsUpdate = false;
+                page.revision = appBackend.destinationRevision(page.destinationId);
+            }
+        }
+    }
+
     readonly property bool locationChanged: initialData !== null && (
         destDraft.connectionKey() !== initialConnection
         || destDraft.repoPassword.length > 0

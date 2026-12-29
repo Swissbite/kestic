@@ -23,20 +23,40 @@ Kirigami.Dialog {
     property string destId: ""
     property string destName: ""
     property string errorText: ""
+    property bool mismatchHint: false
 
-    readonly property var destData: dialog.destId !== ""
-        ? dialog.rootWindow.findDestinationData(dialog.destId)
-        : null
-    readonly property bool passwordRejected: dialog.destData !== null && !!dialog.destData.passwordRejected
+    property var destData: null
+    readonly property bool passwordRejected: dialog.mismatchHint
+        || (dialog.destData !== null && !!dialog.destData.passwordRejected)
+
+    function refreshDestData() {
+        dialog.destData = dialog.destId !== ""
+            ? dialog.rootWindow.findDestinationData(dialog.destId)
+            : null;
+    }
+
+    onDestIdChanged: refreshDestData()
+
+    Connections {
+        target: dialog.appBackend
+        function onModelsUpdated() {
+            dialog.refreshDestData();
+        }
+    }
 
     function clearPasswordField() {
         updatePasswordField.text = "";
     }
 
     function prepareToOpen() {
+        if (pendingRequest !== 0) {
+            dialog.rootWindow.forgetPendingCall(pendingRequest);
+            pendingRequest = 0;
+        }
         clearPasswordField();
         errorText = "";
-        pendingRequest = 0;
+        mismatchHint = false;
+        refreshDestData();
     }
 
     // The request the dialog waits for; it closes once the daemon accepted the password.
@@ -48,9 +68,11 @@ Kirigami.Dialog {
         var request = dialog.appBackend.updateDestinationPassword(dialog.destId, password);
         dialog.pendingRequest = request;
         dialog.rootWindow.afterDaemonCallFor(request, dialog, function(ok, answer) {
+            if (dialog.pendingRequest !== request) return;
             dialog.pendingRequest = 0;
             if (ok) {
                 dialog.clearPasswordField();
+                dialog.rootWindow.savedPasswordUpdated(dialog.destId);
                 dialog.close();
             } else {
                 dialog.errorText = answer;
@@ -62,10 +84,12 @@ Kirigami.Dialog {
     onRejected: if (dialog.pendingRequest === 0) {
         dialog.clearPasswordField();
         dialog.errorText = "";
+        dialog.mismatchHint = false;
     }
     onClosed: {
         dialog.clearPasswordField();
         dialog.errorText = "";
+        dialog.mismatchHint = false;
     }
     Component.onDestruction: {
         dialog.rootWindow.forgetPendingCall(dialog.pendingRequest);

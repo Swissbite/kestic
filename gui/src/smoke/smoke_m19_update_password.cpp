@@ -74,7 +74,7 @@ int check_ac1_security_and_menu(
     opts.layout_mode = mode;
     opts.lang = lang;
     CHECK_RC(assert_window_layout_invariants(w, opts, 28441));
-    CHECK_RC(shot(w, other_shot(out_path, "-m19-844-", "-security-")));
+    CHECK_RC(shot(w, other_shot(out_path, "m19-844-", "m19-844-security-")));
 
     // Update Saved Password… stays enabled on readOnly and passwordViaEnv destinations.
     if (!ro_id.isEmpty()) {
@@ -113,6 +113,24 @@ int check_ac3_and_ac4_dialogs(
     QMetaObject::invokeMethod(upd, "reject");
     CHECK(wait_until([&] { return !is_open(upd); }, 2000), "UpdatePasswordDialog did not close");
 
+    // AC-M19-844-4 (Must-Fix 3): handleGlobalEscape() must not close UpdatePasswordDialog while
+    // pendingRequest != 0, and must close it once pendingRequest == 0.
+    call(w, "openUpdatePasswordDialog", { main_id, QStringLiteral("NAS-Guard") });
+    CHECK(wait_until([&] { return is_open(upd); }, 2000), "UpdatePasswordDialog did not open for escape guard");
+    settle(w);
+    upd->setProperty("pendingRequest", 99999);
+    QVariant esc_ret;
+    CHECK(QMetaObject::invokeMethod(w, "handleGlobalEscape",
+        Q_RETURN_ARG(QVariant, esc_ret), Q_ARG(QVariant, QVariant())),
+        "invoke handleGlobalEscape with pendingRequest");
+    CHECK(is_open(upd), "AC-M19-844-4: handleGlobalEscape must not close while pendingRequest != 0");
+    upd->setProperty("pendingRequest", 0);
+    CHECK(QMetaObject::invokeMethod(w, "handleGlobalEscape",
+        Q_RETURN_ARG(QVariant, esc_ret), Q_ARG(QVariant, QVariant())),
+        "invoke handleGlobalEscape when idle");
+    CHECK(wait_until([&] { return !is_open(upd); }, 2000),
+        "AC-M19-844-4: handleGlobalEscape must close when pendingRequest == 0");
+
     // AC-M19-844-4: rejected destination claims mismatch.
     call(w, "openUpdatePasswordDialog", { rej_id, QStringLiteral("Rejected-Dest") });
     CHECK(wait_until([&] { return is_open(upd); }, 2000), "UpdatePasswordDialog did not reopen for rejected");
@@ -123,9 +141,17 @@ int check_ac3_and_ac4_dialogs(
     QMetaObject::invokeMethod(upd, "reject");
     CHECK(wait_until([&] { return !is_open(upd); }, 2000), "UpdatePasswordDialog did not close on reject");
 
-    // AC-M19-844-3: ChangeRepoPasswordDialog offers Update Saved Password… from the start (a)
-    // and in the error banner when StoredPasswordWrong occurs (b).
-    call(w, "openChangeRepoPasswordDialog", { rej_id, QStringLiteral("Rejected-Dest"), false });
+    // AC-M19-844-3 (Must-Fix 2 & 6): Open ChangeRepoPasswordDialog from Security row on main_id,
+    // verify localized hint/button labels, verify error action is hidden initially, and switch via
+    // changeRepoPasswordUpdateSavedButton — focus must land inside UpdatePasswordDialog and return
+    // to changeRepoPasswordRow on close.
+    CHECK_RC(open_dest_detail_for_844(w, main_id));
+    QQuickItem* change_row = lookup(w, "changeRepoPasswordRow");
+    CHECK(change_row, "changeRepoPasswordRow missing");
+    change_row->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(wait_until([&] { return w->activeFocusItem() == change_row; }, 1000),
+        "focus changeRepoPasswordRow before opening dialog");
+    send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
     QObject* chg = lookup<QObject>(w, "changeRepoPasswordDialog");
     CHECK(chg && wait_until([&] { return is_open(chg); }, 2000), "ChangeRepoPasswordDialog did not open");
     settle(w);
@@ -134,6 +160,49 @@ int check_ac3_and_ac4_dialogs(
     QQuickItem* hint_btn = lookup(w, "changeRepoPasswordUpdateSavedButton");
     CHECK(hint && hint->isVisible() && hint_btn && hint_btn->isVisible() && hint_btn->isEnabled(),
         "AC-M19-844-3 (a): Update Saved Password… must be offered from the start");
+    QQuickItem* hint_label = nullptr;
+    const QList<QQuickItem*> hint_children = hint->childItems();
+    for (QQuickItem* child : hint_children) {
+        if (child->inherits("QQuickLabel")) {
+            hint_label = child;
+            break;
+        }
+    }
+    CHECK(hint_label, "changeRepoPasswordUpdateSavedHint label missing");
+    CHECK_EQ(hint_label->property("text").toString(),
+        m3::loc(lang,
+            "Was the password changed on another computer?",
+            "Wurde das Passwort auf einem anderen Computer geändert?"),
+        "AC-M19-844-3 (a): hint label text");
+    CHECK_EQ(hint_btn->property("text").toString(),
+        m3::loc(lang, "Update Saved Password…", "Gespeichertes Passwort aktualisieren…"),
+        "AC-M19-844-3 (a): hint button text");
+
+    QObject* err_act_init = lookup<QObject>(w, "changeRepoPasswordErrorUpdateSavedAction");
+    CHECK(!err_act_init || (!err_act_init->property("visible").toBool() && !err_act_init->property("enabled").toBool()),
+        "AC-M19-844-3 (b): error Update Saved Password… action must stay hidden/disabled without StoredPasswordWrong");
+
+    CHECK(click_ui_item(w, hint_btn, "changeRepoPasswordUpdateSavedButton"),
+        "click changeRepoPasswordUpdateSavedButton");
+    CHECK(wait_until([&] { return !is_open(chg) && is_open(upd); }, 3000),
+        "AC-M19-844-3 (a): hint button must switch to UpdatePasswordDialog");
+    QQuickItem* upd_field = lookup(w, "updatePasswordField");
+    CHECK(upd_field && wait_until([&] {
+        QQuickItem* f = w->activeFocusItem();
+        return f && (f == upd_field || upd_field->isAncestorOf(f));
+    }, 2000), "AC-M19-844-3 / NFR-09: focus must land inside UpdatePasswordDialog after switch");
+    QMetaObject::invokeMethod(upd, "reject");
+    CHECK(wait_until([&] { return !is_open(upd); }, 2000), "UpdatePasswordDialog did not close");
+    CHECK(wait_until([&] {
+        QQuickItem* f = w->activeFocusItem();
+        return f && (f == change_row || change_row->isAncestorOf(f));
+    }, 2000), "AC-M19-844-3 / NFR-09: focus must return to changeRepoPasswordRow on close");
+
+    // AC-M19-844-3 (b): ChangeRepoPasswordDialog offers Update Saved Password… in the error banner
+    // when StoredPasswordWrong occurs.
+    call(w, "openChangeRepoPasswordDialog", { rej_id, QStringLiteral("Rejected-Dest"), false });
+    CHECK(chg && wait_until([&] { return is_open(chg); }, 2000), "ChangeRepoPasswordDialog did not open for rej_id");
+    settle(w);
 
     const QString valid_pw = qEnvironmentVariable("KESTIC_SMOKE_NEW_PW");
     QQuickItem* pw1 = lookup(w, "changeRepoPasswordField");
@@ -157,14 +226,35 @@ int check_ac3_and_ac4_dialogs(
     chg_opts.layout_mode = mode;
     chg_opts.lang = lang;
     CHECK_RC(assert_window_layout_invariants(w, chg_opts, 28442));
-    CHECK_RC(shot(w, other_shot(out_path, "-m19-844-", "-change-pw-error-")));
+    CHECK_RC(shot(w, other_shot(out_path, "m19-844-", "m19-844-change-pw-error-")));
 
-    // Clicking the error action closes ChangeRepoPasswordDialog, clears fields, and opens UpdatePasswordDialog.
+    // Clicking the error action closes ChangeRepoPasswordDialog, clears fields, and opens
+    // UpdatePasswordDialog with the mismatch explanation (Should-Fix 1).
     QMetaObject::invokeMethod(err_act, "trigger");
     CHECK(wait_until([&] { return !is_open(chg) && is_open(upd); }, 3000),
         "AC-M19-844-3 (b): triggering Update Saved Password… must switch dialogs");
     CHECK(pw1->property("text").toString().isEmpty() && pw2->property("text").toString().isEmpty(),
         "AC-M19-844-3: ChangeRepoPasswordDialog password fields must be cleared");
+    CHECK(expl->property("text").toString().contains(m3::loc(lang, "does not match", "stimmt nicht")),
+        "AC-M19-844-3: error switch must show mismatch explanation");
+
+    // Must-Fix 1: Reopening UpdatePasswordDialog for the same destination after mismatch state
+    // changes (true -> false) must refresh and show the non-mismatch explanation.
+    call(w, "openUpdatePasswordDialogForMismatch", { main_id, QStringLiteral("NAS-Main") });
+    CHECK(wait_until([&] { return is_open(upd); }, 2000),
+        "UpdatePasswordDialog did not open with mismatch hint");
+    settle(w);
+    CHECK(expl->property("text").toString().contains(m3::loc(lang, "does not match", "stimmt nicht")),
+        "AC-M19-844-4 (Must-Fix 1): mismatch hint must show mismatch text");
+    QMetaObject::invokeMethod(upd, "reject");
+    CHECK(wait_until([&] { return !is_open(upd); }, 2000), "UpdatePasswordDialog close after mismatch hint");
+
+    call(w, "openUpdatePasswordDialog", { main_id, QStringLiteral("NAS-Main") });
+    CHECK(wait_until([&] { return is_open(upd); }, 2000),
+        "UpdatePasswordDialog did not reopen for same main_id");
+    settle(w);
+    CHECK(!expl->property("text").toString().contains(m3::loc(lang, "does not match", "stimmt nicht")),
+        "AC-M19-844-4 (Must-Fix 1): reopening same dest after mismatch cleared must show non-mismatch text");
     QMetaObject::invokeMethod(upd, "reject");
     CHECK(wait_until([&] { return !is_open(upd); }, 2000), "UpdatePasswordDialog close");
     return 0;
@@ -238,7 +328,7 @@ int check_ac5_edit_connection(
     edit_opts.layout_mode = mode;
     edit_opts.lang = lang;
     CHECK_RC(assert_window_layout_invariants(w, edit_opts, 28443));
-    return shot(w, other_shot(out_path, "-m19-844-", "-edit-connect-"));
+    return shot(w, other_shot(out_path, "m19-844-", "m19-844-edit-connect-"));
 }
 
 int run_all_checks(
@@ -276,7 +366,10 @@ void run_m19_844_update_password_scene(
     const QString& out_path,
     const QString& lang
 ) {
-    (void)run_all_checks(w, backend, warnings, out_path, lang);
+    const int rc = run_all_checks(w, backend, warnings, out_path, lang);
+    if (rc != 0) {
+        smoke_fail("M19", QStringLiteral("Issue #844 smoke failed with code %1, see stderr").arg(rc));
+    }
 }
 
 } // namespace kestic::smoke

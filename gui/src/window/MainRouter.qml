@@ -147,6 +147,9 @@ QtObject {
             if (dlg === dialogs.changeRepoPasswordDialog && dlg.busy && (dlg.opened || dlg.visible)) {
                 return true;
             }
+            if (dlg === dialogs.updatePasswordDialog && dlg.pendingRequest !== 0 && (dlg.opened || dlg.visible)) {
+                return true;
+            }
             if (closeIfOpen(dlg)) return true;
         }
         // Rejecting (not only closing) stops the restore dialog's running preview.

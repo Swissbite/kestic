@@ -683,13 +683,14 @@ fn verify_blocked_restic_unavailable_reason(
 /// `Enter` navigation, `Accessible.name`, busy-lock (`Esc` + `Alt+Left`), secret clearing,
 /// specific `password_in_use` error without leaking into `last_action_error`, happy path (with kit
 /// still valid!), partial `old_daily_key_kept` banner + `RemoveKey` cleanup, and screenshots.
-fn add_rejected_destination(
+fn add_rejected_destination_with_pw(
     daemon: &common::daemon_rig::TestDaemon,
     bin: &Path,
     work: &Path,
-) -> kestic_core::model::Destination {
+) -> (kestic_core::model::Destination, String) {
     let repo_rej = work.join("repo-rej");
-    let (dest_rej, _) = add_local_destination(&daemon.client, bin, &repo_rej, "Wrong-Pw", |_| {});
+    let (dest_rej, real_pw) =
+        add_local_destination(&daemon.client, bin, &repo_rej, "Wrong-Pw", |_| {});
     let src_rej = work.join("src-rej");
     fs::create_dir_all(&src_rej).expect("src");
     fs::write(src_rej.join("a.txt"), "hello").expect("file");
@@ -717,7 +718,15 @@ fn add_rejected_destination(
                 .is_ok_and(|d| d.run.status() == RunStatus::Error)
         },
     );
-    dest_rej
+    (dest_rej, real_pw)
+}
+
+fn add_rejected_destination(
+    daemon: &common::daemon_rig::TestDaemon,
+    bin: &Path,
+    work: &Path,
+) -> kestic_core::model::Destination {
+    add_rejected_destination_with_pw(daemon, bin, work).0
 }
 
 #[test]
@@ -898,7 +907,8 @@ fn ac_m19_844_gui_update_saved_password_flows() {
                 "Legacy-Env",
                 |_| {},
             );
-            let dest_rej = add_rejected_destination(&daemon, &variant.bin, &work);
+            let (dest_rej, rej_real_pw) =
+                add_rejected_destination_with_pw(&daemon, &variant.bin, &work);
 
             let cfg_path = daemon.config_path.clone();
             daemon.stop();
@@ -953,8 +963,28 @@ fn ac_m19_844_gui_update_saved_password_flows() {
                     ("KESTIC_SMOKE_ENV_DEST_ID", dest_env.id.as_str()),
                     ("KESTIC_SMOKE_REJ_DEST_ID", dest_rej.id.as_str()),
                     ("KESTIC_SMOKE_NEW_PW", &new_pw),
+                    ("KESTIC_SMOKE_REJ_VALID_PW", &rej_real_pw),
                 ],
             );
+
+            let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("workspace root");
+            for path in [
+                "target/smoke-artifacts/m19-844-wide-en.png",
+                "target/smoke-artifacts/m19-844-security-wide-en.png",
+                "target/smoke-artifacts/m19-844-change-pw-error-wide-en.png",
+                "target/smoke-artifacts/m19-844-edit-connect-wide-en.png",
+                "target/smoke-artifacts/m19-844-narrow-de.png",
+                "target/smoke-artifacts/m19-844-security-narrow-de.png",
+                "target/smoke-artifacts/m19-844-change-pw-error-narrow-de.png",
+                "target/smoke-artifacts/m19-844-edit-connect-narrow-de.png",
+            ] {
+                assert!(
+                    workspace_root.join(path).exists(),
+                    "AC-M19-844-1: expected screenshot on disk: {path}"
+                );
+            }
 
             daemon.stop();
         },

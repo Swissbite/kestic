@@ -963,6 +963,23 @@ fn ac_m19_844_2_update_saved_password_after_remote_change() {
             );
 
             let keys_before = rig.sorted_key_ids(&new_pw);
+
+            // (a) A wrong password is rejected without modifying the saved password.
+            let wrong_pw = format!("{new_pw}-wrong");
+            let wrong_res = rig
+                .daemon
+                .client
+                .update_destination_password(rig.id(), &wrong_pw);
+            assert!(
+                wrong_res.is_err(),
+                "AC-M19-844-2 (a): wrong password must be rejected"
+            );
+            assert_eq!(
+                stored_repo_password(rig.id()).as_deref(),
+                Some(rig.password.as_str()),
+                "AC-M19-844-2 (a): failed verification must keep previous saved password"
+            );
+
             rig.daemon
                 .client
                 .update_destination_password(rig.id(), &new_pw)

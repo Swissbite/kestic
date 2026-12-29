@@ -469,9 +469,10 @@ impl qobject::KesticApp {
         self.request_daemon_with(
             Lane::slow(&format!("password:{dest_id}")),
             move |client| client.update_destination_password(&dest_id, &new_pw),
-            |_| false,
+            Result::is_ok,
             |mut app, result| match result {
                 Ok(Ok(())) => {
+                    request_refresh();
                     app.as_mut().show_action_error("");
                     app.as_mut().passive_notification(QString::from(
                         &i18n("Saved password updated").to_string(),
