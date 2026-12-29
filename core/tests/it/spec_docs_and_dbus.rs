@@ -945,141 +945,220 @@ fn ac_m6_09_6_accessibility_md_and_links() {
     );
 }
 
-/// Issue #901: retired manual acceptance file is removed and replaced by Closing issue test cards
-/// documented in `docs/spec/test-strategy.md`.
-#[test]
-fn issue_901_manual_acceptance_closing_issue_workflow() {
-    let retired = ["manual", "acceptance"].join("-");
-    assert!(
-        !workspace_root()
-            .join(format!("docs/spec/{retired}.md"))
-            .exists(),
-        "(1) docs/spec/{retired}.md must be deleted"
-    );
+fn assert_section_contains(label: &str, text: &str, needles: &[&str]) {
+    for needle in needles {
+        assert!(text.contains(needle), "{label} must contain '{needle}'");
+    }
+}
 
-    let touched_files = [
-        "docs/spec/test-strategy.md",
-        "AGENTS.md",
-        "docs/spec/verhalten/index.md",
-        "docs/spec/verhalten/backup.md",
-        "docs/spec/verhalten/zeitsteuerung.md",
-        "docs/spec/verhalten/wiederherstellen.md",
-        "ACCESSIBILITY.md",
-        "core/tests/it/pdeathsig_isolation.rs",
-        ".agents/skills/kestic-milestone-autonomy/SKILL.md",
-        ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
-        ".agents/skills/kestic-milestone-autonomy/prompts/review-milestone-consistency.md",
-        ".agents/skills/leitstand/SKILL.md",
-    ];
-    for rel in touched_files {
+fn assert_line_checks(checks: &[(&str, &str, &[&str])]) {
+    for (rel, anchor, needles) in checks {
         let text = read(rel);
+        let line = text
+            .lines()
+            .find(|l| l.contains(anchor))
+            .unwrap_or_else(|| panic!("{rel} missing line matching '{anchor}'"));
+        for needle in *needles {
+            assert!(
+                line.contains(needle),
+                "{rel} line '{anchor}' must contain '{needle}', got: {line}"
+            );
+        }
+    }
+}
+
+fn assert_no_retired_manual_ref(root: &std::path::Path, retired: &str) {
+    let mut md_files = files_with_ext(&root.join("docs/spec"), "md");
+    md_files.extend(files_with_ext(&root.join(".agents/skills"), "md"));
+    for entry in fs::read_dir(root).expect("read repo root").flatten() {
+        let path = entry.path();
+        if path.is_file() && path.extension().is_some_and(|e| e == "md") {
+            md_files.push(path);
+        }
+    }
+    md_files.push(root.join("core/tests/it/pdeathsig_isolation.rs"));
+    for path in md_files {
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let text =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         assert!(
-            !text.to_lowercase().contains(&retired),
-            "(2) {rel} must not contain retired reference '{retired}'"
+            !text.to_lowercase().contains(retired),
+            "(2) {} must not contain retired reference '{retired}'",
+            rel.display()
         );
     }
+}
 
-    let strategy = read("docs/spec/test-strategy.md");
-    for needle in [
-        "## Manual Acceptance",
-        "Test: manual",
-        "Closing issue",
-        "Never check off yourself",
-        "maintainer",
-        "kestic-agent thread",
-        "LEITSTAND_THREAD",
-        "just verify",
-        "cargo build --bin kestic",
-        "just deb",
-        "AC ID",
-        "Prerequisites",
-        "Exact steps",
-        "Expected result",
-        "Feedback & cleanup",
-        "acceptance blocker",
-        "follow-up issue",
-        "## Limits of Automation",
-        "look & feel",
-        "closing the lid",
-        "PowerDevil",
-        "Portal Inhibit",
-        "KWallet",
-        "Plasma Autostart",
-        "hotspot",
-        "NAS",
-        "USB",
-        "behaviour on the road",
-        "Orca",
-        "High Contrast",
-        "RTL",
-        "AC-M6-09-7",
-    ] {
-        assert!(
-            strategy.contains(needle),
-            "(3) docs/spec/test-strategy.md must contain '{needle}'"
-        );
-    }
-
-    let file_checks: &[(&str, &[&str])] = &[
-        ("AGENTS.md", &["Closing issue", "§Manual Acceptance"]),
+fn issue_901_line_checks() -> &'static [(&'static str, &'static str, &'static [&'static str])] {
+    &[
         (
-            "docs/spec/verhalten/index.md",
+            "docs/spec/test-strategy.md",
+            "Every acceptance criterion (AC)",
             &["Closing issue", "§Manual Acceptance"],
         ),
         (
-            "ACCESSIBILITY.md",
-            &["closing issue", "#105", "#107", "Manual acceptance"],
+            "docs/spec/test-strategy.md",
+            "| manual |",
+            &["Closing issue", "§Manual Acceptance"],
         ),
         (
-            ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
+            "docs/spec/test-strategy.md",
+            "Every finding from manual acceptance",
+            &["Closing issue"],
+        ),
+        (
+            "docs/spec/test-strategy.md",
+            "Smoke screenshots are generated in",
+            &["AC-M6-09-7", "High Contrast", "RTL"],
+        ),
+        (
+            "AGENTS.md",
+            "docs/spec/test-strategy.md",
+            &["manual acceptance"],
+        ),
+        (
+            "AGENTS.md",
+            "6. **Verification:**",
             &[
+                "Do not check off manual ACs yourself",
+                "- [ ]",
                 "Closing issue",
                 "§Manual Acceptance",
-                "linking the Closing issue",
             ],
         ),
         (
-            ".agents/skills/kestic-milestone-autonomy/prompts/review-milestone-consistency.md",
-            &["`verhalten/*.md`, `milestones/*.md`, and"],
+            "docs/spec/verhalten/index.md",
+            "- **Story:**",
+            &["- [ ]", "Closing issue", "§Manual Acceptance", "maintainer"],
         ),
         (
-            ".agents/skills/leitstand/SKILL.md",
-            &["Closing issue", "LEITSTAND_THREAD"],
+            "docs/spec/verhalten/index.md",
+            "- **Milestone:**",
+            &[
+                "- [ ]",
+                "Closing issue",
+                "§Manual Acceptance",
+                "checked off by the maintainer",
+            ],
         ),
-    ];
-    for (rel, needles) in file_checks {
-        let text = read(rel);
-        for needle in *needles {
-            assert!(text.contains(needle), "(4) {rel} must contain '{needle}'");
-        }
-    }
-
-    let line_checks = [
         (
             "docs/spec/verhalten/backup.md",
             "AC-M2-11-3",
-            "(→ Closing issue)",
+            &["(→ Closing issue)"],
         ),
         (
             "docs/spec/verhalten/zeitsteuerung.md",
             "AC-M3-09-4",
-            "(→ Closing issue)",
+            &["(→ Closing issue)"],
         ),
         (
             "docs/spec/verhalten/wiederherstellen.md",
             "AC-M8-552-6",
-            "`hauptbereiche.md`, and `po/de/kestic.po`",
+            &["`hauptbereiche.md`, and `po/de/kestic.po`"],
         ),
-    ];
-    for (rel, ac, expected) in line_checks {
-        let text = read(rel);
-        let line = text
-            .lines()
-            .find(|l| l.contains(ac))
-            .unwrap_or_else(|| panic!("{rel} missing line for {ac}"));
-        assert!(
-            line.contains(expected),
-            "(4) {rel} line for {ac} must contain '{expected}', got: {line}"
-        );
-    }
+        (
+            "ACCESSIBILITY.md",
+            "- **Manual acceptance:**",
+            &["closing issue", "#105", "#107"],
+        ),
+        (
+            ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
+            "| **Closing** |",
+            &[
+                "Closing issue",
+                "§Manual Acceptance",
+                "checked off only by the maintainer",
+                "linking the Closing issue",
+            ],
+        ),
+        (
+            ".agents/skills/kestic-milestone-autonomy/milestone-lifecycle.md",
+            "- All stories done:",
+            &[
+                "Closing issue",
+                "§Manual Acceptance",
+                "checked off only by the maintainer",
+                "linked in the Closing PR",
+            ],
+        ),
+        (
+            ".agents/skills/kestic-milestone-autonomy/prompts/review-milestone-consistency.md",
+            "`architecture.md`,",
+            &["`verhalten/*.md`, `milestones/*.md`, and"],
+        ),
+        (
+            ".agents/skills/leitstand/SKILL.md",
+            "open manual acceptance checkboxes",
+            &[
+                "Closing issue",
+                "LEITSTAND_THREAD",
+                "without ticking manual acceptance checkboxes yourself",
+            ],
+        ),
+    ]
+}
+
+/// Issue #901: retired manual acceptance file is removed and replaced by Closing issue test cards
+/// documented in `docs/spec/test-strategy.md`.
+#[test]
+fn issue_901_manual_acceptance_closing_issue_workflow() {
+    let root = workspace_root();
+    let retired = ["manual", "acceptance"].join("-");
+    assert!(
+        !root.join(format!("docs/spec/{retired}.md")).exists(),
+        "(1) docs/spec/{retired}.md must be deleted"
+    );
+    assert_no_retired_manual_ref(&root, &retired);
+
+    let strategy = read("docs/spec/test-strategy.md");
+    let (_, after_limits) = strategy
+        .split_once("## Limits of Automation")
+        .expect("docs/spec/test-strategy.md must contain ## Limits of Automation");
+    let (limits_section, manual_section) = after_limits
+        .split_once("## Manual Acceptance")
+        .expect("docs/spec/test-strategy.md must contain ## Manual Acceptance");
+
+    assert_section_contains(
+        "(3) ## Limits of Automation",
+        limits_section,
+        &[
+            "Closing issue",
+            "look & feel",
+            "closing the lid",
+            "PowerDevil",
+            "Portal Inhibit",
+            "KWallet",
+            "Plasma Autostart",
+            "hotspot",
+            "NAS",
+            "USB",
+            "behaviour on the road",
+            "Orca",
+            "High Contrast",
+            "RTL",
+        ],
+    );
+    assert_section_contains(
+        "(3) ## Manual Acceptance",
+        manual_section,
+        &[
+            "Test: manual",
+            "Closing issue",
+            "Never check off yourself",
+            "maintainer",
+            "kestic-agent thread",
+            "LEITSTAND_THREAD",
+            "just verify",
+            "cargo build --bin kestic",
+            "just deb",
+            "AC ID",
+            "Prerequisites",
+            "Exact steps",
+            "Expected result",
+            "Feedback & cleanup",
+            "acceptance blocker",
+            "follow-up issue",
+        ],
+    );
+    assert_line_checks(issue_901_line_checks());
 }
