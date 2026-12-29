@@ -86,6 +86,18 @@ pub enum RetentionPreset {
     Custom,
 }
 
+impl RetentionPreset {
+    /// Policy for this preset, or `None` for [`Self::Custom`].
+    pub fn policy(self) -> Option<RetentionPolicy> {
+        match self {
+            Self::Standard => Some(RetentionPolicy::standard()),
+            Self::Economical => Some(RetentionPolicy::economical()),
+            Self::Long => Some(RetentionPolicy::long()),
+            Self::Custom => None,
+        }
+    }
+}
+
 /// How far back a retention policy keeps snapshots, derived from its rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetentionReach {
@@ -361,6 +373,14 @@ impl RetentionPolicy {
             keep_weekly: Some(KeepCount::Count(4)),
             keep_monthly: Some(KeepCount::Count(12)),
             keep_yearly: Some(KeepCount::Unlimited),
+            ..Self::empty()
+        }
+    }
+
+    /// Keeps the last 5 snapshots (`--keep-last 5`), used for unassigned snapshot retention.
+    pub fn last_5() -> Self {
+        Self {
+            keep_last: Some(KeepCount::Count(5)),
             ..Self::empty()
         }
     }

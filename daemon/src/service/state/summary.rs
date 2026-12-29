@@ -598,9 +598,9 @@ impl DaemonCore {
         let maint_failed = last_maintenance_run
             .as_ref()
             .is_some_and(|r| r.status() == RunStatus::Error);
-        let is_calm_unplugged = dest.is_removable_or_legacy_media()
-            && !avail.reachable
-            && !self.probes.dest_uuid_mismatch.contains(&dest.id);
+        let uuid_mismatch = self.probes.dest_uuid_mismatch.contains(&dest.id);
+        let is_calm_unplugged =
+            dest.is_removable_or_legacy_media() && !avail.reachable && !uuid_mismatch;
         let has_problem = (!avail.reachable && !is_calm_unplugged)
             || password_rejected
             || has_stale_lock
@@ -651,6 +651,7 @@ impl DaemonCore {
             recovery_kit_last_tested_at_unix: ds
                 .tested_at_for_kit(dest.recovery_kit_key())
                 .map(OffsetDateTime::unix_timestamp),
+            uuid_mismatch,
         }
     }
 

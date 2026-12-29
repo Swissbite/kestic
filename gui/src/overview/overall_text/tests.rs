@@ -175,6 +175,7 @@ fn destination_summary(name: &str) -> kestic_daemon::dbus_api::DestinationSummar
         busy: false,
         last_connected_at_unix: None,
         recovery_kit_last_tested_at_unix: None,
+        uuid_mismatch: false,
     }
 }
 

@@ -8,7 +8,7 @@ use crate::removable::UNPLUGGED_REMINDER_DAYS_RANGE;
 use crate::schedule::types::deserialize_weekday_or_iso;
 use crate::schedule::{
     DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE,
-    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, Schedule, TimeOfDay, Weekday,
+    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, RunConditions, Schedule, TimeOfDay, Weekday,
 };
 use serde::{Deserialize, Serialize};
 
@@ -487,6 +487,83 @@ pub fn schedule_frequency_index(kind: &str) -> i32 {
         "manual_only" => 4,
         "on_connect" => 5,
         _ => 0,
+    }
+}
+
+/// Editor fields for backup run conditions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunConditionsForm {
+    pub require_ac_power: bool,
+    pub require_network: bool,
+    pub skip_on_metered_network: bool,
+    pub allowed_networks: Vec<String>,
+}
+
+impl Default for RunConditionsForm {
+    fn default() -> Self {
+        let defaults = RunConditions::default();
+        Self {
+            require_ac_power: defaults.require_ac_power,
+            require_network: defaults.require_network,
+            skip_on_metered_network: defaults.skip_on_metered_network,
+            allowed_networks: defaults.allowed_networks,
+        }
+    }
+}
+
+/// Derived run conditions and dirty state for the run conditions editor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunConditionsFormState {
+    pub conditions: RunConditions,
+    pub dirty: bool,
+}
+
+fn normalize_conditions_for_destination(
+    mut cond: RunConditions,
+    network_destination: bool,
+) -> RunConditions {
+    if !network_destination {
+        cond.require_network = false;
+        cond.skip_on_metered_network = false;
+        cond.allowed_networks.clear();
+    }
+    cond
+}
+
+impl RunConditionsForm {
+    /// Builds form fields from saved `RunConditions`.
+    pub fn from_conditions(saved: &RunConditions) -> Self {
+        Self {
+            require_ac_power: saved.require_ac_power,
+            require_network: saved.require_network,
+            skip_on_metered_network: saved.skip_on_metered_network,
+            allowed_networks: saved.allowed_networks.clone(),
+        }
+    }
+
+    /// Computes normalized conditions (clearing network rules for local destinations) and
+    /// whether they differ from `saved`.
+    pub fn state(
+        &self,
+        saved: &RunConditions,
+        network_destination: bool,
+    ) -> RunConditionsFormState {
+        let conditions = normalize_conditions_for_destination(
+            RunConditions {
+                require_ac_power: self.require_ac_power,
+                require_network: self.require_network,
+                skip_on_metered_network: self.skip_on_metered_network,
+                allowed_networks: self.allowed_networks.clone(),
+            },
+            network_destination,
+        );
+        let normalized_saved =
+            normalize_conditions_for_destination(saved.clone(), network_destination);
+        RunConditionsFormState {
+            dirty: conditions != normalized_saved,
+            conditions,
+        }
     }
 }
 
