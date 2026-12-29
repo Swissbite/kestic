@@ -831,3 +831,85 @@ fn adopt_page_reload_clears_stale_rows() {
         },
     );
 }
+
+/// Issue #874 (`AC-M19-874-1`, `AC-M19-874-2`): choosing «Release Lock…» on `DestinationDetailPage`
+/// opens a confirmation dialog naming the destination with «Cancel» focused; nothing is released
+/// before confirming or when cancelled with Return/Escape, and confirming releases the lock once.
+#[test]
+fn release_lock_dialog_asks_and_cancels_or_confirms() {
+    run_isolated_test(
+        "release_lock_dialog_asks_and_cancels_or_confirms",
+        "KESTIC_M19_874_RELEASE_LOCK_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
+            let rig = DaemonRig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                &back,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let unlock_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let unlock_calls_gate = std::sync::Arc::clone(&unlock_calls);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                    if member == "UnlockDestination" {
+                        unlock_calls_gate.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+
+            let dest_name = "NAS < & >";
+            let fx = rig.add_backup("Docs", |_| {});
+            let mut dest_cfg = fx.dest.clone();
+            dest_cfg.name = dest_name.to_owned();
+            let state = rig.daemon.client.get_state().expect("GetState");
+            let revision = dest_summary(&state, &fx.dest.id).revision.clone();
+            rig.daemon
+                .client
+                .update_destination(
+                    &dest_cfg,
+                    "connect",
+                    "",
+                    &kestic_daemon::dbus_api::BackendSecrets::default(),
+                    false,
+                    &revision,
+                )
+                .expect("rename destination");
+            write_incompressible_dataset(&fx.src_dir, 16, 1024 * 1024);
+            initial_backup_ok(&rig, &fx);
+
+            for layout_lang in [("wide", "en"), ("narrow", "de"), ("narrow", "en"), ("wide", "de")] {
+                unlock_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+                seed_stale_lock(root, &rig, &fx);
+                smoke(
+                    root,
+                    "m6-forms-dest-release-lock-dialog",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
+                        ("KESTIC_SMOKE_DEST_NAME", dest_name),
+                    ],
+                );
+                assert_eq!(
+                    unlock_calls.load(std::sync::atomic::Ordering::SeqCst),
+                    1,
+                    "AC-M19-874-2 (a): UnlockDestination called exactly once ({layout_lang:?})"
+                );
+                assert!(
+                    find_lock_file(&fx.repo_dir.join("locks")).is_none(),
+                    "stale lock removed on disk after confirm ({layout_lang:?})"
+                );
+                let state = rig.daemon.client.get_state().expect("GetState");
+                assert!(
+                    !dest_summary(&state, &fx.dest.id).has_stale_lock,
+                    "has_stale_lock cleared after confirm ({layout_lang:?})"
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}

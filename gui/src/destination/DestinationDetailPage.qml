@@ -125,6 +125,10 @@ ActionScrollablePage {
         }
     }
 
+    onDestinationIdChanged: {
+        if (releaseLockDialog.opened) releaseLockDialog.close();
+    }
+
     Connections {
         target: appBackend
         function onModelsUpdated() {
@@ -280,9 +284,9 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "destUnlockAction"
                     icon.name: "unlock-symbolic"
-                    text: Texts.label("unlock_ellipsis")
+                    text: GuiHelpers.recoveryActionLabel("unlock_repository")
                     enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
-                    onTriggered: page.unlockDestination()
+                    onTriggered: releaseLockDialog.open()
                 },
                 Kirigami.Action {
                     objectName: "destLockShowCommandAction"
@@ -667,6 +671,41 @@ ActionScrollablePage {
         AdoptBackupsPage {
             rootWindow: page.rootWindow
             appBackend: page.appBackend
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: releaseLockDialog
+        objectName: "releaseLockDialog"
+        readonly property bool cancelTakesFocus: true
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
+        title: i18n("Release Lock?")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            DialogAction {
+                objectName: "confirmReleaseLockAction"
+                icon.name: "unlock-symbolic"
+                text: i18n("Release Lock")
+                enabled: page.currentData !== null && !page.currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
+                onTriggered: {
+                    releaseLockDialog.close();
+                    page.unlockDestination();
+                }
+            }
+        ]
+        footer: DialogFooter { dialog: releaseLockDialog }
+
+        Controls.Label {
+            objectName: "releaseLockMessageLabel"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            visible: page.currentData !== null
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: page.currentData
+                ? i18n("An interrupted run has locked the destination ‘%1’. While the lock remains, no backups are possible.", page.currentData.name)
+                : ""
         }
     }
 }
