@@ -143,6 +143,7 @@ fn counts(kind: OverallStatusKind) -> OverallCounts {
         kind,
         failed: 0,
         overdue: 0,
+        destination_problems: 0,
         warning: 0,
         waiting: 0,
         backups: 3,
@@ -219,6 +220,53 @@ fn overall_headline_follows_the_priority_order() {
     assert_eq!(
         overall_headline(&counts(OverallStatusKind::Ok), None, None).english(),
         "All data backed up"
+    );
+}
+
+/// AC-M19-875-1, AC-M19-875-2, AC-M19-875-3 (a): destination problems sit after failed/overdue
+/// backups and before backup warnings, active runs, waiting, paused, and ok.
+#[test]
+fn ac_m19_875_headline_destination_problems_and_priority() {
+    let mut one_dest = counts(OverallStatusKind::Ok);
+    one_dest.destination_problems = 1;
+    assert_eq!(
+        overall_headline(&one_dest, None, None).english(),
+        "1 destination has a problem",
+        "AC-M19-875-1(a): singular destination problem"
+    );
+
+    let mut two_dests = counts(OverallStatusKind::Warning);
+    two_dests.destination_problems = 2;
+    two_dests.warning = 1;
+    assert_eq!(
+        overall_headline(&two_dests, None, None).english(),
+        "2 destinations have a problem",
+        "AC-M19-875-1(a): plural destination problems override backup warning"
+    );
+
+    let mut failed_and_dest = counts(OverallStatusKind::Error);
+    failed_and_dest.failed = 1;
+    failed_and_dest.destination_problems = 1;
+    assert_eq!(
+        overall_headline(&failed_and_dest, None, None).english(),
+        "1 backup failed",
+        "AC-M19-875-2: failed backup takes precedence over destination problem"
+    );
+
+    let mut overdue_and_dest = counts(OverallStatusKind::Overdue);
+    overdue_and_dest.overdue = 1;
+    overdue_and_dest.destination_problems = 1;
+    assert_eq!(
+        overall_headline(&overdue_and_dest, None, None).english(),
+        "1 backup overdue",
+        "overdue backup takes precedence over destination problem"
+    );
+
+    let ok = counts(OverallStatusKind::Ok);
+    assert_eq!(
+        overall_headline(&ok, None, None).english(),
+        "All data backed up",
+        "AC-M19-875-3(a): no problem leaves headline unchanged"
     );
 }
 
