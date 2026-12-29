@@ -1154,8 +1154,9 @@ fn ac_m6_46_2_and_46_3_gui_smoke() {
     );
 }
 
-/// AC-M19-873-1, AC-M19-873-2, AC-M19-873-3: failed/unstarted retention preview asks with
-/// Cancel (default focus), Try Again, and Save Anyway; cancelling from Save-changes keeps page open.
+/// AC-M19-873-1, AC-M19-873-2, AC-M19-873-3, AC-M19-873-5: failed/unstarted retention preview
+/// asks with Cancel (default focus), Try Again, Save Anyway, and Help; cancelling from
+/// Save-changes keeps the page open.
 #[test]
 fn m19_873_retention_preview_failed_dialog() {
     let restic = latest_restic();
@@ -1207,6 +1208,8 @@ fn m19_873_retention_preview_failed_dialog() {
         ..AppConfig::default()
     };
     let repo_env = repo_dir.to_string_lossy().into_owned();
+    let url_log_path = iso.root.join("help-url.log");
+    let url_log_env = url_log_path.to_string_lossy().into_owned();
     let ctx = fx.ctx();
     for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
         save_config(&iso.config_path(), &initial_cfg).expect("reset config");
@@ -1220,7 +1223,11 @@ fn m19_873_retention_preview_failed_dialog() {
             lang,
             &shot_path,
             &[],
-            &[("KESTIC_SMOKE_REPO_DIR", &repo_env)],
+            &[
+                ("KESTIC_SMOKE_REPO_DIR", &repo_env),
+                ("KESTIC_SMOKE_URL_LOG", &url_log_env),
+                ("KESTIC_SMOKE_URL_FAIL", "1"),
+            ],
         );
         assert_smoke_png(
             &shot_path,

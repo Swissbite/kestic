@@ -66,7 +66,8 @@ EditorPage {
     property bool saveBusy: false
     // The rules take no input while the preview before saving runs: the save commits the rules
     // the preview checked.
-    enabled: !saving && !saveBusy
+    busy: saving || saveBusy
+    enabled: !busy
     property string savePreviewId: ""
     property bool pendingPopAfterSave: false
 
@@ -153,6 +154,7 @@ EditorPage {
         savePollTimer.stop();
         // A preview still starting is cancelled once the daemon has started it.
         GuiHelpers.forgetDaemonCall(saveStartRequest);
+        GuiHelpers.forgetDaemonCall(savePollRequest);
         if (saveBusy && savePreviewId !== "") {
             appBackend.cancelRetentionPreview(savePreviewId);
         }
@@ -296,6 +298,7 @@ EditorPage {
             return;
         }
         if (dto && dto.state === "cancelled") {
+            page.pendingPopAfterSave = false;
             return;
         }
         if (!dto || dto.state !== "done") {
@@ -374,6 +377,7 @@ EditorPage {
         // The prompt may allow removing snapshots without a preview: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
         readonly property var cancelAction: previewFailedCancelAction
+        property bool closingForAction: false
         title: i18n("Could not check which snapshots will be removed")
         standardButtons: Kirigami.Dialog.NoButton
         onOpened: {
@@ -381,6 +385,15 @@ EditorPage {
             if (cancelBtn) {
                 cancelBtn.forceActiveFocus(Qt.TabFocusReason);
             }
+        }
+        onClosed: {
+            if (!closingForAction) {
+                page.pendingPopAfterSave = false;
+                if (rootWindow.pageStack.currentItem === page) {
+                    page.forceActiveFocus(Qt.TabFocusReason);
+                }
+            }
+            closingForAction = false;
         }
         onRejected: page.pendingPopAfterSave = false
         customFooterActions: [
@@ -400,6 +413,7 @@ EditorPage {
                 buttonRole: Controls.DialogButtonBox.ActionRole
                 enabled: !page.saving && !page.saveBusy
                 onTriggered: {
+                    previewFailedDialog.closingForAction = true;
                     previewFailedDialog.close();
                     page.triggerSave(page.pendingPopAfterSave);
                 }
@@ -413,6 +427,7 @@ EditorPage {
                 enabled: !page.saving && !page.saveBusy
                 onTriggered: {
                     if (page.saving || page.saveBusy) return;
+                    previewFailedDialog.closingForAction = true;
                     previewFailedDialog.close();
                     page.finishSave(page.pendingSaveRetentionJson, page.pendingPopAfterSave);
                 }
@@ -505,6 +520,7 @@ EditorPage {
             objectName: "retentionPreviewFailedText"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             text: i18n("Saving now may remove existing snapshots on the next run without warning.\n\nReason: %1", page.previewFailedReason)

@@ -39,6 +39,17 @@ struct PreviewTarget {
     destination_reachable: bool,
 }
 
+impl PreviewTarget {
+    /// Compares the destination and run state without invalidating cached 0-snapshot knowledge
+    /// when a previously reachable destination goes offline.
+    fn matches_snapshot_state(&self, other: &Self) -> bool {
+        self.destination_id == other.destination_id
+            && self.last_run_id == other.last_run_id
+            && self.destination_revision == other.destination_revision
+            && self.last_maintenance_run_id == other.last_maintenance_run_id
+    }
+}
+
 /// Cached snapshot preview state for one backup in `BackupDetailPage`.
 #[derive(Default)]
 struct BackupPreviewEntry {
@@ -110,12 +121,11 @@ fn finished_run_key(status: kestic_core::model::RunStatus, id: &str) -> String {
     }
 }
 
-/// Reads the current `PreviewTarget` for `backup_id` from `shared_state()`.
-fn backup_preview_target(backup_id: &str) -> PreviewTarget {
-    let guard = shared_state().lock_unpoisoned();
-    let Some(state) = guard.state.as_ref() else {
-        return PreviewTarget::default();
-    };
+/// Reads the `PreviewTarget` for `backup_id` from `state`.
+fn backup_preview_target_in_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    backup_id: &str,
+) -> PreviewTarget {
     let Some(backup) = state
         .backups
         .iter()
@@ -140,6 +150,15 @@ fn backup_preview_target(backup_id: &str) -> PreviewTarget {
             .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
         destination_reachable: dest.is_some_and(|d| d.availability.reachable),
     }
+}
+
+/// Reads the current `PreviewTarget` for `backup_id` from `shared_state()`.
+fn backup_preview_target(backup_id: &str) -> PreviewTarget {
+    let guard = shared_state().lock_unpoisoned();
+    let Some(state) = guard.state.as_ref() else {
+        return PreviewTarget::default();
+    };
+    backup_preview_target_in_state(state, backup_id)
 }
 
 /// Snapshot lists loaded for the restore area.
@@ -911,7 +930,7 @@ impl crate::gui_helpers::GuiHelpersRust {
         backup_id: &cxx_qt_lib::QString,
     ) -> bool {
         let id = backup_id.to_string();
-        let (summary_info, target) = {
+        let (last_success_at_unix, last_snapshot_missing, has_active_run, target) = {
             let guard = shared_state().lock_unpoisoned();
             let Some(state) = &guard.state else {
                 return false;
@@ -919,30 +938,30 @@ impl crate::gui_helpers::GuiHelpersRust {
             let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
                 return false;
             };
-            let dest_id = b.backup.destination_id.as_str().to_string();
-            let dest = state
-                .destinations
-                .iter()
-                .find(|d| d.destination.id.as_str() == dest_id);
-            let target = PreviewTarget {
-                destination_id: dest_id.clone(),
-                last_run_id: b
-                    .last_run
-                    .as_ref()
-                    .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
-                destination_revision: dest.map_or_default(|d| d.revision.clone()),
-                last_maintenance_run_id: dest
-                    .and_then(|d| d.last_maintenance_run.as_ref())
-                    .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
-                destination_reachable: dest.is_some_and(|d| d.availability.reachable),
-            };
+            let has_active_run = b.active_run.is_some()
+                || b.last_run.as_ref().is_some_and(|r| {
+                    matches!(
+                        r.status(),
+                        kestic_core::model::RunStatus::Pending
+                            | kestic_core::model::RunStatus::Running
+                    )
+                });
             (
-                (dest_id, b.last_success_at_unix, b.last_snapshot_missing),
-                target,
+                b.last_success_at_unix,
+                b.last_snapshot_missing,
+                has_active_run,
+                backup_preview_target_in_state(state, &id),
             )
         };
         let cache = restore_cache().lock_unpoisoned();
-        is_backup_known_to_have_no_snapshots(&id, summary_info.1, summary_info.2, &target, &cache)
+        is_backup_known_to_have_no_snapshots(
+            &id,
+            last_success_at_unix,
+            last_snapshot_missing,
+            has_active_run,
+            &target,
+            &cache,
+        )
     }
 
     /// Returns the cached snapshot preview JSON for `backup_id`.
@@ -980,17 +999,18 @@ fn is_backup_known_to_have_no_snapshots(
     backup_id: &str,
     last_success_at_unix: Option<i64>,
     last_snapshot_missing: bool,
+    has_active_run: bool,
     expected_target: &PreviewTarget,
     cache: &RestoreCache,
 ) -> bool {
-    if last_success_at_unix.is_some() {
+    if has_active_run || last_success_at_unix.is_some() {
         return false;
     }
     if last_snapshot_missing {
         return true;
     }
     if let Some(entry) = cache.backup_previews.get(backup_id)
-        && entry.target == *expected_target
+        && entry.target.matches_snapshot_state(expected_target)
         && let Some(Ok(dto)) = &entry.result
         && dto.current_error.is_none()
     {

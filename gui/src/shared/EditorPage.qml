@@ -20,7 +20,8 @@ Kirigami.ScrollablePage {
     // A save is on its way to the daemon: the page takes no input until it has answered, so the
     // answer cannot overwrite changes made meanwhile and a second save cannot start.
     property bool saving: false
-    enabled: !saving
+    property bool busy: saving
+    enabled: !busy
     property string unsavedObjectName: ""
     property string unsavedSubtitle: ""
     // Dialogs of the page that Escape closes before the «Save changes?» prompt.
@@ -123,6 +124,9 @@ Kirigami.ScrollablePage {
     function handleEscape() {
         for (const dlg of extraDialogs.concat([unsavedDialogItem])) {
             if (rootWindow.closeIfOpen(dlg)) return true;
+        }
+        if (!enabled || busy) {
+            return true;
         }
         if (dirty) {
             unsavedDialogItem.open();

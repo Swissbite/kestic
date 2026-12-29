@@ -455,7 +455,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
     // 1. Unknown: never run and no cache -> false.
     let empty_cache = RestoreCache::default();
     assert!(
-        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &empty_cache),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &empty_cache),
         "(b) never run without listing is unknown"
     );
 
@@ -466,6 +466,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
             "b1",
             Some(1_700_000_000),
             false,
+            false,
             &target,
             &cache_zero_preview
         ),
@@ -474,8 +475,49 @@ fn ac_m19_873_4_known_no_snapshots_check() {
 
     // 3. Fresh backup_previews with 0 snapshots and no error -> true.
     assert!(
-        is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_zero_preview),
+        is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &target,
+            &cache_zero_preview
+        ),
         "(a) fresh 0-snapshot preview is known to have no snapshots"
+    );
+
+    // 3b. Active run in progress -> false even with 0-snapshot preview or last_snapshot_missing.
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            true,
+            &target,
+            &cache_zero_preview
+        ),
+        "(b) active run may already be committing a snapshot"
+    );
+    assert!(
+        !is_backup_known_to_have_no_snapshots("b1", None, true, true, &target, &empty_cache),
+        "(b) active run overrides last_snapshot_missing"
+    );
+
+    // 3c. Offline destination retains 0-snapshot knowledge from earlier reachable listing.
+    let offline_target = PreviewTarget {
+        destination_reachable: false,
+        ..target.clone()
+    };
+    assert!(
+        is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &offline_target,
+            &cache_zero_preview
+        ),
+        "(a) going offline must not invalidate cached 0-snapshot knowledge"
     );
 
     // 4. Stale backup_previews target (e.g. newer last_run_id or changed destination_id) -> false.
@@ -488,6 +530,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
             "b1",
             None,
             false,
+            false,
             &newer_target,
             &cache_zero_preview
         ),
@@ -497,7 +540,14 @@ fn ac_m19_873_4_known_no_snapshots_check() {
     // 5. backup_previews with current_error.is_some() and empty snapshots -> false.
     let cache_err_preview = preview_cache_with(&target, Vec::new(), Some("unreachable"));
     assert!(
-        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_err_preview),
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &target,
+            &cache_err_preview
+        ),
         "(b) listing error with empty snapshots is unknown"
     );
 
@@ -512,13 +562,13 @@ fn ac_m19_873_4_known_no_snapshots_check() {
         None,
     );
     assert!(
-        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_with_snaps),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &cache_with_snaps),
         "(b) backup with snapshots is not empty"
     );
 
     // 7. last_snapshot_missing == true and last_success_at_unix == None -> true.
     assert!(
-        is_backup_known_to_have_no_snapshots("b1", None, true, &target, &empty_cache),
+        is_backup_known_to_have_no_snapshots("b1", None, true, false, &target, &empty_cache),
         "(a) last_snapshot_missing with no remaining snapshot means 0 snapshots"
     );
 
@@ -557,7 +607,7 @@ fn ac_m19_873_4_known_no_snapshots_check() {
         ),
     );
     assert!(
-        !is_backup_known_to_have_no_snapshots("b1", None, false, &target, &cache_dest_zero),
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &cache_dest_zero),
         "(b) unvalidated last_known_backup_snapshots and destinations caches must not claim 0 snapshots"
     );
 }
