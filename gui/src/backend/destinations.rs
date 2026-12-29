@@ -466,20 +466,24 @@ impl qobject::KesticApp {
         new_pw: &QString,
     ) -> i32 {
         let (dest_id, new_pw) = (dest_id.to_string(), new_pw.to_string());
-        self.request_daemon(
+        self.request_daemon_with(
             Lane::slow(&format!("password:{dest_id}")),
             move |client| client.update_destination_password(&dest_id, &new_pw),
-            |mut app, result| {
-                let updated = app
-                    .as_mut()
-                    .finish_daemon_action(result, Finish::Plain)
-                    .is_some();
-                if updated {
+            Result::is_ok,
+            |mut app, result| match result {
+                Ok(Ok(())) => {
+                    request_refresh();
+                    app.as_mut().show_action_error("");
                     app.as_mut().passive_notification(QString::from(
                         &i18n("Saved password updated").to_string(),
                     ));
+                    (true, String::new())
                 }
-                (updated, String::new())
+                Ok(Err(err)) => {
+                    let text = dbus_error_text(&KesticDbusError::from(err));
+                    (false, text)
+                }
+                Err(_) => (false, daemon_unavailable_text()),
             },
         )
     }
@@ -504,23 +508,38 @@ impl qobject::KesticApp {
                 Ok(Ok(())) => {
                     request_refresh();
                     app.as_mut().show_action_error("");
+                    app.as_mut()
+                        .set_change_password_error_kind(QString::from(""));
                     (true, "changed".to_owned())
                 }
                 Ok(Err(err)) => {
                     let dbus_err = KesticDbusError::from(err);
                     let text = dbus_error_text(&dbus_err);
                     app.as_mut().show_action_error("");
-                    if let KesticDbusError::KeyFlowFailed(ref code) = dbus_err
-                        && KeyFlowCode::parse(code) == Some(KeyFlowCode::OldDailyKeyKept)
-                    {
-                        request_refresh();
-                        return (true, "old_key_kept".to_owned());
+                    if let KesticDbusError::KeyFlowFailed(ref code) = dbus_err {
+                        if KeyFlowCode::parse(code) == Some(KeyFlowCode::OldDailyKeyKept) {
+                            app.as_mut().set_change_password_error_kind(QString::from(
+                                "old_daily_key_kept",
+                            ));
+                            request_refresh();
+                            return (true, "old_key_kept".to_owned());
+                        }
+                        if KeyFlowCode::parse(code) == Some(KeyFlowCode::StoredPasswordWrong) {
+                            app.as_mut().set_change_password_error_kind(QString::from(
+                                "stored_password_wrong",
+                            ));
+                            return (false, text);
+                        }
                     }
+                    app.as_mut()
+                        .set_change_password_error_kind(QString::from(""));
                     (false, text)
                 }
                 Err(_) => {
                     let text = daemon_unavailable_text();
                     app.as_mut().show_action_error("");
+                    app.as_mut()
+                        .set_change_password_error_kind(QString::from(""));
                     (false, text)
                 }
             },

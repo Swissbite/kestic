@@ -465,6 +465,13 @@ void run_m9_478_kit_reminder_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m19_844_update_password_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 int verify_exclude_lint_refresh_and_fixes(QQuickWindow* w, const QString& lang);
 
 } // namespace kestic::smoke

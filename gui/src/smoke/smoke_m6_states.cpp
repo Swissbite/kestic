@@ -452,11 +452,11 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
     QObject* maint_act = lookup<QObject>(w, "runDestinationMaintenanceAction");
     QQuickItem* maint_btn = lookup(w, "runDestinationMaintenanceButton");
     QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
-    QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
+    QQuickItem* pw_row = lookup(w, "updateSavedPasswordRow");
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_act && remove_act
+    CHECK(row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_row && remove_act
         && adopt_row && kit_row && wait_until([&] {
             return detail_page->property("unlocking").toBool()
                 && row->isVisible() && ind->isVisible() && ind->property("running").toBool()
@@ -465,7 +465,7 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
                 && !maint_act->property("enabled").toBool()
                 && !maint_btn->isEnabled()
                 && !edit_act->property("enabled").toBool()
-                && !pw_act->property("enabled").toBool()
+                && !pw_row->isEnabled()
                 && !remove_act->property("enabled").toBool()
                 && !adopt_row->isEnabled() && !kit_row->isEnabled();
         }, 5000),
@@ -502,11 +502,11 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     QQuickItem* ind = lookup(w, "destUnlockingIndicator");
     QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
     QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
-    QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
+    QQuickItem* pw_row = lookup(w, "updateSavedPasswordRow");
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(banner && row && ind && unlock_act && edit_act && pw_act && remove_act
+    CHECK(banner && row && ind && unlock_act && edit_act && pw_row && remove_act
         && adopt_row && kit_row && wait_until([&] {
         return banner->isVisible() && unlock_act->property("enabled").toBool()
             && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
@@ -582,7 +582,7 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
                 && !detail->property("unlocking").toBool()
                 && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
                 && edit_act->property("enabled").toBool()
-                && pw_act->property("enabled").toBool()
+                && pw_row->isEnabled()
                 && remove_act->property("enabled").toBool()
                 && adopt_row->isEnabled() && kit_row->isEnabled();
         }, 5000), "DestinationDetailPage: switching to another destination leaked unlock busy state");

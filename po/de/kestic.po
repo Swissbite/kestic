@@ -2356,6 +2356,10 @@ msgstr ""
 "noch nicht entfernt werden. Sie können ihn unter Sicherheit entfernen."
 
 #: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Was the password changed on another computer?"
+msgstr "Wurde das Passwort auf einem anderen Computer geändert?"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
 msgid ""
 "Your recovery kit stays valid. Other computers using the old password will "
 "lose access."
@@ -2407,10 +2411,6 @@ msgstr "Backups:"
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Change Repository Password…"
 msgstr "Repo-Passwort ändern…"
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Change the backup password in this destination"
-msgstr "Backup-Passwort in diesem Ziel ändern"
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Clean up:"
@@ -2521,6 +2521,10 @@ msgid "Security"
 msgstr "Sicherheit"
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Set a new password. Other computers will need it too."
+msgstr "Ein neues Passwort festlegen. Andere Computer brauchen es dann auch."
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Shell environment copied to clipboard"
 msgstr "Shell-Umgebung in die Zwischenablage kopiert"
 
@@ -2534,6 +2538,10 @@ msgid ""
 msgstr ""
 "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im "
 "Repository."
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "The password was changed on another computer."
+msgstr "Das Passwort wurde auf einem anderen Computer geändert."
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "The saved password does not match this destination."
@@ -3762,6 +3770,16 @@ msgstr ""
 #: gui/src/destination/UpdatePasswordDialog.qml
 msgid "Update Saved Password"
 msgstr "Gespeichertes Passwort aktualisieren"
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid ""
+"Updates the password Kestic has saved for ‘%1’, for example if it was "
+"changed on another computer. The password of the destination itself is not "
+"changed by this."
+msgstr ""
+"Aktualisiert das in Kestic für „%1“ gespeicherte Passwort, etwa wenn es auf "
+"einem anderen Computer geändert wurde. Das Passwort des Ziels selbst wird "
+"dadurch nicht geändert."
 
 #: gui/src/destination/UpdatePasswordDialog.qml
 msgid "Verify and Save"

@@ -105,6 +105,7 @@ pub struct KesticAppRust {
     pub(super) connection_test_ok: bool,
     pub(super) connection_test_message: QString,
     pub(super) connection_test_error_kind: QString,
+    pub(super) change_password_error_kind: QString,
     pub(super) connection_test_note: QString,
     /// `HostKeyDto` as JSON when the last connection test reported `unknown_host_key`, else
     /// empty.

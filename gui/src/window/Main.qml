@@ -364,10 +364,20 @@ Kirigami.ApplicationWindow {
         handleUrlOpenResult(GuiHelpers.openHelpForConnectionTest(code));
     }
 
+    signal savedPasswordUpdated(string destId)
+
     function openUpdatePasswordDialog(destId, destName) {
         pwdDialogDestId = destId;
         pwdDialogDestName = destName;
-        dialogs.updatePasswordDialog.clearPasswordField();
+        dialogs.updatePasswordDialog.prepareToOpen();
+        dialogs.updatePasswordDialog.open();
+    }
+
+    function openUpdatePasswordDialogForMismatch(destId, destName) {
+        pwdDialogDestId = destId;
+        pwdDialogDestName = destName;
+        dialogs.updatePasswordDialog.prepareToOpen();
+        dialogs.updatePasswordDialog.mismatchHint = true;
         dialogs.updatePasswordDialog.open();
     }
 

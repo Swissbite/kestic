@@ -773,3 +773,49 @@ fn m5_09_swapped_repository_at_the_saved_address_is_refused() {
         },
     );
 }
+
+/// AC-M19-844-5 (c): in Edit Connection with *Create new repository* (`init` mode), the entered
+/// repository password initializes and opens the new repository.
+#[test]
+fn ac_m19_844_5_edit_connection_init_password_opens_new_repo() {
+    run_isolated_test(
+        "ac_m19_844_5_edit_connection_init_password_opens_new_repo",
+        "KESTIC_M19_844_5C_INNER",
+        |root| {
+            let variant = latest_variant();
+            let (daemon, _wrapper, sub) = spawn(root, &variant, "M19S844Init");
+            let dir = root.join(&sub);
+            let client = &daemon.client;
+            let repo = dir.join("repo-old");
+            let (dest, _old_pw) =
+                add_local_destination(client, &variant.bin, &repo, "Disk", |_| {});
+
+            fs::remove_dir_all(&repo).expect("remove old repo");
+            fs::create_dir_all(&repo).expect("recreate empty repo dir");
+            let new_pw = kestic_test_support::password::strong_password();
+
+            let result = client
+                .update_destination_now(&dest, "init", &new_pw, &none(), true)
+                .expect("UpdateDestination init");
+            assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
+
+            let out = restic_ok(
+                &variant.bin,
+                &repo.to_string_lossy(),
+                &new_pw,
+                &["snapshots", "--json"],
+            );
+            assert_eq!(out.trim(), "[]", "new repo opens with entered password");
+            assert_eq!(
+                isolated_secret_store()
+                    .get_secret(&dest.id, &SecretKind::Repo)
+                    .expect("read")
+                    .expect("stored")
+                    .as_bytes(),
+                new_pw.as_bytes(),
+                "entered password saved in SecretStore"
+            );
+            daemon.stop();
+        },
+    );
+}

@@ -41,7 +41,7 @@ Sie können jederzeit zerstörungsfrei überprüfen, ob Ihr offline aufbewahrtes
 Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jemand es gesehen haben könnte oder als regelmäßige Sicherheitsmaßnahme):
 
 1. Öffnen Sie **Ziele**, wählen Sie Ihr Ziel und klicken Sie unter **Sicherheit** auf **Repo-Passwort ändern…**.
-   *(Dies ändert das tatsächliche Passwort auf dem Backup-Ziel. Wenn Sie das Passwort bereits auf einem anderen Computer geändert haben und Kestic hier nur das neue Passwort mitteilen müssen, nutzen Sie stattdessen **Gespeichertes Passwort aktualisieren…** im Menü `⋮` des Ziels oder direkt auf der Übersichtskarte im Fehlerfall.)*
+   *(Dies ändert das tatsächliche Passwort auf dem Backup-Ziel. Wenn Sie das Passwort bereits auf einem anderen Computer geändert haben und Kestic hier nur das neue Passwort mitteilen müssen, nutzen Sie stattdessen **Gespeichertes Passwort aktualisieren…** direkt darüber unter **Sicherheit**.)*
 2. Geben Sie Ihr neues **Backup-Passwort** ein und klicken Sie auf **Passwort ändern**.
 3. Kestic tauscht dabei nur das Schloss an Ihrem Backup aus – wie beim Wechsel eines Türschlosses, ohne dass etwas im Inneren umgeräumt wird. Das dauert nur wenige Sekunden und verschlüsselt oder überträgt Ihre Backup-Daten **nicht** neu. Damit Sie ein Stromausfall oder Verbindungsabbruch nie aussperren kann, arbeitet Kestic in sicheren Schritten:
    - fügt den neuen Alltagsschlüssel hinzu und prüft ihn (`restic key add`),
@@ -51,7 +51,7 @@ Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jeman
 **Was gültig bleibt und was sich ändert:**
 
 - Ihr offline gespeichertes **Wiederherstellungs-Kit bleibt gültig** – sein unabhängiger Schlüssel wird nicht angerührt.
-- **Andere Computer**, die noch das alte Backup-Passwort verwenden, benötigen nach der Änderung **Gespeichertes Passwort aktualisieren…** (über das Menü `⋮` des Ziels oder die Übersichtskarte).
+- **Andere Computer**, die noch das alte Backup-Passwort verwenden, benötigen nach der Änderung **Gespeichertes Passwort aktualisieren…** (unter **Ziele → Sicherheit** oder auf der Übersichtskarte).
 - **Ausstehende Entfernung des alten Schlüssels:** Schlägt das Entfernen des alten Schlüssels fehl (etwa wegen eines kurzen Verbindungsabbruchs oder eines Servers im Append-only-Modus), ist das neue Passwort bereits aktiv, und Kestic zeigt unter **Sicherheit** ein Warnbanner mit **Alten Schlüssel entfernen**, damit Sie den Schritt später abschließen können.
 
 <h2 id="adopt-backups-on-a-new-computer">Backups auf einem neuen Computer übernehmen</h2>
