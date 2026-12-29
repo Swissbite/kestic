@@ -41,7 +41,7 @@ You can verify at any time that your offline recovery kit is readable and still 
 If you want to change your everyday **Backup password** (for example, because you think someone might have seen it or as a routine security precaution):
 
 1. Open **Destinations**, select your destination, and under **Security** click **Change Repository Password…**.
-   *(This changes the actual password on the backup destination. If you already changed the password on another computer and just need to tell Kestic the new one, use **Update Saved Password…** in the `⋮` menu instead.)*
+   *(This changes the actual password on the backup destination. If you already changed the password on another computer and just need to tell Kestic the new one, use **Update Saved Password…** right above it under **Security** instead.)*
 2. Enter your new **Backup password** and click **Change Password**.
 3. Kestic only swaps out the lock on your backup — like changing the lock on a safe without moving anything inside. It takes just a few seconds and does **not** re-encrypt or re-upload your backup data. It works in safe steps so a power cut or network drop cannot lock you out:
    - adds and verifies the new everyday key (`restic key add`),
@@ -51,7 +51,7 @@ If you want to change your everyday **Backup password** (for example, because yo
 **What stays valid and what changes:**
 
 - Your offline **Recovery kit stays valid** — its independent key is never touched.
-- **Other computers** that connect to the same repository with the old everyday password will need **Update Saved Password…** after you change it.
+- **Other computers** that connect to the same repository with the old everyday password will need **Update Saved Password…** (under **Destinations → Security**) after you change it.
 - **Pending old-key removal:** If removing the old key fails (for example, due to a temporary disconnect or a server set to block deletions in append-only mode), the new password is already active and Kestic shows a warning banner under **Security** with a **Remove Old Key** button so you can finish cleanup once the issue is resolved.
 
 <h2 id="adopt-backups-on-a-new-computer">Take over backups on a new computer</h2>

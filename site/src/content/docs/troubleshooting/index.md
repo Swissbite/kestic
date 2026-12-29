@@ -19,7 +19,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or Destination detail / `⋮` menu).
+- Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or under **Destinations → Security**).
 - Enter the current **Backup password** and click **Verify and Save**. Kestic verifies the password against the repository before updating KWallet. *(This updates only the password Kestic remembers; to change the actual password on the backup repository, use **Change Repository Password…** under **Destinations → Security** once unlocked.)*
 - **Lost your everyday Backup password?** Do not use **Update Saved Password…** with your recovery passphrase. Instead:
   1. Remove the affected backups (**Remove from Kestic…**) and destination (**Remove Destination…**) from Kestic — your stored snapshots are not touched.

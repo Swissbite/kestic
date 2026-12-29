@@ -367,7 +367,7 @@ Kirigami.ApplicationWindow {
     function openUpdatePasswordDialog(destId, destName) {
         pwdDialogDestId = destId;
         pwdDialogDestName = destName;
-        dialogs.updatePasswordDialog.clearPasswordField();
+        dialogs.updatePasswordDialog.prepareToOpen();
         dialogs.updatePasswordDialog.open();
     }
 

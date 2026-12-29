@@ -2251,6 +2251,10 @@ msgid ""
 msgstr ""
 
 #: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Was the password changed on another computer?"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
 msgid ""
 "Your recovery kit stays valid. Other computers using the old password will "
 "lose access."
@@ -2293,10 +2297,6 @@ msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Change Repository Password…"
-msgstr ""
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Change the backup password in this destination"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -2406,6 +2406,10 @@ msgid "Security"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Set a new password. Other computers will need it too."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Shell environment copied to clipboard"
 msgstr ""
 
@@ -2416,6 +2420,10 @@ msgstr ""
 #: gui/src/destination/DestinationDetailPage.qml
 msgid ""
 "The new password is active, but the old key (%1) is still in the repository."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "The password was changed on another computer."
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -3565,6 +3573,13 @@ msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml
 msgid "Update Saved Password"
+msgstr ""
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid ""
+"Updates the password Kestic has saved for ‘%1’, for example if it was "
+"changed on another computer. The password of the destination itself is not "
+"changed by this."
 msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml

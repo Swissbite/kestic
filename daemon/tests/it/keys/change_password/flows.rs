@@ -898,3 +898,108 @@ fn verify_read_only_refusals(root: &Path, variant: &ResticVariant, sub: &str, ri
         ro_daemon.stop();
     }
 }
+
+/// AC-M19-844-2 (a)–(c): after the repository password was changed on another computer,
+/// `UpdateDestinationPassword` verifies and saves the new password, clears `password_rejected`,
+/// allows the next backup to succeed, and leaves repository keys unchanged.
+#[test]
+fn ac_m19_844_2_update_saved_password_after_remote_change() {
+    run_isolated_test(
+        "ac_m19_844_2_update_saved_password_after_remote_change",
+        "KESTIC_M19_844_2_INNER",
+        |root| {
+            let variant = latest_variant();
+            let sub = variant.sub("m19_844_2");
+            let bus = variant.bus_name("M19S844RemoteChange");
+            let rig = Rig::start(root, &sub, &bus, &variant.bin, true);
+            let src = rig.work.join("src");
+            fs::create_dir_all(&src).expect("src dir");
+            fs::write(src.join("file.txt"), "hello").expect("src file");
+            let backup_id = common::fixtures::add_folder_backup(
+                &rig.daemon.client,
+                &src,
+                &rig.dest.id,
+                "Docs",
+                |_| {},
+            )
+            .id;
+            wait_daemon_idle(&rig.daemon.client, "before remote change");
+
+            // Simulate another computer changing the repository password (add new key, remove old).
+            let old_keys = repo_keys(&variant.bin, &rig.repo, &rig.password, &rig.work);
+            let old_id = old_keys.current().id.as_str().to_owned();
+            let new_pw = strong_password();
+            add_test_key(&rig.repo, &rig.password, &new_pw, None);
+            let rm_status = Command::new(&variant.bin)
+                .args([
+                    "-r",
+                    &rig.repo.to_string_lossy(),
+                    "--no-cache",
+                    "key",
+                    "remove",
+                    &old_id,
+                ])
+                .env("RESTIC_PASSWORD", &new_pw)
+                .env_remove("RESTIC_PASSWORD_COMMAND")
+                .status()
+                .expect("key remove");
+            assert!(rm_status.success(), "remote key remove failed");
+
+            // A backup run fails with WrongPassword and marks `password_rejected`.
+            rig.daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("start_backup");
+            wait_until_within(
+                Duration::from_secs(20),
+                "password_rejected after remote change",
+                || {
+                    rig.daemon.client.get_state().is_ok_and(|s| {
+                        s.destinations
+                            .iter()
+                            .any(|d| d.destination.id.as_str() == rig.id() && d.password_rejected)
+                    })
+                },
+            );
+
+            let keys_before = rig.sorted_key_ids(&new_pw);
+            rig.daemon
+                .client
+                .update_destination_password(rig.id(), &new_pw)
+                .expect("update_destination_password");
+
+            // (a) Checked and saved in SecretStore.
+            assert_eq!(
+                stored_repo_password(rig.id()).as_deref(),
+                Some(new_pw.as_str()),
+                "AC-M19-844-2 (a): new password saved in SecretStore"
+            );
+
+            // (b) Next backup succeeds and clears `password_rejected`.
+            let next_run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("next start_backup");
+            wait_backup_ok(&rig.daemon, &next_run_id);
+            let status_after = rig.daemon.client.get_state().expect("state after backup");
+            let dest_after = status_after
+                .destinations
+                .iter()
+                .find(|d| d.destination.id.as_str() == rig.id())
+                .expect("dest");
+            assert!(
+                !dest_after.password_rejected,
+                "AC-M19-844-2 (b): password_rejected cleared after succeeding backup"
+            );
+
+            // (c) Keys in the repository remain unchanged.
+            assert_eq!(
+                rig.sorted_key_ids(&new_pw),
+                keys_before,
+                "AC-M19-844-2 (c): repository keys unchanged"
+            );
+            rig.daemon.stop();
+        },
+    );
+}

@@ -27,6 +27,7 @@ Kirigami.Dialog {
     property bool hasRecoveryKit: false
     property bool busy: false
     property string errorText: ""
+    property bool storedPasswordWrong: false
     property string partialWarning: ""
     property int pendingRequest: -1
 
@@ -53,15 +54,30 @@ Kirigami.Dialog {
         hasRecoveryKit = Boolean(hasKit);
         busy = false;
         errorText = "";
+        storedPasswordWrong = false;
+        appBackend.change_password_error_kind = "";
         partialWarning = "";
         clearFields();
         open();
+    }
+
+    function switchToUpdateSavedPassword() {
+        var id = dialog.destId;
+        var name = dialog.destName;
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+        dialog.close();
+        dialog.rootWindow.openUpdatePasswordDialog(id, name);
     }
 
     function submit() {
         if (!canSubmit || pendingRequest !== -1) return;
         busy = true;
         errorText = "";
+        storedPasswordWrong = false;
+        appBackend.change_password_error_kind = "";
         partialWarning = "";
         var request = dialog.appBackend.changeRepositoryPassword(dialog.destId, newPasswordField.text);
         pendingRequest = request;
@@ -77,13 +93,24 @@ Kirigami.Dialog {
                 dialog.partialWarning = i18n("The new password is active and saved, but the old key could not be removed yet. You can remove it under Security.");
             } else {
                 dialog.errorText = answer;
+                dialog.storedPasswordWrong = (dialog.appBackend.change_password_error_kind === "stored_password_wrong");
             }
         });
     }
 
     onOpened: newPasswordField.forceActiveFocus(Qt.TabFocusReason)
-    onRejected: if (!dialog.busy) dialog.clearFields()
-    onClosed: dialog.clearFields()
+    onRejected: if (!dialog.busy) {
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+    }
+    onClosed: {
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+    }
     Component.onDestruction: {
         dialog.rootWindow.forgetPendingCall(dialog.pendingRequest);
         dialog.clearFields();
@@ -140,12 +167,48 @@ Kirigami.Dialog {
                 : i18n("Other computers using the old password will lose access.")
         }
 
+        GridLayout {
+            objectName: "changeRepoPasswordUpdateSavedHint"
+            Layout.fillWidth: true
+            visible: dialog.partialWarning === ""
+            columns: dialog.rootWindow.narrowMode ? 1 : 2
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: i18n("Was the password changed on another computer?")
+            }
+
+            Controls.Button {
+                objectName: "changeRepoPasswordUpdateSavedButton"
+                icon.name: "dialog-password-symbolic"
+                text: GuiHelpers.recoveryActionLabel("update_stored_password")
+                Accessible.name: text
+                enabled: !dialog.busy && dialog.appBackend.blocking_kind === ""
+                onClicked: dialog.switchToUpdateSavedPassword()
+            }
+        }
+
         LiteralMessage {
             objectName: "changeRepoPasswordError"
             Layout.fillWidth: true
             visible: dialog.errorText !== ""
             type: Kirigami.MessageType.Error
+            breakSentences: true
             plainText: dialog.errorText
+            actions: [
+                Kirigami.Action {
+                    objectName: "changeRepoPasswordErrorUpdateSavedAction"
+                    icon.name: "dialog-password-symbolic"
+                    text: GuiHelpers.recoveryActionLabel("update_stored_password")
+                    visible: dialog.storedPasswordWrong
+                    enabled: dialog.storedPasswordWrong && !dialog.busy && dialog.appBackend.blocking_kind === ""
+                    onTriggered: dialog.switchToUpdateSavedPassword()
+                }
+            ]
         }
 
         LiteralMessage {

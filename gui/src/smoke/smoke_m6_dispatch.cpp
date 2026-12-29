@@ -118,6 +118,9 @@ void run_m6_smoke_scenario(
         { "m15-787-tooltip", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m15_787_tooltip_scene(w, b, warn, out, l);
         } },
+        { "m19-844-update-password", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m19_844_update_password_scene(w, b, warn, out, l);
+        } },
         { "m8-s555-unreachable-refresh", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s555_unreachable_refresh_scene(w, b, warn, out, l);
         } },

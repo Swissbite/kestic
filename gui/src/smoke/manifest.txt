@@ -65,3 +65,4 @@ src/smoke/smoke_layout_invariants.cpp
 src/smoke/smoke_m8_layout_sweep.cpp
 src/smoke/smoke_m15_747.cpp
 src/smoke/smoke_m9_s708.cpp
+src/smoke/smoke_m19_update_password.cpp

@@ -278,14 +278,8 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
     CHECK(wait_until([&] {
         finish_incubation(w);
-        return !pages_moving(w) && m3::count_visible(w, "destEditRepoPasswordField") == 1;
+        return !pages_moving(w) && m3::count_visible(w, "destEditUpdatePasswordButton") == 1;
     }, 3000), "the edit page did not open");
-    QObject* save = lookup<QObject>(w, "saveDestinationAction");
-    QObject* edit_page = lookup<QObject>(w, "destinationEditPage");
-    QObject* edit_draft = edit_page ? edit_page->property("draft").value<QObject*>() : nullptr;
-    CHECK(edit_draft != nullptr, "the edit page has no draft");
-    CHECK_RC(check_password_relaxed(w, "destEditRepoPasswordField", "destEditRepoPasswordRuleError", save,
-        edit_draft));
     CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-edit-")));
 
     call(w, "openUpdatePasswordDialog", { dest_id, QStringLiteral("NAS") });

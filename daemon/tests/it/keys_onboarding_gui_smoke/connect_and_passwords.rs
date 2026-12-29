@@ -870,3 +870,93 @@ fn ac_m7_386_7_gui_change_repo_password_dialog_and_screenshots() {
         },
     );
 }
+
+#[test]
+fn ac_m19_844_gui_update_saved_password_flows() {
+    run_isolated_test(
+        "ac_m19_844_gui_update_saved_password_flows",
+        "KESTIC_M19_844_GUI_INNER",
+        |root| {
+            let variant = restic_variants_latest().into_iter().next().expect("restic");
+            let work = root.join("gui-844");
+            fs::create_dir_all(&work).expect("work");
+            let wrapper = write_gui_smoke_restic(&work, &variant.bin);
+            let bus = "net.daester.KesticM19S844Gui";
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request("gui", bus, &wrapper));
+
+            let repo_main = work.join("repo-main");
+            let (dest_main, _pw_main) =
+                add_local_destination(&daemon.client, &variant.bin, &repo_main, "NAS-Main", |_| {});
+            let repo_ro = work.join("repo-ro");
+            let (dest_ro, _) =
+                add_local_destination(&daemon.client, &variant.bin, &repo_ro, "Archive-RO", |_| {});
+            let repo_env = work.join("repo-env");
+            let (dest_env, _) = add_local_destination(
+                &daemon.client,
+                &variant.bin,
+                &repo_env,
+                "Legacy-Env",
+                |_| {},
+            );
+            let dest_rej = add_rejected_destination(&daemon, &variant.bin, &work);
+
+            let cfg_path = daemon.config_path.clone();
+            daemon.stop();
+
+            let mut cfg = load_config(&cfg_path).expect("cfg");
+            for d in &mut cfg.destinations {
+                if d.id == dest_ro.id {
+                    d.read_only = true;
+                }
+                if d.id == dest_env.id {
+                    d.password_via_env = true;
+                }
+            }
+            save_config(&cfg_path, &cfg).expect("save flags");
+
+            let bus2 = "net.daester.KesticM19S844GuiRun";
+            let daemon = spawn_test_daemon(root, TestDaemonOpts::on_request("gui", bus2, &wrapper));
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let iso = IsolatedEnv::adopt(root);
+            let smoke = SmokeContext {
+                kestic_bin: &find_kestic_binary(),
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            let new_pw = strong_password();
+
+            smoke.run_with_env(
+                "m19-844-update-password",
+                "wide",
+                "en",
+                "target/smoke-artifacts/m19-844-wide-en.png",
+                &["--bus-name", bus2, "--no-autostart"],
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", dest_main.id.as_str()),
+                    ("KESTIC_SMOKE_RO_DEST_ID", dest_ro.id.as_str()),
+                    ("KESTIC_SMOKE_ENV_DEST_ID", dest_env.id.as_str()),
+                    ("KESTIC_SMOKE_REJ_DEST_ID", dest_rej.id.as_str()),
+                    ("KESTIC_SMOKE_NEW_PW", &new_pw),
+                ],
+            );
+
+            smoke.run_with_env(
+                "m19-844-update-password",
+                "narrow",
+                "de",
+                "target/smoke-artifacts/m19-844-narrow-de.png",
+                &["--bus-name", bus2, "--no-autostart"],
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", dest_main.id.as_str()),
+                    ("KESTIC_SMOKE_RO_DEST_ID", dest_ro.id.as_str()),
+                    ("KESTIC_SMOKE_ENV_DEST_ID", dest_env.id.as_str()),
+                    ("KESTIC_SMOKE_REJ_DEST_ID", dest_rej.id.as_str()),
+                    ("KESTIC_SMOKE_NEW_PW", &new_pw),
+                ],
+            );
+
+            daemon.stop();
+        },
+    );
+}

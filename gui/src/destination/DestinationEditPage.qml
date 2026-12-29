@@ -159,5 +159,9 @@ EditorPage {
         editing: true
         setupModes: ["connect", "init"]
         onAddAsNewRequested: rootWindow.openAddDestinationWizardWith(destDraft.prefillData())
+        onUpdateSavedPasswordRequested: rootWindow.openUpdatePasswordDialog(
+            destinationId,
+            destDraft.name.trim() !== "" ? destDraft.name.trim() : (initialData ? initialData.name : "")
+        )
     }
 }

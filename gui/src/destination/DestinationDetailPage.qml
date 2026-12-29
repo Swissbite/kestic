@@ -203,14 +203,6 @@ ActionScrollablePage {
             onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
         },
         Kirigami.Action {
-            objectName: "destUpdatePasswordAction"
-            icon.name: "dialog-password-symbolic"
-            text: GuiHelpers.recoveryActionLabel("update_stored_password")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind === ""
-            onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
-        },
-        Kirigami.Action {
             objectName: "destShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
@@ -554,6 +546,72 @@ ActionScrollablePage {
         }
 
         Controls.ItemDelegate {
+            id: updateSavedPasswordRow
+            objectName: "updateSavedPasswordRow"
+            Layout.fillWidth: true
+            activeFocusOnTab: true
+            readonly property bool shownSelected: highlighted || down
+            text: GuiHelpers.recoveryActionLabel("update_stored_password")
+            Accessible.name: text
+            Accessible.description: i18n("The password was changed on another computer.")
+            enabled: currentData !== null
+                && !page.unlocking
+                && appBackend.blocking_kind === ""
+            onClicked: if (currentData) {
+                rootWindow.openUpdatePasswordDialog(destinationId, currentData.name);
+            }
+
+            FocusRing {
+                target: updateSavedPasswordRow
+            }
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "dialog-password-symbolic"
+                    selected: updateSavedPasswordRow.shownSelected
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        textFormat: Text.PlainText
+                        text: updateSavedPasswordRow.text
+                        color: updateSavedPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Controls.Label {
+                        objectName: "updateSavedPasswordSubtitle"
+                        textFormat: Text.PlainText
+                        text: i18n("The password was changed on another computer.")
+                        font: Kirigami.Theme.smallFont
+                        opacity: updateSavedPasswordRow.shownSelected ? 1.0 : 0.75
+                        color: updateSavedPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
+
+        Controls.Label {
+            objectName: "updateSavedPasswordReasonLabel"
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            visible: currentData !== null
+                && (appBackend.blocking_kind !== "" || page.unlocking)
+            text: !currentData
+                ? ""
+                : appBackend.blocking_kind !== ""
+                    ? appBackend.blocking_message
+                    : i18n("Wait until unlocking finishes.")
+        }
+
+        Controls.ItemDelegate {
             id: changeRepoPasswordRow
             objectName: "changeRepoPasswordRow"
             Layout.fillWidth: true
@@ -561,7 +619,7 @@ ActionScrollablePage {
             readonly property bool shownSelected: highlighted || down
             text: i18n("Change Repository Password…")
             Accessible.name: text
-            Accessible.description: i18n("Change the backup password in this destination")
+            Accessible.description: i18n("Set a new password. Other computers will need it too.")
             enabled: currentData !== null
                 && !currentData.readOnly
                 && !currentData.passwordViaEnv
@@ -585,12 +643,26 @@ ActionScrollablePage {
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
-                Controls.Label {
-                    textFormat: Text.PlainText
-                    text: changeRepoPasswordRow.text
-                    color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                    elide: Text.ElideRight
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        textFormat: Text.PlainText
+                        text: changeRepoPasswordRow.text
+                        color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Controls.Label {
+                        objectName: "changeRepoPasswordSubtitle"
+                        textFormat: Text.PlainText
+                        text: i18n("Set a new password. Other computers will need it too.")
+                        font: Kirigami.Theme.smallFont
+                        opacity: changeRepoPasswordRow.shownSelected ? 1.0 : 0.75
+                        color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }
