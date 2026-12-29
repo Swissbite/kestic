@@ -974,11 +974,9 @@ fn ac_m19_844_gui_update_saved_password_flows() {
                 "target/smoke-artifacts/m19-844-wide-en.png",
                 "target/smoke-artifacts/m19-844-security-wide-en.png",
                 "target/smoke-artifacts/m19-844-change-pw-error-wide-en.png",
-                "target/smoke-artifacts/m19-844-edit-connect-wide-en.png",
                 "target/smoke-artifacts/m19-844-narrow-de.png",
                 "target/smoke-artifacts/m19-844-security-narrow-de.png",
                 "target/smoke-artifacts/m19-844-change-pw-error-narrow-de.png",
-                "target/smoke-artifacts/m19-844-edit-connect-narrow-de.png",
             ] {
                 assert!(
                     workspace_root.join(path).exists(),

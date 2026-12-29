@@ -282,6 +282,23 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     }, 3000), "the edit page did not open");
     CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-edit-")));
 
+    // In init mode, Edit Connection shows destEditRepoPasswordField with password-rule validation.
+    QQuickItem* mode_combo = lookup(w, "destEditSetupModeCombo");
+    QObject* save = lookup<QObject>(w, "saveDestinationAction");
+    QObject* edit_page = lookup<QObject>(w, "destinationEditPage");
+    QObject* backend = edit_page ? edit_page->property("appBackend").value<QObject*>() : nullptr;
+    QObject* edit_draft = edit_page ? edit_page->property("draft").value<QObject*>() : nullptr;
+    CHECK(backend != nullptr && mode_combo != nullptr && edit_draft != nullptr,
+        "the edit page has no backend, mode combo, or draft");
+    backend->setProperty("expert_mode", true);
+    mode_combo->setProperty("currentIndex", 1);
+    CHECK(QMetaObject::invokeMethod(mode_combo, "activated", Q_ARG(int, 1)),
+        "invoke destEditSetupModeCombo.activated(1)");
+    CHECK(wait_until([&] { return m3::count_visible(w, "destEditRepoPasswordField") == 1; }, 3000),
+        "the edit page did not show destEditRepoPasswordField in init mode");
+    CHECK_RC(check_password_rule(w, "destEditRepoPasswordField", "destEditRepoPasswordRuleError", save,
+        nullptr, message, true, edit_draft));
+
     call(w, "openUpdatePasswordDialog", { dest_id, QStringLiteral("NAS") });
     QObject* dialog = lookup<QObject>(w, "updatePasswordDialog");
     CHECK(dialog != nullptr && wait_until([&] { return is_open(dialog); }, 2000), "«Update Saved Password» did not open");

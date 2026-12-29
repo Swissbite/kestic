@@ -19,6 +19,9 @@ Kirigami.Dialog {
         ? Controls.Popup.NoAutoClose
         : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnReleaseOutside)
     padding: Kirigami.Units.largeSpacing
+    // Centred by its content height: positioning the popup may adjust `height`, which the
+    // default binding of `y` reads.
+    y: parent ? Math.max(0, Math.round((parent.height - implicitHeight) / 2)) : 0
 
     required property var rootWindow
     required property var appBackend

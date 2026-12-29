@@ -215,7 +215,7 @@ public:
 
     void focus_in(QQuickItem* item) {
         QObject* popup = popup_containing(item);
-        if (!popup) {
+        if (!popup && takes_tab_focus(item)) {
             last_handoff_ = {};
         }
         if (popup && popup->inherits("QQuickDialog") && !open_.contains(popup)) {
@@ -242,7 +242,7 @@ private:
         QObject* last_popup = last_ ? popup_containing(last_) : nullptr;
         const bool from_other_dialog = last_popup && last_popup != dialog;
         const bool from_fallback_focus = !last_ || !last_->isVisible() || !takes_tab_focus(last_);
-        if (from_other_dialog || from_fallback_focus) {
+        if (!opener.menu_button && from_fallback_focus) {
             if (from_other_dialog && open_.contains(last_popup)) {
                 const Opener& prev = open_.value(last_popup);
                 opener.item = prev.item;
@@ -312,17 +312,22 @@ private:
     }
 
     void leave(const QPointer<QObject>& dialog, const Opener& opener, const QPointer<QQuickItem>& root) const {
-        if (!root || !open_.isEmpty()) {
+        if (!root) {
             return;
         }
         QQuickWindow* win = root->window();
         QObject* top = win ? topmost_open_popup(win) : nullptr;
-        if (top && top != dialog.data()) {
-            return;
-        }
         QQuickItem* target = opener.item;
         if (!target || !target->isVisible() || !target->isEnabled()) {
             target = opener.menu_button;
+        }
+        if (top && top != dialog.data()) {
+            // A nested dialog only restores focus when its opener lives inside the still-open top popup.
+            if (!target || popup_containing(target) != top) {
+                return;
+            }
+        } else if (!open_.isEmpty()) {
+            return;
         }
         QQuickItem* now = win ? win->activeFocusItem() : nullptr;
         // A control the user or the page focused after the dialog keeps the focus.

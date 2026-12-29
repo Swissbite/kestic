@@ -268,6 +268,7 @@ ActionScrollablePage {
             text: i18n("The saved password does not match this destination.")
             actions: [
                 Kirigami.Action {
+                    objectName: "destPasswordRejectedUpdateAction"
                     text: GuiHelpers.recoveryActionLabel("update_stored_password")
                     enabled: !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
