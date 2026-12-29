@@ -871,15 +871,18 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
     assert_eq!(due_icon, "drive-removable-media");
     assert_eq!(due_color, "text");
 
-    // AC-M19-876-3: UUID mismatch (`uuid_mismatch = true`) on OnConnect must NOT be masked as calm info.
+    // AC-M19-876-3: UUID mismatch (`uuid_mismatch = true`) on OnConnect must NOT be masked as calm info,
+    // even when `has_problem = false` (proving the GUI no longer guesses from `has_problem`).
     dest_summary.uuid_mismatch = true;
-    dest_summary.has_problem = true;
-    let (_prob_text, prob_icon, prob_color) =
+    dest_summary.has_problem = false;
+    let (prob_text, prob_icon, prob_color) =
         format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(prob_text, "Destination unreachable");
+    assert_eq!(prob_icon, "state-error");
     assert_eq!(prob_color, "negative");
-    assert_ne!(prob_icon, "state-information");
-    let (_dest_prob_text, dest_prob_icon, dest_prob_color) =
+    let (dest_prob_text, dest_prob_icon, dest_prob_color) =
         format_destination_status(&dest_summary, NOW);
+    assert_eq!(dest_prob_text, "Destination unreachable");
     assert_eq!(dest_prob_icon, "network-disconnect");
     assert_eq!(dest_prob_color, "negative");
 
@@ -891,14 +894,16 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
     };
     daily_summary.pending_primary_code =
         Some(kestic_i18n::codes::PendingReasonCode::DestinationUnreachable);
-    let (_daily_text, daily_icon, daily_color) =
+    let (daily_text, daily_icon, daily_color) =
         format_backup_status_with_destination(&daily_summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(daily_text, "Destination unreachable");
     assert_eq!(daily_icon, "state-error");
     assert_eq!(daily_color, "negative");
 
     // Unrelated `has_problem = true` (e.g. failed maintenance) without `uuid_mismatch` while
     // unplugged keeps calm unplugged status on both destination and backup.
     dest_summary.uuid_mismatch = false;
+    dest_summary.has_problem = true;
     let clock = kestic_core::clock::FakeClock::new(NOW);
     let mut maint_run = Run::new_maintenance(&clock, backup.destination_id).expect("maint run");
     maint_run

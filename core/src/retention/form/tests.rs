@@ -315,6 +315,16 @@ fn ac_m19_876_1_untagged_retention_presets_and_form() {
         UntaggedRetentionPreset::Standard,
         "(b) unknown falls back to standard in combo"
     );
+    let legacy_last_5 = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(5)),
+        keep_weekly: Some(KeepCount::Count(2)),
+        ..RetentionPolicy::empty()
+    };
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&legacy_last_5),
+        UntaggedRetentionPreset::Last5,
+        "(b) non-exact legacy policy with keep_last=5 and no keep_daily recognises as Last5"
+    );
 
     // Preserving custom saved policy when preset_changed is false, and updating when changed.
     let saved = UntaggedRetentionConfig {
@@ -342,4 +352,20 @@ fn ac_m19_876_1_untagged_retention_presets_and_form() {
     let switched_state = switched.state(&saved);
     assert!(switched_state.dirty, "(b) changing preset is dirty");
     assert_eq!(switched_state.config.policy, RetentionPolicy::economical());
+
+    // Reverting standard -> economical -> standard stays clean.
+    let saved_standard = UntaggedRetentionConfig {
+        enabled: true,
+        tag_filter: None,
+        policy: RetentionPolicy::standard(),
+    };
+    let mut reverted = UntaggedRetentionForm::from_config(&saved_standard);
+    reverted.preset = UntaggedRetentionPreset::Economical;
+    reverted.preset_changed = true;
+    assert!(reverted.state(&saved_standard).dirty);
+    reverted.preset = UntaggedRetentionPreset::Standard;
+    assert!(
+        !reverted.state(&saved_standard).dirty,
+        "(b) reverting back to standard is clean"
+    );
 }
