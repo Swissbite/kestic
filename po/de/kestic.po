@@ -2368,6 +2368,14 @@ msgid "%1 · %2 · %3"
 msgstr "%1 · %2 · %3"
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid ""
+"An interrupted run has locked the destination ‘%1’. While the lock remains, "
+"no backups are possible."
+msgstr ""
+"Ein abgebrochener Lauf hat das Ziel „%1“ gesperrt. Solange die Sperre "
+"besteht, sind keine Backups möglich."
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 "Ein unterbrochener Lauf hat eine Repository-Sperre auf diesem Ziel "
@@ -2460,6 +2468,14 @@ msgstr "Wiederherstellungs-Kit · Key-ID %1"
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Recovery kit · created on %1"
 msgstr "Wiederherstellungs-Kit · erzeugt am %1"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock"
+msgstr "Sperre aufheben"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock?"
+msgstr "Sperre aufheben?"
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Remove Destination…"
@@ -7050,12 +7066,12 @@ msgid "choose ‘Configure restic Source…’"
 msgstr "„restic-Quelle konfigurieren…“ wählen"
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’"
-msgstr "„Entsperren…“ wählen"
+msgid "choose ‘Release Lock…’ on the destination"
+msgstr "beim Ziel „Sperre aufheben…“ wählen"
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’ on the destination"
-msgstr "beim Ziel „Entsperren…“ wählen"
+msgid "choose ‘Unlock…’"
+msgstr "„Entsperren…“ wählen"
 
 #: i18n/src/messages/schedule.rs
 msgid "choose ‘Update Saved Password…’ on its card"

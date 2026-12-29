@@ -2274,6 +2274,12 @@ msgid "%1 · %2 · %3"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid ""
+"An interrupted run has locked the destination ‘%1’. While the lock remains, "
+"no backups are possible."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 
@@ -2361,6 +2367,14 @@ msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Recovery kit · created on %1"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock?"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -6710,11 +6724,11 @@ msgid "choose ‘Configure restic Source…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’"
+msgid "choose ‘Release Lock…’ on the destination"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’ on the destination"
+msgid "choose ‘Unlock…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs

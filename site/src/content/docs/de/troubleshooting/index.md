@@ -50,7 +50,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Läuft gerade ein anderes Backup oder eine Wartung, warten Sie den Abschluss ab – Kestic versucht es automatisch nach **5 Minuten**, **15 Minuten** und **60 Minuten** erneut.
-- Sind Sie sicher, dass kein anderer `restic`-Prozess auf das Repository zugreift, klicken Sie im Fehlerbanner von Backup oder Lauf auf **Sperre aufheben…** (oder im Banner für verwaiste Sperren beim Ziel auf **Entsperren…**), um die alte Sperre zu entfernen (`restic unlock`).
+- Sind Sie sicher, dass kein anderer `restic`-Prozess auf das Repository zugreift, klicken Sie im Fehlerbanner von Backup oder Lauf oder im Banner für verwaiste Sperren beim Ziel auf **Sperre aufheben…** und bestätigen Sie, um die alte Sperre zu entfernen (`restic unlock`).
 
 <h2 id="destination_unreachable">Ziel nicht erreichbar, DNS-Fehler oder Zeitüberschreitung</h2>
 

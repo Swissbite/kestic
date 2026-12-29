@@ -50,7 +50,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - If another backup or maintenance run is currently active, wait for it to finish — Kestic automatically retries after **5 minutes**, **15 minutes**, and **60 minutes**.
-- If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner (or **Unlock…** on the destination's stale-lock banner) to remove the stale lock (`restic unlock`).
+- If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner or on the destination's stale-lock banner and confirm to remove the stale lock (`restic unlock`).
 
 <h2 id="destination_unreachable">Destination unreachable, DNS failure, or timeout</h2>
 
