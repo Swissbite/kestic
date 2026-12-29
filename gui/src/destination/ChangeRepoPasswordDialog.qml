@@ -153,6 +153,16 @@ Kirigami.Dialog {
     ]
     footer: DialogFooter { dialog: dialog }
 
+    Kirigami.Action {
+        id: errorUpdateSavedAction
+        objectName: "changeRepoPasswordErrorUpdateSavedAction"
+        icon.name: "dialog-password-symbolic"
+        text: GuiHelpers.recoveryActionLabel("update_stored_password")
+        visible: dialog.storedPasswordWrong
+        enabled: dialog.storedPasswordWrong && !dialog.busy && dialog.appBackend.blocking_kind === ""
+        onTriggered: dialog.switchToUpdateSavedPassword()
+    }
+
     ColumnLayout {
         implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 20, dialog.rootWindow.width - Kirigami.Units.gridUnit * 4))
         spacing: Kirigami.Units.mediumSpacing
@@ -207,16 +217,7 @@ Kirigami.Dialog {
             type: Kirigami.MessageType.Error
             breakSentences: true
             plainText: dialog.errorText
-            actions: [
-                Kirigami.Action {
-                    objectName: "changeRepoPasswordErrorUpdateSavedAction"
-                    icon.name: "dialog-password-symbolic"
-                    text: GuiHelpers.recoveryActionLabel("update_stored_password")
-                    visible: dialog.storedPasswordWrong
-                    enabled: dialog.storedPasswordWrong && !dialog.busy && dialog.appBackend.blocking_kind === ""
-                    onTriggered: dialog.switchToUpdateSavedPassword()
-                }
-            ]
+            actions: dialog.storedPasswordWrong ? [errorUpdateSavedAction] : []
         }
 
         LiteralMessage {
