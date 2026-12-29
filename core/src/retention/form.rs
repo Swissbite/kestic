@@ -4,6 +4,7 @@
 //! The fields of the retention editor: read from a [`RetentionPolicy`], written back to one,
 //! compared with the saved policy and matched against the presets.
 
+use crate::model::UntaggedRetentionConfig;
 use crate::retention::{KeepCount, ResticDuration, RetentionPolicy, RetentionPreset};
 use serde::{Deserialize, Serialize};
 
@@ -246,6 +247,117 @@ impl RetentionForm {
             dirty: policy != *saved,
             has_rule: self.has_rule(),
             policy,
+        }
+    }
+}
+
+/// Preset choices offered for unassigned-snapshot retention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UntaggedRetentionPreset {
+    Standard,
+    Economical,
+    #[serde(rename = "last_5")]
+    Last5,
+}
+
+impl UntaggedRetentionPreset {
+    /// Policy values for this preset.
+    pub fn policy(self) -> RetentionPolicy {
+        match self {
+            Self::Standard => RetentionPreset::Standard
+                .policy()
+                .unwrap_or_else(RetentionPolicy::standard),
+            Self::Economical => RetentionPreset::Economical
+                .policy()
+                .unwrap_or_else(RetentionPolicy::economical),
+            Self::Last5 => RetentionPolicy::last_5(),
+        }
+    }
+
+    /// Recognises which preset `policy` corresponds to, falling back to [`Self::Standard`].
+    pub fn from_policy(policy: &RetentionPolicy) -> Self {
+        if *policy == RetentionPolicy::last_5()
+            || (policy.keep_last == Some(KeepCount::Count(5)) && policy.keep_daily.is_none())
+        {
+            Self::Last5
+        } else if policy.preset() == RetentionPreset::Economical
+            || (policy.keep_daily == Some(KeepCount::Count(7))
+                && policy.keep_weekly == Some(KeepCount::Count(4))
+                && policy.keep_monthly.is_none())
+        {
+            Self::Economical
+        } else {
+            Self::Standard
+        }
+    }
+}
+
+/// Editor fields for unassigned-snapshot retention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UntaggedRetentionForm {
+    pub enabled: bool,
+    pub tag_filter: String,
+    pub preset: UntaggedRetentionPreset,
+    pub preset_changed: bool,
+}
+
+impl Default for UntaggedRetentionForm {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tag_filter: String::new(),
+            preset: UntaggedRetentionPreset::Standard,
+            preset_changed: false,
+        }
+    }
+}
+
+/// Derived config and dirty state for the unassigned-snapshot retention section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UntaggedRetentionFormState {
+    pub config: UntaggedRetentionConfig,
+    pub dirty: bool,
+}
+
+impl UntaggedRetentionForm {
+    /// Builds form fields from the saved `UntaggedRetentionConfig`.
+    pub fn from_config(saved: &UntaggedRetentionConfig) -> Self {
+        Self {
+            enabled: saved.enabled,
+            tag_filter: saved.tag_filter.clone().unwrap_or_default(),
+            preset: UntaggedRetentionPreset::from_policy(&saved.policy),
+            preset_changed: false,
+        }
+    }
+
+    /// Computes the resulting config and whether it differs from `saved`.
+    pub fn state(&self, saved: &UntaggedRetentionConfig) -> UntaggedRetentionFormState {
+        let policy = if self.preset_changed {
+            self.preset.policy()
+        } else {
+            saved.policy.clone()
+        };
+        let trimmed = self.tag_filter.trim();
+        let config = UntaggedRetentionConfig {
+            enabled: self.enabled,
+            tag_filter: (!trimmed.is_empty()).then(|| trimmed.to_string()),
+            policy,
+        };
+        let saved_normalized = UntaggedRetentionConfig {
+            enabled: saved.enabled,
+            tag_filter: saved
+                .tag_filter
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            policy: saved.policy.clone(),
+        };
+        UntaggedRetentionFormState {
+            dirty: config != saved_normalized,
+            config,
         }
     }
 }

@@ -403,6 +403,31 @@ mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "untaggedRetentionFormJson"]
+        fn untagged_retention_form_json(self: &GuiHelpers, saved_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "untaggedRetentionFormState"]
+        fn untagged_retention_form_state(
+            self: &GuiHelpers,
+            form_json: &QString,
+            saved_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "runConditionsFormJson"]
+        fn run_conditions_form_json(self: &GuiHelpers, saved_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "runConditionsFormState"]
+        fn run_conditions_form_state(
+            self: &GuiHelpers,
+            form_json: &QString,
+            saved_json: &QString,
+            network_destination: bool,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "maintenancePreviewText"]
         fn maintenance_preview_text(self: &GuiHelpers, summary_json: &QString) -> QString;
 
@@ -840,6 +865,29 @@ impl qobject::GuiHelpers {
 
     fn maintenance_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
         self.rust().maintenance_form_state(form_json, saved_json)
+    }
+
+    fn untagged_retention_form_json(&self, saved_json: &QString) -> QString {
+        self.rust().untagged_retention_form_json(saved_json)
+    }
+
+    fn untagged_retention_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
+        self.rust()
+            .untagged_retention_form_state(form_json, saved_json)
+    }
+
+    fn run_conditions_form_json(&self, saved_json: &QString) -> QString {
+        self.rust().run_conditions_form_json(saved_json)
+    }
+
+    fn run_conditions_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+        network_destination: bool,
+    ) -> QString {
+        self.rust()
+            .run_conditions_form_state(form_json, saved_json, network_destination)
     }
 
     fn maintenance_preview_text(&self, summary_json: &QString) -> QString {

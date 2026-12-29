@@ -414,6 +414,9 @@ pub struct DestinationSummaryDto {
     /// active `recovery_kit_key_id`.
     #[serde(default)]
     pub recovery_kit_last_tested_at_unix: Option<i64>,
+    /// Whether a removable destination currently has a filesystem UUID mismatch at its mount point.
+    #[serde(default)]
+    pub uuid_mismatch: bool,
 }
 
 /// Result returned as JSON by `TestRecoveryKit`.
