@@ -702,14 +702,19 @@ fn probe_and_apply_removable_for_meta(
     now_unix: i64,
 ) -> Option<String> {
     let probe = probe_removable_for_run(shared, dest, now_unix)?;
-    let (notices, unreachable, notif_settings) = {
+    let (notices, unreachable, notif_settings, notif_sink) = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         let (notices, unreachable) =
             apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
-        (notices, unreachable, guard.config.notifications.clone())
+        (
+            notices,
+            unreachable,
+            guard.config.notifications.clone(),
+            Arc::clone(&guard.notification_sink),
+        )
     };
-    dispatch_uuid_mismatch_notices(notices, notif_settings);
+    dispatch_uuid_mismatch_notices(notices, notif_settings, notif_sink);
     unreachable
 }
 

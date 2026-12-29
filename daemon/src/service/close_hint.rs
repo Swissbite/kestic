@@ -6,7 +6,7 @@
 
 use super::state::DaemonCore;
 use crate::i18n::i18n;
-use crate::notifications::{KesticEvent, send_event_notification};
+use crate::notifications::KesticEvent;
 use kestic_core::sync::LockUnpoisoned;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -15,7 +15,7 @@ use std::thread;
 /// a slow notification server does not hold the daemon lock. The hint counts as shown only once
 /// the notification server took it, so a session without one does not use it up.
 pub(crate) fn window_closed(core: &Arc<Mutex<DaemonCore>>) {
-    {
+    let notif_sink = {
         let mut guard = core.lock_unpoisoned();
         if guard.close_hint_in_flight {
             return;
@@ -29,11 +29,12 @@ pub(crate) fn window_closed(core: &Arc<Mutex<DaemonCore>>) {
             }
         }
         guard.close_hint_in_flight = true;
-    }
+        Arc::clone(&guard.notification_sink)
+    };
     let core = Arc::clone(core);
     thread::spawn(move || {
         let summary = String::from(i18n("Kestic keeps backing up in the background."));
-        let sent = send_event_notification(KesticEvent::CloseHint, &summary, "");
+        let sent = notif_sink.send_event(KesticEvent::CloseHint, &summary, "");
         let mut guard = core.lock_unpoisoned();
         guard.close_hint_in_flight = false;
         if matches!(sent, Ok(id) if id != 0)
@@ -43,3 +44,6 @@ pub(crate) fn window_closed(core: &Arc<Mutex<DaemonCore>>) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

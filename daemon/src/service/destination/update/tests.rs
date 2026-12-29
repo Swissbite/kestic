@@ -806,3 +806,232 @@ fn save_update_verify_only_does_not_overwrite_newer_credentials() {
         "credentials_entered == true must persist new credentials"
     );
 }
+
+/// #840 test gap: `save_update` refuses with `AlreadyRunning` while `ejecting_destinations`
+/// contains `dest.id`, leaving config and secrets unchanged.
+#[test]
+fn save_update_refuses_while_ejecting() {
+    use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let repo_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    let store = Arc::new(InMemorySecretStore::new());
+    let cfg = DaemonRunConfig {
+        secret_store: Some(store.clone()),
+        ..isolated_run_config(dir.path())
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let dest = Destination::new("Vault", DestinationKind::Local { path: repo_dir }).expect("dest");
+    let kept_pw = kestic_test_support::password::strong_password();
+    store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Repo,
+            &SecretValue::from_str_secret(&kept_pw),
+        )
+        .expect("seed pw");
+    let mut next = core.config.clone();
+    next.add_destination(dest.clone()).expect("add dest");
+    core.persist_config(next).expect("persist config");
+    let rev = revision_of(&dest);
+    core.claims.ejecting_destinations.insert(dest.id.clone());
+
+    let mut renamed = dest.clone();
+    renamed.name = "Vault Renamed".to_string();
+    let err = save_update(
+        &mut core,
+        &dest,
+        renamed,
+        Accepted {
+            credentials: BackendCredentials::none(),
+            credentials_entered: false,
+            repository_id: None,
+            new_repository: false,
+        },
+        &rev,
+        None,
+        &PreCheckRemovableState::default(),
+    )
+    .expect_err("save_update must refuse while ejecting");
+    assert!(
+        matches!(err, KesticServiceErr::AlreadyRunning(ref msg) if msg.contains("ejected")),
+        "expected AlreadyRunning(ejected)"
+    );
+    assert_eq!(
+        core.config.destination(&dest.id).expect("dest").name,
+        "Vault",
+        "config must stay unchanged after refused save"
+    );
+    assert_eq!(
+        store
+            .get_secret(&dest.id, &SecretKind::Repo)
+            .expect("get")
+            .expect("present")
+            .as_str()
+            .expect("utf8"),
+        kept_pw.as_str(),
+        "secret store must stay unchanged after refused save"
+    );
+}
+
+type SecretHook = Box<dyn Fn() + Send + Sync>;
+
+struct HookSecretStore {
+    on_get: Mutex<Option<SecretHook>>,
+    reply: Result<Option<SecretValue>, kestic_core::secrets::SecretError>,
+}
+
+impl kestic_core::secrets::SecretStore for HookSecretStore {
+    fn set_secret(
+        &self,
+        _target_id: &DestinationId,
+        _kind: &SecretKind,
+        _value: &SecretValue,
+    ) -> Result<(), kestic_core::secrets::SecretError> {
+        Ok(())
+    }
+
+    fn get_secret(
+        &self,
+        _target_id: &DestinationId,
+        _kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, kestic_core::secrets::SecretError> {
+        if let Some(hook) = self.on_get.lock_unpoisoned().take() {
+            hook();
+        }
+        self.reply.clone()
+    }
+
+    fn delete_secret(
+        &self,
+        _target_id: &DestinationId,
+        _kind: &SecretKind,
+    ) -> Result<(), kestic_core::secrets::SecretError> {
+        Ok(())
+    }
+}
+
+fn run_unlocked_err_case(
+    dest: &Destination,
+    reply: Result<Option<SecretValue>, kestic_core::secrets::SecretError>,
+    mutation: Option<&str>,
+) -> KesticServiceErr {
+    use kestic_core::destination::input::DestinationInput;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    if let DestinationKind::Local { path } = &dest.kind {
+        std::fs::create_dir_all(path).expect("mkdir local repo");
+    }
+    let cfg = isolated_run_config(dir.path());
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let mut next = core.config.clone();
+    next.add_destination(dest.clone()).expect("add dest");
+    core.persist_config(next).expect("persist config");
+    let rev = revision_of(dest);
+    let shared = Arc::new(Mutex::new(core));
+    let dest_id = dest.id.clone();
+    let hook: Option<SecretHook> = mutation.map(|kind| {
+        let shared_h = Arc::clone(&shared);
+        let id_h = dest_id.clone();
+        let kind_s = kind.to_string();
+        Box::new(move || {
+            let mut guard = shared_h.lock_unpoisoned();
+            match kind_s.as_str() {
+                "rename" => {
+                    let mut n = guard.config.clone();
+                    n.destinations[0].name = "Concurrent Rename".to_string();
+                    guard.persist_config(n).expect("persist rename");
+                }
+                "remove" => {
+                    guard.remove_destination(id_h.as_str()).expect("remove");
+                }
+                _ => unreachable!(),
+            }
+        }) as SecretHook
+    });
+    shared.lock_unpoisoned().secret_store = Arc::new(HookSecretStore {
+        on_get: Mutex::new(hook),
+        reply,
+    });
+    let input = DestinationInput::with_id(dest.id.clone(), &dest.name, dest.kind.clone());
+    let dest_json = serde_json::to_string(&input).expect("json");
+    let repo_pw = kestic_test_support::password::strong_password();
+    update_destination_unlocked(&shared, &dest_json, "connect", &repo_pw, "{}", true, &rev)
+        .err()
+        .expect("expected update_destination_unlocked error")
+}
+
+/// #840 test gap: exercises all three `map_unlocked_check_err` call sites end-to-end through
+/// `update_destination_unlocked`:
+/// (a) `or_stored` error on `Generic` `azure:` destination,
+/// (b) `refuse_missing_credentials` error on `Generic` `azure:` destination,
+/// (c) `verify_edited_connection` error on `Local` destination.
+#[test]
+fn update_destination_unlocked_maps_all_three_unlocked_check_err_sites_to_conflict_and_not_found() {
+    use kestic_core::destination::generic::EnvVar;
+    use kestic_core::secrets::SecretError;
+
+    let azure_dest = Destination::new(
+        "AzureVault",
+        DestinationKind::Generic {
+            url: "azure:container:/path".to_string(),
+            env: vec![EnvVar {
+                name: "AZURE_ACCOUNT_KEY".to_string(),
+                secret: true,
+                value: None,
+            }],
+        },
+    )
+    .expect("azure dest");
+
+    // (a) Site 1: or_stored error -> SecretStoreLocked / Conflict / NotFound.
+    let locked = Err(SecretError::LockedOrPromptRequired("locked".to_string()));
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, locked.clone(), None),
+        KesticServiceErr::SecretStoreLocked(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, locked.clone(), Some("rename")),
+        KesticServiceErr::Conflict(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, locked, Some("remove")),
+        KesticServiceErr::NotFound(_)
+    ));
+
+    // (b) Site 2: refuse_missing_credentials error -> InvalidInput / Conflict / NotFound.
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, Ok(None), None),
+        KesticServiceErr::InvalidInput(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, Ok(None), Some("rename")),
+        KesticServiceErr::Conflict(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&azure_dest, Ok(None), Some("remove")),
+        KesticServiceErr::NotFound(_)
+    ));
+
+    // (c) Site 3: verify_edited_connection error on Local -> InvalidInput / Conflict / NotFound.
+    let local_dir = tempfile::tempdir().expect("tempdir");
+    let local_dest = Destination::new(
+        "LocalVault",
+        DestinationKind::Local {
+            path: local_dir.path().join("repo"),
+        },
+    )
+    .expect("local dest");
+    assert!(matches!(
+        run_unlocked_err_case(&local_dest, Ok(None), None),
+        KesticServiceErr::InvalidInput(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&local_dest, Ok(None), Some("rename")),
+        KesticServiceErr::Conflict(_)
+    ));
+    assert!(matches!(
+        run_unlocked_err_case(&local_dest, Ok(None), Some("remove")),
+        KesticServiceErr::NotFound(_)
+    ));
+}

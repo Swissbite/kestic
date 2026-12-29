@@ -8,9 +8,7 @@ use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr};
 use crate::monitors::LogindSleepInhibitor;
-use crate::notifications::{
-    KesticEvent, failed_backup_actions, send_configured_notification, warning_actions,
-};
+use crate::notifications::{KesticEvent, NotificationSink, failed_backup_actions, warning_actions};
 use crate::service::destination::availability::drain_queued_backups_async;
 use crate::service::error::{localized_backup_run_error, localized_failure_summary};
 use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck};
@@ -671,7 +669,7 @@ pub(super) fn finalize_backup_run_state(
     let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
     // Declared before `guard` so a panic unwind drops the mutex guard before `MetaDispatchGuard`.
     let mut recheck = None;
-    let (state_dto, notif_settings) = {
+    let (state_dto, notif_settings, notif_sink) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = outcome.detected_stale_locks {
@@ -740,14 +738,18 @@ pub(super) fn finalize_backup_run_state(
                     .remove(&ctx.dest.id);
             }
         }
-        (guard.push_tray_state(), guard.config.notifications.clone())
+        (
+            guard.push_tray_state(),
+            guard.config.notifications.clone(),
+            Arc::clone(&guard.notification_sink),
+        )
     };
 
     if let Some(inh) = logind_sleep_guard {
         inh.release();
     }
 
-    send_backup_finish_notification(ctx, run, &outcome, &notif_settings);
+    send_backup_finish_notification(ctx, run, &outcome, &notif_settings, notif_sink.as_ref());
 
     if let Some(conn) = conn_opt {
         emit_run_updated(conn, run);
@@ -764,6 +766,7 @@ fn send_backup_finish_notification(
     run: &Run,
     outcome: &BackupPostExecOutcome,
     notif_settings: &kestic_core::model::NotificationSettings,
+    notification_sink: &dyn NotificationSink,
 ) {
     let run_id = run.id();
     let fix = run_recovery_action(
@@ -778,7 +781,7 @@ fn send_backup_finish_notification(
                 .raw_detail
                 .clone()
                 .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));
-            let _ = send_configured_notification(
+            let _ = notification_sink.send_configured(
                 notif_settings,
                 KesticEvent::BackupFailed,
                 &summary,
@@ -793,7 +796,7 @@ fn send_backup_finish_notification(
                     unreadable_items: Vec::new(),
                 })
             });
-            let _ = send_configured_notification(
+            let _ = notification_sink.send_configured(
                 notif_settings,
                 KesticEvent::BackupWarning,
                 &summary,

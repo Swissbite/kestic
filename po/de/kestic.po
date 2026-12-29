@@ -7691,6 +7691,10 @@ msgid "%1 backups overdue"
 msgstr "%1 Backups überfällig"
 
 #: i18n/src/messages/status.rs
+msgid "%1 destinations have a problem"
+msgstr "%1 Ziele haben ein Problem"
+
+#: i18n/src/messages/status.rs
 msgid "%1 error"
 msgid_plural "%1 errors"
 msgstr[0] "%1 Fehler"
@@ -7759,6 +7763,10 @@ msgstr "1 Backup überfällig"
 #: i18n/src/messages/status.rs
 msgid "1 backup waiting"
 msgstr "1 Backup wartet"
+
+#: i18n/src/messages/status.rs
+msgid "1 destination has a problem"
+msgstr "1 Ziel hat ein Problem"
 
 #: i18n/src/messages/status.rs
 msgid "3 Hours"

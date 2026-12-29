@@ -880,6 +880,7 @@ fn save_update_clears_stale_unplugged_availability_when_becoming_non_removable()
         guard.probes.dest_uuid_mismatch.remove(&d.id);
         guard.probes.dest_uuid_mismatch_found.remove(&d.id);
         guard.probes.removable_connected.insert(d.id.clone(), false);
+        guard.probes.removable_reprobe_pending.insert(d.id.clone());
         guard.probes.record_dest_availability(
             d.id.clone(),
             avail_dto(&d.id, false, Some("removable drive not connected"), 100),
@@ -906,6 +907,7 @@ fn save_update_clears_stale_unplugged_availability_when_becoming_non_removable()
         let saved = guard.config.destination(&dest.id).expect("saved a");
         assert!(!saved.is_removable);
         assert!(!guard.probes.removable_connected.contains_key(&dest.id));
+        assert!(!guard.probes.removable_reprobe_pending.contains(&dest.id));
         assert!(!guard.probes.dest_availability.contains_key(&dest.id));
         assert!(guard.probes.dest_availability_seq(&dest.id) > seq_a);
         let avail = guard.availability_for_destination(saved);
@@ -945,6 +947,7 @@ fn save_update_clears_stale_unplugged_availability_when_becoming_non_removable()
             },
         );
         assert!(!guard.probes.removable_connected.contains_key(&dest.id));
+        assert!(!guard.probes.removable_reprobe_pending.contains(&dest.id));
         assert!(!guard.probes.dest_availability.contains_key(&dest.id));
         assert!(guard.probes.dest_availability_seq(&dest.id) > seq_b);
         let publication = guard.state_publication();
@@ -982,6 +985,65 @@ fn save_update_clears_stale_unplugged_availability_when_becoming_non_removable()
     assert_eq!(cached.checked_at_unix, 123);
     assert!(!cached.reachable);
     assert_eq!(cached.detail.as_deref(), Some("timeout"));
+}
+
+/// #836 Minor note: `apply_removable_probe_results` never records `removable_connected` for
+/// non-removable local destinations (and removes stale entries), so verified non-removable local
+/// saves preserve cached `dest_availability`.
+#[test]
+fn apply_probe_results_does_not_mark_non_removable_local_in_removable_connected() {
+    use crate::service::removable::apply_removable_probe_results;
+
+    let (_dir, shared, dest, rev) = isolated_local_dest();
+    let now = datetime!(2026-12-28 11:00:00 UTC);
+    let mut guard = shared.lock_unpoisoned();
+
+    // Seed a stale removable_connected entry to verify !is_removable cleans it up.
+    guard
+        .probes
+        .removable_connected
+        .insert(dest.id.clone(), true);
+    let non_rem_probe = LocalDestinationProbe {
+        availability: avail_dto(&dest.id, true, None, now.unix_timestamp()),
+        is_removable: false,
+        connected: true,
+        uuid_mismatch: None,
+        shifted_path: None,
+        refreshed_label: None,
+    };
+    let _ = apply_removable_probe_results(
+        &mut guard,
+        vec![(dest.id.clone(), non_rem_probe)],
+        now,
+        true,
+    );
+    assert!(
+        !guard.probes.removable_connected.contains_key(&dest.id),
+        "non-removable local probe must not leave an entry in removable_connected"
+    );
+
+    // Seed sentinel cached availability and verify a non-removable local save preserves it.
+    guard.probes.record_dest_availability(
+        dest.id.clone(),
+        avail_dto(&dest.id, false, Some("sentinel"), 456),
+    );
+    let mut renamed = dest.clone();
+    renamed.name = "LocalVault Renamed".to_string();
+    save_verify_only(
+        &mut guard,
+        &dest,
+        renamed,
+        &rev,
+        DetectedRemovableMetadata::default(),
+        &PreCheckRemovableState::default(),
+    );
+    let cached = guard
+        .probes
+        .dest_availability
+        .get(&dest.id)
+        .expect("cached availability must be preserved");
+    assert_eq!(cached.checked_at_unix, 456);
+    assert_eq!(cached.detail.as_deref(), Some("sentinel"));
 }
 
 /// MF-2: moving a removable local destination (`path_changed == true`) when UDisks2 is

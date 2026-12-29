@@ -462,10 +462,11 @@ fn verify_mount_and_adopt_fd_guards(
     );
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt");
 
-    // Verify Adopt error path enters restic `tag` under `RemovableDirGuard`, fails inside restic,
-    // and drops FD before first idle StatusChanged.
+    // Verify Adopt error path enters restic `tag` and stale-lock `list` under `RemovableDirGuard`,
+    // fails inside restic while the lock file stays present, and drops FD before first idle StatusChanged.
     probe.clear();
     let before_tag_err = rig.wrapper.of('S', "tag").len();
+    let before_list_err = rig.wrapper.of('S', "list").len();
     rig.wrapper.hold("tag");
     let adopt_err_run = rig
         .daemon
@@ -486,10 +487,29 @@ fn verify_mount_and_adopt_fd_guards(
     lock_cmd.args(["check", "--read-data"]);
     let lock_guard = hold_repo_lock(lock_cmd, repo_dir);
     send_signal(lock_guard.id(), "STOP");
+    rig.wrapper.hold("list");
     rig.wrapper.release("tag");
+    wait_until_within(
+        Duration::from_secs(15),
+        "Adopt error list locks hold armed",
+        || rig.wrapper.hold_armed_marker("list").exists(),
+    );
+    let has_fd_during_list = has_open_fd_for(repo_dir);
+    rig.wrapper.release("list");
+    assert!(
+        has_fd_during_list,
+        "[Adopt error] expected open RemovableDirGuard FD during detect_adopt_stale_locks (restic list locks)"
+    );
     assert_eq!(
         wait_for_run_finished(&rig.daemon.client, &adopt_err_run, Duration::from_secs(20)).status(),
         RunStatus::Error
+    );
+    assert!(
+        fs::read_dir(repo_dir.join("locks"))
+            .expect("read locks dir")
+            .next()
+            .is_some(),
+        "[Adopt error] expected lock file to still be present before releasing SIGSTOP"
     );
     send_signal(lock_guard.id(), "CONT");
     wait_until_within(Duration::from_secs(10), "lock file released", || {
@@ -502,6 +522,10 @@ fn verify_mount_and_adopt_fd_guards(
     assert!(
         rig.wrapper.of('S', "tag").len() > before_tag_err,
         "[Adopt error] expected restic tag invocation"
+    );
+    assert!(
+        rig.wrapper.of('S', "list").len() > before_list_err,
+        "[Adopt error] expected restic list locks invocation"
     );
     probe.assert_first_idle_has_no_fd(Duration::from_secs(15), "Adopt error");
 }
