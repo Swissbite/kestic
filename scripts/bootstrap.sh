@@ -37,6 +37,7 @@ RCLONE_PGP_FPR="FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA"
 APT_PACKAGES=(
     just
     reuse
+    shellcheck
     build-essential
     pkg-config
     cmake
