@@ -76,7 +76,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 
 ## Tech Stack
 
-- **Core, daemon & GUI bridge:** Rust (`edition = "2024"`, MSRV `1.101`), CXX-Qt `0.10.0`, `cxx-kde-frameworks` (KI18n), `zbus 6.9.0`, SQLite (`rusqlite`)
+- **Core, daemon & GUI bridge:** Rust (`edition = "2024"`, MSRV `1.101`), CXX-Qt `0.10.0`, `cxx-kde-frameworks` (KI18n), `zbus 6.12.0`, SQLite (`rusqlite`)
 - **UI:** Kirigami (`>= 6.24`), Qt 6 (`>= 6.10`, tested on TUXEDO OS 24.04 / Plasma `6.6`)
 - **Backup engine:** `restic >= 0.18.0`, from the system or downloaded and checked by Kestic
 
