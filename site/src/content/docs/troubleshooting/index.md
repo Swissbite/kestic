@@ -19,7 +19,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or Destination detail / `⋮` menu).
+- Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or under **Destinations → Security**).
 - Enter the current **Backup password** and click **Verify and Save**. Kestic verifies the password against the repository before updating KWallet. *(This updates only the password Kestic remembers; to change the actual password on the backup repository, use **Change Repository Password…** under **Destinations → Security** once unlocked.)*
 - **Lost your everyday Backup password?** Do not use **Update Saved Password…** with your recovery passphrase. Instead:
   1. Remove the affected backups (**Remove from Kestic…**) and destination (**Remove Destination…**) from Kestic — your stored snapshots are not touched.
@@ -50,7 +50,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - If another backup or maintenance run is currently active, wait for it to finish — Kestic automatically retries after **5 minutes**, **15 minutes**, and **60 minutes**.
-- If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner (or **Unlock…** on the destination's stale-lock banner) to remove the stale lock (`restic unlock`).
+- If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner or on the destination's stale-lock banner and confirm to remove the stale lock (`restic unlock`).
 
 <h2 id="destination_unreachable">Destination unreachable, DNS failure, or timeout</h2>
 

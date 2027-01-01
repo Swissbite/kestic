@@ -39,6 +39,17 @@ struct PreviewTarget {
     destination_reachable: bool,
 }
 
+impl PreviewTarget {
+    /// Compares the destination and run state without invalidating cached 0-snapshot knowledge
+    /// when a previously reachable destination goes offline.
+    fn matches_snapshot_state(&self, other: &Self) -> bool {
+        self.destination_id == other.destination_id
+            && self.last_run_id == other.last_run_id
+            && self.destination_revision == other.destination_revision
+            && self.last_maintenance_run_id == other.last_maintenance_run_id
+    }
+}
+
 /// Cached snapshot preview state for one backup in `BackupDetailPage`.
 #[derive(Default)]
 struct BackupPreviewEntry {
@@ -110,12 +121,11 @@ fn finished_run_key(status: kestic_core::model::RunStatus, id: &str) -> String {
     }
 }
 
-/// Reads the current `PreviewTarget` for `backup_id` from `shared_state()`.
-fn backup_preview_target(backup_id: &str) -> PreviewTarget {
-    let guard = shared_state().lock_unpoisoned();
-    let Some(state) = guard.state.as_ref() else {
-        return PreviewTarget::default();
-    };
+/// Reads the `PreviewTarget` for `backup_id` from `state`.
+fn backup_preview_target_in_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    backup_id: &str,
+) -> PreviewTarget {
     let Some(backup) = state
         .backups
         .iter()
@@ -140,6 +150,15 @@ fn backup_preview_target(backup_id: &str) -> PreviewTarget {
             .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
         destination_reachable: dest.is_some_and(|d| d.availability.reachable),
     }
+}
+
+/// Reads the current `PreviewTarget` for `backup_id` from `shared_state()`.
+fn backup_preview_target(backup_id: &str) -> PreviewTarget {
+    let guard = shared_state().lock_unpoisoned();
+    let Some(state) = guard.state.as_ref() else {
+        return PreviewTarget::default();
+    };
+    backup_preview_target_in_state(state, backup_id)
 }
 
 /// Snapshot lists loaded for the restore area.
@@ -904,6 +923,33 @@ fn offline_snapshot_banner(
 }
 
 impl crate::gui_helpers::GuiHelpersRust {
+    /// Returns whether Kestic knows for certain that `backup_id` currently has no snapshots on
+    /// its destination.
+    pub(crate) fn backup_known_to_have_no_snapshots(
+        &self,
+        backup_id: &cxx_qt_lib::QString,
+    ) -> bool {
+        let id = backup_id.to_string();
+        let Some(inputs) = ({
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|state| backup_snapshot_knowledge_inputs(state, &id))
+        }) else {
+            return false;
+        };
+        let cache = restore_cache().lock_unpoisoned();
+        is_backup_known_to_have_no_snapshots(
+            &id,
+            inputs.last_success_at_unix,
+            inputs.last_snapshot_missing,
+            inputs.has_active_run,
+            &inputs.target,
+            &cache,
+        )
+    }
+
     /// Returns the cached snapshot preview JSON for `backup_id`.
     pub(crate) fn backup_snapshot_preview_json(
         &self,
@@ -931,6 +977,65 @@ impl crate::gui_helpers::GuiHelpersRust {
         let json = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
         cxx_qt_lib::QString::from(&json)
     }
+}
+
+/// Snapshot-knowledge inputs extracted from `DaemonStateDto` for one backup.
+struct BackupSnapshotKnowledgeInputs {
+    last_success_at_unix: Option<i64>,
+    last_snapshot_missing: bool,
+    has_active_run: bool,
+    target: PreviewTarget,
+}
+
+/// Extracts snapshot-knowledge inputs for `backup_id` from `state`, returning `None` if the
+/// backup is not present in `state`.
+fn backup_snapshot_knowledge_inputs(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    backup_id: &str,
+) -> Option<BackupSnapshotKnowledgeInputs> {
+    let b = state
+        .backups
+        .iter()
+        .find(|b| b.backup.id.as_str() == backup_id)?;
+    let has_active_run = b.active_run.is_some()
+        || b.last_run.as_ref().is_some_and(|r| {
+            matches!(
+                r.status(),
+                kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
+            )
+        });
+    Some(BackupSnapshotKnowledgeInputs {
+        last_success_at_unix: b.last_success_at_unix,
+        last_snapshot_missing: b.last_snapshot_missing,
+        has_active_run,
+        target: backup_preview_target_in_state(state, backup_id),
+    })
+}
+
+/// Returns whether Kestic knows for certain that `backup_id` has 0 snapshots on
+/// its destination.
+fn is_backup_known_to_have_no_snapshots(
+    backup_id: &str,
+    last_success_at_unix: Option<i64>,
+    last_snapshot_missing: bool,
+    has_active_run: bool,
+    expected_target: &PreviewTarget,
+    cache: &RestoreCache,
+) -> bool {
+    if has_active_run || last_success_at_unix.is_some() {
+        return false;
+    }
+    if last_snapshot_missing {
+        return true;
+    }
+    if let Some(entry) = cache.backup_previews.get(backup_id)
+        && entry.target.matches_snapshot_state(expected_target)
+        && let Some(Ok(dto)) = &entry.result
+        && dto.current_error.is_none()
+    {
+        return dto.current_snapshots.is_empty();
+    }
+    false
 }
 
 #[cfg(test)]

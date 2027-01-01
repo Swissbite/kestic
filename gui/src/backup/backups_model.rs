@@ -137,13 +137,9 @@ fn backup_availability_reason(
     destination: Option<&DestinationSummaryDto>,
 ) -> (String, bool) {
     let calm_unplugged = destination.is_some_and(|d| {
-        let maint_failed = d
-            .last_maintenance_run
-            .as_ref()
-            .is_some_and(|r| r.status() == RunStatus::Error);
-        let conn_problem =
-            d.has_problem && !d.password_rejected && !d.has_stale_lock && !maint_failed;
-        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !conn_problem
+        d.destination.is_removable_or_legacy_media()
+            && !d.availability.reachable
+            && !d.uuid_mismatch
     });
     let reason = if calm_unplugged
         && b.availability.blocked_reason == Some(BlockedReason::DestinationUnreachable)

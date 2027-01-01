@@ -66,7 +66,7 @@ Wählen Sie unter **Backup → Aufbewahrung** eine Vorlage oder stellen Sie eige
 - **Eingebaute Schutzmechanismen:**
   - Kestic verlangt immer mindestens eine aktive Behaltensregel (und übergibt niemals `--unsafe-allow-remove-all`), sodass Ihr neuester Snapshot stets geschützt bleibt.
   - Kestic wendet die Aufbewahrung getrennt für jedes Backup an (anhand seines Tags `kestic:<backup-id>` mit `--group-by tags`, sodass ein Umbenennen des Rechners oder Übernehmen auf einen neuen Computer Ihren Verlauf nie zerschneidet). Außerdem löscht es niemals **Metadaten-Snapshots** (`kestic-meta:*`, siehe [Grundbegriffe](../explanation/concepts.md#metadata-snapshots)) oder Snapshots, die ein anderes Backup mitnutzt.
-  - Vor dem Speichern zeigt Kestic eine interaktive Vorschau, die erklärt, **welche Regel welchen Snapshot behält**.
+  - Vor dem Speichern zeigt Kestic eine interaktive Vorschau, die erklärt, **welche Regel welchen Snapshot behält**. Kann diese Vorschau nicht ausgeführt werden (etwa weil das Ziel nicht erreichbar ist) und weiß Kestic nicht, dass das Backup keine Snapshots hat, fragt Kestic vor dem Speichern nach, ob Sie **Erneut versuchen**, **Abbrechen** oder **Trotzdem speichern** möchten.
 
 Alle Einzelheiten zum Aufbewahrungs-Algorithmus von restic finden Sie in der [offiziellen restic-Dokumentation zu forgetting snapshots](https://restic.readthedocs.io/en/stable/060_forget.html).
 

@@ -918,14 +918,6 @@ msgid "Preview cancelled"
 msgstr ""
 
 #: gui/src/backup/BackupPreviewPage.qml
-msgid "Preview could not be started."
-msgstr ""
-
-#: gui/src/backup/BackupPreviewPage.qml
-msgid "Preview failed."
-msgstr ""
-
-#: gui/src/backup/BackupPreviewPage.qml
 msgid "Retention Preview"
 msgstr ""
 
@@ -1023,6 +1015,10 @@ msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "By Time Period"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Could not check which snapshots will be removed"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -1125,7 +1121,18 @@ msgid "Retention rules saved"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
+msgid "Save Anyway"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Save Rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Saving now may remove existing snapshots on the next run without warning.\n"
+"\n"
+"Reason: %1"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -1162,6 +1169,10 @@ msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Timeline"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Try Again"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -2251,6 +2262,10 @@ msgid ""
 msgstr ""
 
 #: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Was the password changed on another computer?"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
 msgid ""
 "Your recovery kit stays valid. Other computers using the old password will "
 "lose access."
@@ -2274,6 +2289,12 @@ msgid "%1 · %2 · %3"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid ""
+"An interrupted run has locked the destination ‘%1’. While the lock remains, "
+"no backups are possible."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 
@@ -2287,10 +2308,6 @@ msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Change Repository Password…"
-msgstr ""
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Change the backup password in this destination"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -2364,6 +2381,14 @@ msgid "Recovery kit · created on %1"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Release Lock?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Remove Destination…"
 msgstr ""
 
@@ -2392,6 +2417,10 @@ msgid "Security"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Set a new password. Other computers will need it too."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Shell environment copied to clipboard"
 msgstr ""
 
@@ -2402,6 +2431,10 @@ msgstr ""
 #: gui/src/destination/DestinationDetailPage.qml
 msgid ""
 "The new password is active, but the old key (%1) is still in the repository."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "The password was changed on another computer."
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -3551,6 +3584,13 @@ msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml
 msgid "Update Saved Password"
+msgstr ""
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid ""
+"Updates the password Kestic has saved for ‘%1’, for example if it was "
+"changed on another computer. The password of the destination itself is not "
+"changed by this."
 msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml
@@ -5628,6 +5668,14 @@ msgid "Preview"
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Preview could not be started."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview failed."
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Preview: What Would Be Backed Up?"
 msgstr ""
 
@@ -6710,11 +6758,11 @@ msgid "choose ‘Configure restic Source…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’"
+msgid "choose ‘Release Lock…’ on the destination"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
-msgid "choose ‘Unlock…’ on the destination"
+msgid "choose ‘Unlock…’"
 msgstr ""
 
 #: i18n/src/messages/schedule.rs
@@ -7228,6 +7276,10 @@ msgid "%1 backups overdue"
 msgstr ""
 
 #: i18n/src/messages/status.rs
+msgid "%1 destinations have a problem"
+msgstr ""
+
+#: i18n/src/messages/status.rs
 msgid "%1 error"
 msgid_plural "%1 errors"
 msgstr[0] ""
@@ -7295,6 +7347,10 @@ msgstr ""
 
 #: i18n/src/messages/status.rs
 msgid "1 backup waiting"
+msgstr ""
+
+#: i18n/src/messages/status.rs
+msgid "1 destination has a problem"
 msgstr ""
 
 #: i18n/src/messages/status.rs

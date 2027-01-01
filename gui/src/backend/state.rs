@@ -105,6 +105,7 @@ pub struct KesticAppRust {
     pub(super) connection_test_ok: bool,
     pub(super) connection_test_message: QString,
     pub(super) connection_test_error_kind: QString,
+    pub(super) change_password_error_kind: QString,
     pub(super) connection_test_note: QString,
     /// `HostKeyDto` as JSON when the last connection test reported `unknown_host_key`, else
     /// empty.
@@ -820,54 +821,96 @@ fn format_blocking_message(
 }
 
 /// Computes overall headline, subtitle, icon, and colour for the Overview status header.
-/// When `!reachable`, frozen live running visuals (`state-sync`, active run progress) are cleared
-/// while static cached status (e.g. ok, error, warning, overdue) remains intact.
+/// Enforces the status precedence ladder (`blocked > error > overdue > destination_problems >
+/// warning`) on both reachable and cached states so a stale non-warning `overall.kind` never shows
+/// `state-ok` next to a problem headline. When `!reachable`, frozen live running visuals
+/// (`state-sync`, active run progress) are cleared while static cached status remains intact.
 fn overall_display_state(
     state: &kestic_daemon::dbus_api::DaemonStateDto,
     reachable: bool,
 ) -> (String, String, &'static str, &'static str) {
     use kestic_daemon::dbus_api::OverallStatusKind;
 
+    let mut counts = state
+        .overall
+        .counts(state.backups.len(), &state.destinations);
+    let has_blocking = state.blocking.is_some();
+
     if reachable
         || (state.overall.kind != OverallStatusKind::Running
             && state.overall.active_run_progress.is_none())
     {
-        let (icon, color) = format_overall_visual(state.overall.kind);
+        counts.kind = effective_visual_kind(counts.kind, has_blocking, &counts);
+        let (icon, color) = format_overall_visual(counts.kind);
+        let active = state.overall.active_run_info();
         return (
-            overall_headline(state),
-            overall_subtitle(state),
+            overall_headline_for(state, &counts, active.as_ref()),
+            overall_subtitle_message(&counts, active.as_ref()).map_or_default(|m| tr(&m)),
             icon,
             color,
         );
     }
 
-    let mut counts = state.overall.counts(state.backups.len());
-    if counts.kind == OverallStatusKind::Running {
-        counts.kind = if counts.failed > 0 {
-            OverallStatusKind::Error
-        } else if counts.overdue > 0 {
-            OverallStatusKind::Overdue
-        } else if counts.warning > 0 {
-            OverallStatusKind::Warning
-        } else if counts.waiting > 0 {
-            OverallStatusKind::Pending
-        } else if counts.paused {
-            OverallStatusKind::Paused
-        } else if !state.backups.is_empty()
-            && state
-                .backups
-                .iter()
-                .all(|b| b.last_success_at_unix.is_some())
-        {
-            OverallStatusKind::Ok
-        } else {
-            OverallStatusKind::NeverRun
-        };
-    }
+    counts.kind = if counts.kind == OverallStatusKind::Running {
+        offline_running_fallback_kind(state, has_blocking, &counts)
+    } else {
+        effective_visual_kind(counts.kind, has_blocking, &counts)
+    };
     let (icon, color) = format_overall_visual(counts.kind);
     let headline = overall_headline_for(state, &counts, None);
     let subtitle = overall_subtitle_message(&counts, None).map_or_default(|m| tr(&m));
     (headline, subtitle, icon, color)
+}
+
+fn effective_visual_kind(
+    current: kestic_daemon::dbus_api::OverallStatusKind,
+    has_blocking: bool,
+    counts: &kestic_i18n::messages::OverallCounts,
+) -> kestic_daemon::dbus_api::OverallStatusKind {
+    use kestic_daemon::dbus_api::OverallStatusKind;
+
+    if has_blocking {
+        OverallStatusKind::Blocked
+    } else if counts.failed > 0 {
+        OverallStatusKind::Error
+    } else if counts.overdue > 0 {
+        OverallStatusKind::Overdue
+    } else if counts.destination_problems > 0 || counts.warning > 0 {
+        OverallStatusKind::Warning
+    } else {
+        current
+    }
+}
+
+fn offline_running_fallback_kind(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    has_blocking: bool,
+    counts: &kestic_i18n::messages::OverallCounts,
+) -> kestic_daemon::dbus_api::OverallStatusKind {
+    use kestic_daemon::dbus_api::OverallStatusKind;
+
+    if has_blocking {
+        OverallStatusKind::Blocked
+    } else if counts.failed > 0 {
+        OverallStatusKind::Error
+    } else if counts.overdue > 0 {
+        OverallStatusKind::Overdue
+    } else if counts.destination_problems > 0 || counts.warning > 0 {
+        OverallStatusKind::Warning
+    } else if counts.waiting > 0 {
+        OverallStatusKind::Pending
+    } else if counts.paused {
+        OverallStatusKind::Paused
+    } else if !state.backups.is_empty()
+        && state
+            .backups
+            .iter()
+            .all(|b| b.last_success_at_unix.is_some())
+    {
+        OverallStatusKind::Ok
+    } else {
+        OverallStatusKind::NeverRun
+    }
 }
 
 /// Whether cached state should remain readable when applying daemon state.

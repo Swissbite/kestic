@@ -66,7 +66,7 @@ Choose a preset or customize your rules under **Backup → Retention**:
 - **Built-in safety protections:**
   - Kestic always requires at least one active keep rule (and never passes `--unsafe-allow-remove-all`), so your newest snapshot is always protected.
   - Kestic applies retention separately to each backup (using its `kestic:<backup-id>` tag via `--group-by tags`, so renaming your computer or taking over a backup on a new machine never splits your history). It also never deletes **Metadata snapshots** (`kestic-meta:*`, see [Core concepts](../explanation/concepts.md#metadata-snapshots)) or any snapshot shared by another backup.
-  - Before saving changes, Kestic shows an interactive preview explaining **which rule keeps each snapshot**.
+  - Before saving changes, Kestic shows an interactive preview explaining **which rule keeps each snapshot**. If that preview cannot run (for example because the destination is unreachable) and Kestic does not know that the backup has no snapshots, Kestic asks whether you want to **Try Again**, **Cancel**, or **Save Anyway** before saving.
 
 For full details on restic's retention algorithm, see the [official restic forgetting-snapshots documentation](https://restic.readthedocs.io/en/stable/060_forget.html).
 

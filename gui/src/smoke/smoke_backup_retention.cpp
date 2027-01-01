@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "src/smoke/smoke_common.h"
+#include "src/smoke/smoke_layout_invariants.h"
 
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
 #include <QJSValue>
 #include <QRegularExpression>
+#include <QSignalSpy>
 
 namespace kestic::smoke {
 
@@ -621,6 +626,361 @@ void scene_drive_unmounted_nested_and_full_config(const M2Scene& s) {
     SMOKE_CHECK("M2", finish_incubation(window),
         "asynchronous QML creation did not finish before the screenshot and the end of the run");
     smoke_finish("M2", s.warnings.get(), window, s.out_path);
+}
+
+namespace {
+
+bool has_cancel_focus(QQuickWindow* window) {
+    QQuickItem* focused = window->activeFocusItem();
+    if (!focused) return false;
+    const QString text = focused->property("text").toString();
+    return text == QLatin1String("Cancel") || text == QLatin1String("Abbrechen");
+}
+
+QString current_retention_json(QQuickWindow* window, const QString& bid) {
+    QVariant data_now;
+    QMetaObject::invokeMethod(window, "findBackupData", Q_RETURN_ARG(QVariant, data_now), Q_ARG(QVariant, bid));
+    return data_now.toMap().value(QStringLiteral("retentionJson")).toString();
+}
+
+void check_preview_failed_dialog_layout(
+    const M2Scene& s,
+    QObject* failed_dlg,
+    QQuickItem* failed_text
+) {
+    QQuickWindow* window = s.window;
+    // AC-M19-873-5: one single error message without buttons or nested banners; all 4 buttons at
+    // the bottom (Help on the left / top row in two-row mode, Cancel rightmost) and none cut off.
+    QQuickItem* dlg_content = failed_dlg->property("contentItem").value<QQuickItem*>();
+    QQuickItem* dlg_footer = failed_dlg->property("footer").value<QQuickItem*>();
+    SMOKE_CHECK2("M19", dlg_content != nullptr, dlg_footer != nullptr, "dialog contentItem or footer missing");
+    QList<QQuickItem*> content_children;
+    collect_visual_descendants(dlg_content, content_children);
+    int content_buttons = 0;
+    int content_inline_msgs = 0;
+    int content_text_items = 0;
+    QQuickItem* single_text_item = nullptr;
+    const QString dlg_title = failed_dlg->property("title").toString();
+    QStringList text_item_descs;
+    for (QQuickItem* it : std::as_const(content_children)) {
+        if (it->inherits("QQuickAbstractButton")) {
+            ++content_buttons;
+        }
+        const QString cls = QString::fromLatin1(it->metaObject()->className());
+        if (cls.contains(QStringLiteral("InlineMessage")) || cls.contains(QStringLiteral("LiteralMessage"))) {
+            ++content_inline_msgs;
+        }
+        if (it->isVisible() && (it->inherits("QQuickText") || it->inherits("QQuickTextEdit"))
+            && !it->property("text").toString().trimmed().isEmpty()) {
+            if (cls.startsWith(QStringLiteral("Heading")) && it->property("text").toString() == dlg_title) {
+                continue;
+            }
+            ++content_text_items;
+            single_text_item = it;
+            text_item_descs.append(QStringLiteral("%1(%2)").arg(cls, it->objectName()));
+        }
+    }
+    bool text_is_failed_label = false;
+    for (QQuickItem* cur = single_text_item; cur != nullptr; cur = cur->parentItem()) {
+        if (cur == failed_text) {
+            text_is_failed_label = true;
+            break;
+        }
+    }
+    SMOKE_CHECK4("M19", content_buttons == 0, content_inline_msgs == 0, content_text_items == 1,
+        text_is_failed_label,
+        QStringLiteral("AC-M19-873-5: dialog content must contain exactly 1 visible text item (retentionPreviewFailedText), 0 buttons, and 0 InlineMessage/LiteralMessage (got %1: %2)")
+            .arg(content_text_items)
+            .arg(text_item_descs.join(QStringLiteral(", "))));
+
+    auto footer_btn = [&](const char* action_name) -> QQuickItem* {
+        QObject* act = child_object(window, action_name);
+        if (!act) return nullptr;
+        QVariant btn_var;
+        QMetaObject::invokeMethod(dlg_footer, "buttonFor", Q_RETURN_ARG(QVariant, btn_var),
+            Q_ARG(QVariant, QVariant::fromValue(act)));
+        return btn_var.value<QQuickItem*>();
+    };
+    QQuickItem* help_btn = footer_btn("retentionPreviewFailedHelpAction");
+    QQuickItem* retry_btn = footer_btn("retentionPreviewFailedRetryAction");
+    QQuickItem* save_anyway_btn = footer_btn("retentionPreviewFailedSaveAnywayAction");
+    QQuickItem* cancel_btn = footer_btn("retentionPreviewFailedCancelAction");
+    SMOKE_CHECK4("M19", help_btn, retry_btn, save_anyway_btn, cancel_btn,
+        "AC-M19-873-5: all 4 footer buttons (Help, Try Again, Save Anyway, Cancel) must exist");
+    const qreal content_bottom = dlg_content->mapToScene(QPointF(0, dlg_content->height())).y();
+    for (QQuickItem* btn : { help_btn, retry_btn, save_anyway_btn, cancel_btn }) {
+        const qreal btn_top = btn->mapToScene(QPointF(0, 0)).y();
+        const qreal btn_bottom = btn->mapToScene(QPointF(0, btn->height())).y();
+        SMOKE_CHECK3("M19", btn->isVisible(), btn->width() + 0.5 >= btn->implicitWidth(),
+            btn->mapToScene(QPointF(btn->width(), 0)).x() <= window->width() + 0.5,
+            "AC-M19-873-5: footer button must be visible and not cut off horizontally");
+        SMOKE_CHECK2("M19", btn_top >= content_bottom - 0.5, btn_bottom <= window->height() + 0.5,
+            "AC-M19-873-5: footer button must sit below contentItem and inside window height");
+    }
+    const qreal hx = help_btn->mapToScene(QPointF(0, 0)).x();
+    const qreal hy = help_btn->mapToScene(QPointF(0, 0)).y();
+    const qreal sx = save_anyway_btn->mapToScene(QPointF(0, 0)).x();
+    const qreal sy = save_anyway_btn->mapToScene(QPointF(0, 0)).y();
+    const qreal rx = retry_btn->mapToScene(QPointF(0, 0)).x();
+    const qreal ry = retry_btn->mapToScene(QPointF(0, 0)).y();
+    const qreal cx = cancel_btn->mapToScene(QPointF(0, 0)).x();
+    const qreal cy = cancel_btn->mapToScene(QPointF(0, 0)).y();
+    if (window->width() >= 600) {
+        SMOKE_CHECK3("M19", hx < sx && hx < rx, cx > sx, cx > rx,
+            "AC-M19-873-5 (a): Help must be on the left and Cancel rightmost at default width");
+    } else {
+        SMOKE_CHECK4("M19", hy < sy && hy < ry && hy < cy, cx > sx, cx > rx, hx < cx,
+            "AC-M19-873-5 (b): Help must be on top-left and Cancel rightmost in two-row minimum width");
+    }
+
+    LayoutInvariantOptions layout_opts;
+    layout_opts.screen_name = QStringLiteral("retention-preview-failed");
+    layout_opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
+    layout_opts.lang = s.lang;
+    SMOKE_CHECK("M19", assert_window_layout_invariants(window, layout_opts, 87301) == 0,
+        "retentionPreviewFailedDialog layout invariants failed");
+}
+
+void check_preview_failed_actions(
+    const M2Scene& s,
+    QQuickItem* ret_page,
+    QObject* failed_dlg,
+    QQuickItem* failed_text,
+    const QString& bid,
+    const QString& repo_dir,
+    const QString& moved_dir,
+    const QString& initial_json
+) {
+    QQuickWindow* window = s.window;
+    QObject* unsaved_dlg = child_object(window, "unsavedRetentionDialog");
+    QObject* save_act = child_object(window, "saveRetentionAction");
+    trigger(save_act);
+    SMOKE_CHECK2("M19", ret_page->property("saveBusy").toBool(), is_closed(unsaved_dlg),
+        "saveRetentionAction must enter saveBusy with unsavedRetentionDialog closed");
+    send_key(window, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    SMOKE_CHECK2("M19", is_closed(unsaved_dlg), child_item(window, "backupRetentionPage") != nullptr,
+        "AC-M19-873-3: Escape during in-flight preview must not open unsavedRetentionDialog or pop page");
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(failed_dlg); }, 15000),
+        "retentionPreviewFailedDialog did not reopen");
+
+    QObject* help_act = child_object(window, "retentionPreviewFailedHelpAction");
+    QObject* handbook_dlg = lookup<QObject>(window, "handbookUrlDialog");
+    SMOKE_CHECK2("M19", help_act != nullptr, handbook_dlg != nullptr, "Help action or handbookUrlDialog missing");
+    QGuiApplication::clipboard()->clear();
+    trigger(help_act);
+    SMOKE_CHECK("M19", wait_until([&] {
+        return QGuiApplication::clipboard()->text().contains(QStringLiteral("troubleshooting/#destination_unreachable"));
+    }, 2000), "Help button did not resolve and copy troubleshooting help URL while modal dialog is open");
+    SMOKE_CHECK3("M19", current_retention_json(window, bid) == initial_json,
+        is_open(failed_dlg), is_closed(handbook_dlg),
+        "Help button must not save rules or stack handbookUrlDialog over retentionPreviewFailedDialog");
+
+    SMOKE_CHECK("M19", QDir().rename(moved_dir, repo_dir), "could not restore repo_dir for Try Again");
+    QObject* retry_act = child_object(window, "retentionPreviewFailedRetryAction");
+    SMOKE_CHECK("M19", retry_act != nullptr, "retentionPreviewFailedRetryAction missing");
+    trigger(retry_act);
+    QObject* confirm_dlg = child_object(window, "confirmRetentionRemoveDialog");
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(confirm_dlg); }, 15000),
+        "Try Again did not run preview and open confirmRetentionRemoveDialog");
+    SMOKE_CHECK("M19", press_until(window, Qt::Key_Escape, [&] { return is_closed(confirm_dlg); }, 1000),
+        "Escape did not close confirmRetentionRemoveDialog");
+
+    // AC-M19-873-2 (c): Save Anyway saves exactly once even on rapid double-trigger.
+    SMOKE_CHECK("M19", QDir().rename(repo_dir, moved_dir), "could not move repo_dir for Save Anyway");
+    trigger(save_act);
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(failed_dlg); }, 15000),
+        "retentionPreviewFailedDialog did not open before Save Anyway");
+    QObject* save_anyway = child_object(window, "retentionPreviewFailedSaveAnywayAction");
+    SMOKE_CHECK("M19", save_anyway != nullptr, "retentionPreviewFailedSaveAnywayAction missing");
+    const int done_sig = s.backend->metaObject()->indexOfSignal("daemonCallDone(int,bool,QString)");
+    SMOKE_CHECK("M19", done_sig >= 0, "daemonCallDone signal missing");
+    QSignalSpy save_calls(s.backend, s.backend->metaObject()->method(done_sig));
+    SMOKE_CHECK("M19", save_calls.isValid(), "QSignalSpy on daemonCallDone must be valid");
+    trigger(save_anyway);
+    trigger(save_anyway);
+    SMOKE_CHECK("M19", wait_until([&] {
+        return is_closed(failed_dlg) && !ret_page->property("saving").toBool() && !ret_page->property("dirty").toBool();
+    }, 15000), "AC-M19-873-2 (c): Save Anyway did not save rules and close dialog");
+    SMOKE_CHECK2("M19", save_calls.count() == 1, !ret_page->property("changedElsewhere").toBool(),
+        QStringLiteral("AC-M19-873-2 (c): Save Anyway must complete exactly 1 save call (got %1)")
+            .arg(save_calls.count()));
+    const QString saved_json = current_retention_json(window, bid);
+
+    // AC-M19-873-1 (a): preview cannot start (stopped daemon) with non-empty pendingSaveRetentionJson.
+    int bad_req = -1;
+    QMetaObject::invokeMethod(s.backend, "startRetentionPreview", Q_RETURN_ARG(int, bad_req),
+        Q_ARG(QString, bid), Q_ARG(QString, QStringLiteral("{bad")));
+    SMOKE_CHECK("M19", bad_req == 0, "invalid retention JSON must return request 0");
+    ret_page->setProperty("keepLastOn", true);
+    ret_page->setProperty("keepLastNum", 2);
+    ret_page->setProperty("keepLastAll", false);
+    QMetaObject::invokeMethod(ret_page, "onFieldEdited");
+    SMOKE_CHECK("M19", wait_until([&] { return ret_page->property("dirty").toBool(); }, 2000),
+        "BackupRetentionPage did not become dirty for start-failure test");
+    QMetaObject::invokeMethod(s.backend, "confirmQuit");
+    SMOKE_CHECK("M19", wait_until([&] { return !s.backend->property("daemon_usable").toBool(); }, 10000),
+        "daemon did not stop after confirmQuit");
+    QMetaObject::invokeMethod(ret_page, "triggerSave", Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(failed_dlg); }, 10000),
+        "AC-M19-873-1 (a): dialog did not open when preview could not start");
+    const QString start_reason = ret_page->property("previewFailedReason").toString();
+    SMOKE_CHECK3("M19", !start_reason.trimmed().isEmpty(),
+        failed_text->property("text").toString().contains(start_reason),
+        start_reason == s.backend->property("retention_preview_error").toString(),
+        "AC-M19-873-1 (a): dialog must name the start failure reason");
+    SMOKE_CHECK2("M19", current_retention_json(window, bid) == saved_json, ret_page->property("dirty").toBool(),
+        "AC-M19-873-1 (a): rules must not be saved when preview cannot start");
+    SMOKE_CHECK("M19", press_until(window, Qt::Key_Escape, [&] { return is_closed(failed_dlg); }, 1000),
+        "Escape did not close retentionPreviewFailedDialog after start failure");
+}
+
+} // namespace
+
+// m19-873-retention-preview-failed (AC-M19-873-1, AC-M19-873-2, AC-M19-873-3, AC-M19-873-5)
+void scene_m19_873_retention_preview_failed(const M2Scene& s) {
+    QQuickWindow* window = s.window;
+    const QString bid = backup_id_at(window, 0);
+    const QString repo_dir = qEnvironmentVariable("KESTIC_SMOKE_REPO_DIR");
+    const QString moved_dir = repo_dir + QStringLiteral(".moved");
+    SMOKE_CHECK2("M19", !bid.isEmpty(), !repo_dir.isEmpty(), "backup or KESTIC_SMOKE_REPO_DIR missing");
+
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
+    QMetaObject::invokeMethod(window, "openBackupRetentionPage", Q_ARG(QVariant, bid));
+    wait_until([&] { return child_item(window, "backupRetentionPage") != nullptr; }, 2000);
+    QQuickItem* ret_page = child_item(window, "backupRetentionPage");
+    SMOKE_CHECK("M19", ret_page != nullptr, "backupRetentionPage did not open");
+    const QString initial_json = current_retention_json(window, bid);
+
+    ret_page->setProperty("keepLastOn", true);
+    ret_page->setProperty("keepLastNum", 1);
+    ret_page->setProperty("keepLastAll", false);
+    QMetaObject::invokeMethod(ret_page, "onFieldEdited");
+    SMOKE_CHECK("M19", wait_until([&] { return ret_page->property("dirty").toBool(); }, 2000),
+        "BackupRetentionPage did not become dirty");
+
+    QObject* failed_dlg = child_object(window, "retentionPreviewFailedDialog");
+    QQuickItem* failed_text = child_item(window, "retentionPreviewFailedText");
+    SMOKE_CHECK2("M19", failed_dlg != nullptr, failed_text != nullptr, "retentionPreviewFailedDialog missing");
+
+    // Cancelled preview saves nothing and does not open retentionPreviewFailedDialog.
+    ret_page->setProperty("pendingPopAfterSave", true);
+    const QVariantMap cancelled_dto{ { QStringLiteral("state"), QStringLiteral("cancelled") } };
+    QMetaObject::invokeMethod(ret_page, "savePreviewAnswered", Q_ARG(QVariant, cancelled_dto));
+    QCoreApplication::processEvents();
+    SMOKE_CHECK_CLOSED("M19", failed_dlg, "cancelled preview must not open retentionPreviewFailedDialog");
+    SMOKE_CHECK2("M19", current_retention_json(window, bid) == initial_json,
+        !ret_page->property("pendingPopAfterSave").toBool(),
+        "cancelled preview must save nothing and clear pendingPopAfterSave");
+
+    // AC-M19-873-1 (b), AC-M19-873-2 (a)/(b), AC-M19-873-3: from "Save changes?" while leaving,
+    // preview fails (moved repo) -> dialog opens, Cancel has focus, Space/Cancel keeps page open.
+    SMOKE_CHECK("M19", QDir().rename(repo_dir, moved_dir), "could not move repo_dir to induce preview failure");
+    QObject* unsaved_dlg = child_object(window, "unsavedRetentionDialog");
+    QObject* unsaved_save = child_object(window, "unsavedSaveAction");
+    SMOKE_CHECK2("M19", unsaved_dlg != nullptr, unsaved_save != nullptr, "unsavedRetentionDialog controls missing");
+    press_until(window, Qt::Key_Escape, [&] { return is_open(unsaved_dlg); }, 1000);
+    SMOKE_CHECK_OPENED("M19", unsaved_dlg, "Escape on dirty BackupRetentionPage did not open unsavedRetentionDialog");
+    trigger(unsaved_save);
+
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(failed_dlg); }, 15000),
+        "AC-M19-873-1 (b): retentionPreviewFailedDialog did not open on failed preview");
+    const QString failed_reason = ret_page->property("previewFailedReason").toString();
+    SMOKE_CHECK3("M19", !failed_reason.trimmed().isEmpty(),
+        failed_text->property("text").toString().contains(failed_reason),
+        failed_reason == s.backend->property("retention_preview_error").toString(),
+        "AC-M19-873-1 (b): dialog text must include non-empty retention_preview_error reason");
+    SMOKE_CHECK("M19", wait_until([&] { return has_cancel_focus(window); }, 1000),
+        QStringLiteral("AC-M19-873-2 (a): Cancel button did not receive initial focus (got %1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
+    SMOKE_CHECK("M19", current_retention_json(window, bid) == initial_json,
+        "AC-M19-873-1 (b): rules must not be saved when preview fails");
+
+    check_preview_failed_dialog_layout(s, failed_dlg, failed_text);
+    if (!s.out_path.isEmpty()) {
+        SMOKE_CHECK("M19", save_screenshot(window, s.out_path), "could not save preview-failed screenshot");
+    }
+
+    // Activate focused Cancel via Space -> closes dialog, keeps page open with unsaved values,
+    // and restores focus to BackupRetentionPage.
+    send_key(window, Qt::Key_Space);
+    SMOKE_CHECK("M19", wait_until([&] { return is_closed(failed_dlg); }, 2000),
+        "AC-M19-873-2 (b): Space on focused Cancel did not close dialog");
+    SMOKE_CHECK3("M19", child_item(window, "backupRetentionPage") != nullptr,
+        ret_page->property("dirty").toBool(), ret_page->property("keepLastNum").toInt() == 1,
+        "AC-M19-873-3: cancelling must keep BackupRetentionPage open with its unsaved values");
+    SMOKE_CHECK("M19", current_retention_json(window, bid) == initial_json,
+        "AC-M19-873-2 (b): cancelling must keep old rules");
+    QQuickItem* after_cancel_focus = window->activeFocusItem();
+    bool focus_on_ret_page = false;
+    for (QQuickItem* cur = after_cancel_focus; cur != nullptr; cur = cur->parentItem()) {
+        if (cur == ret_page) {
+            focus_on_ret_page = true;
+            break;
+        }
+    }
+    SMOKE_CHECK("M19", focus_on_ret_page,
+        QStringLiteral("cancelling must restore focus to BackupRetentionPage (got %1)")
+            .arg(describe_focus_item(after_cancel_focus)));
+
+    check_preview_failed_actions(s, ret_page, failed_dlg, failed_text, bid, repo_dir, moved_dir, initial_json);
+    QDir().rename(moved_dir, repo_dir);
+    smoke_finish("M19", s.warnings.get(), window, QString());
+}
+
+// m19-873-snapshot-knowledge (AC-M19-873-4)
+void scene_m19_873_snapshot_knowledge(const M2Scene& s) {
+    QQuickWindow* window = s.window;
+    const QString b_known_empty = backup_id_at(window, 0);
+    const QString b_unknown = backup_id_at(window, 1);
+    const QString repo_dir = qEnvironmentVariable("KESTIC_SMOKE_REPO_DIR");
+    const QString moved_dir = repo_dir + QStringLiteral(".moved");
+    SMOKE_CHECK3("M19", !b_known_empty.isEmpty(), !b_unknown.isEmpty(), !repo_dir.isEmpty(),
+        "two backups or KESTIC_SMOKE_REPO_DIR missing");
+
+    // (a) Open BackupDetailPage for b_known_empty while repo is reachable so Kestic learns it has 0 snapshots.
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, b_known_empty));
+    QQuickItem* detail_page = child_item(window, "backupDetailPage");
+    SMOKE_CHECK("M19", detail_page != nullptr, "backupDetailPage did not open");
+    SMOKE_CHECK("M19", wait_until([&] { return detail_page->property("snapshotPreviewLoaded").toBool(); }, 15000),
+        "snapshot preview did not load for b_known_empty");
+
+    // Move repo away so retention previews fail for both backups.
+    SMOKE_CHECK("M19", QDir().rename(repo_dir, moved_dir), "could not move repo_dir");
+
+    QMetaObject::invokeMethod(window, "openBackupRetentionPage", Q_ARG(QVariant, b_known_empty));
+    wait_until([&] { return child_item(window, "backupRetentionPage") != nullptr; }, 2000);
+    QQuickItem* ret_a = child_item(window, "backupRetentionPage");
+    ret_a->setProperty("keepLastOn", true);
+    ret_a->setProperty("keepLastNum", 3);
+    ret_a->setProperty("keepLastAll", false);
+    QMetaObject::invokeMethod(ret_a, "onFieldEdited");
+    SMOKE_CHECK("M19", wait_until([&] { return ret_a->property("dirty").toBool(); }, 2000), "ret_a not dirty");
+    trigger(child_object(window, "saveRetentionAction"));
+    QObject* failed_a = child_object(window, "retentionPreviewFailedDialog");
+    SMOKE_CHECK("M19", wait_until([&] { return !ret_a->property("saveBusy").toBool() && !ret_a->property("dirty").toBool(); }, 15000),
+        "AC-M19-873-4 (a): backup known to have 0 snapshots did not save on failed preview");
+    SMOKE_CHECK_CLOSED("M19", failed_a, "AC-M19-873-4 (a): dialog must NOT open when backup is known to have 0 snapshots");
+
+    // (b) Open BackupRetentionPage directly for b_unknown (never run, never listed) -> dialog appears.
+    QMetaObject::invokeMethod(window, "openBackupRetentionPage", Q_ARG(QVariant, b_unknown));
+    wait_until([&] {
+        QQuickItem* p = child_item(window, "backupRetentionPage");
+        return p && p->property("backupId").toString() == b_unknown;
+    }, 2000);
+    QQuickItem* ret_b = child_item(window, "backupRetentionPage");
+    ret_b->setProperty("keepLastOn", true);
+    ret_b->setProperty("keepLastNum", 3);
+    ret_b->setProperty("keepLastAll", false);
+    QMetaObject::invokeMethod(ret_b, "onFieldEdited");
+    SMOKE_CHECK("M19", wait_until([&] { return ret_b->property("dirty").toBool(); }, 2000), "ret_b not dirty");
+    trigger(child_object(window, "saveRetentionAction"));
+    QObject* failed_b = child_object(window, "retentionPreviewFailedDialog");
+    SMOKE_CHECK("M19", wait_until([&] { return is_open(failed_b); }, 15000),
+        "AC-M19-873-4 (b): dialog must open when Kestic does not know if backup has snapshots");
+    SMOKE_CHECK("M19", ret_b->property("dirty").toBool(), "AC-M19-873-4 (b): unknown backup must not save without confirmation");
+    QDir().rename(moved_dir, repo_dir);
+    smoke_finish("M19", s.warnings.get(), window, s.out_path);
 }
 
 } // namespace kestic::smoke

@@ -331,3 +331,50 @@ fn issue_692_schedule_form_toggle_weekday_and_frequency_index() {
     assert_eq!(schedule_frequency_index("manual_only"), 4);
     assert_eq!(schedule_frequency_index("unknown"), 0);
 }
+
+#[test]
+fn ac_m19_876_2_run_conditions_form_defaults_and_dirty() {
+    use super::RunConditionsForm;
+    use crate::schedule::RunConditions;
+
+    // Defaults come from core (RunConditions::default).
+    let parsed_empty: RunConditions = serde_json::from_str("{}").expect("empty json");
+    let form = RunConditionsForm::from_conditions(&parsed_empty);
+    assert!(form.require_ac_power, "default require_ac_power is true");
+    assert!(form.require_network, "default require_network is true");
+    assert!(
+        !form.skip_on_metered_network,
+        "default skip_on_metered_network is false"
+    );
+    assert!(
+        form.allowed_networks.is_empty(),
+        "default allowed_networks is empty"
+    );
+
+    // Unchanged form is not dirty on network or local destination.
+    let net_state = form.state(&parsed_empty, true);
+    assert!(!net_state.dirty, "unchanged network form is not dirty");
+    assert!(net_state.conditions.require_network);
+
+    let local_state = form.state(&parsed_empty, false);
+    assert!(
+        !local_state.dirty,
+        "local destination normalizes saved network fields so it is not dirty"
+    );
+    assert!(!local_state.conditions.require_network);
+    assert!(!local_state.conditions.skip_on_metered_network);
+    assert!(local_state.conditions.allowed_networks.is_empty());
+
+    // Changing AC power makes it dirty on both.
+    let mut changed = form;
+    changed.require_ac_power = false;
+    assert!(changed.state(&parsed_empty, true).dirty);
+    assert!(changed.state(&parsed_empty, false).dirty);
+
+    // Changing network fields on a local destination is ignored / not dirty.
+    let mut net_only = RunConditionsForm::from_conditions(&parsed_empty);
+    net_only.skip_on_metered_network = true;
+    net_only.allowed_networks.push("HomeWiFi".to_string());
+    assert!(net_only.state(&parsed_empty, true).dirty);
+    assert!(!net_only.state(&parsed_empty, false).dirty);
+}

@@ -617,7 +617,7 @@ fn seed_stale_lock(root: &Path, rig: &DaemonRig, fx: &LocalBackupFixture) {
     );
 }
 
-/// Issue #493 (1): on `DestinationDetailPage`, clicking «Unlock…» (`destUnlockAction`) shows a
+/// Issue #493 (1): on `DestinationDetailPage`, clicking «Release Lock…» (`destUnlockAction`) shows a
 /// running `BusyIndicator` (`smallMedium`, `Accessible.name` = status text) alongside
 /// «Removing lock…» / «Sperre wird entfernt…», disables `destUnlockAction` and colliding actions
 /// while `UnlockDestination` is held, clears on both error and success, and cleans up on Escape.
@@ -825,6 +825,96 @@ fn adopt_page_reload_clears_stale_rows() {
                 assert_eq!(
                     remaining.backups[0].backup_id, ids[1],
                     "remaining adoptable backup is the second one ({layout_lang:?})"
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #874 (`AC-M19-874-1`, `AC-M19-874-2`): choosing «Release Lock…» on `DestinationDetailPage`
+/// opens a confirmation dialog naming the destination with «Cancel» focused; nothing is released
+/// before confirming or when cancelled with Return/Escape, and confirming releases the lock once.
+#[test]
+fn release_lock_dialog_asks_and_cancels_or_confirms() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    run_isolated_test(
+        "release_lock_dialog_asks_and_cancels_or_confirms",
+        "KESTIC_M19_874_RELEASE_LOCK_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
+            let rig = DaemonRig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                &back,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let unlock_calls = Arc::new(AtomicUsize::new(0));
+            let unlock_calls_gate = Arc::clone(&unlock_calls);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                    if member == "UnlockDestination" {
+                        unlock_calls_gate.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
+
+            let dest_name = "NAS < & >";
+            let fx = rig.add_backup("Docs", |_| {});
+            let mut dest_cfg = fx.dest.clone();
+            dest_cfg.name = dest_name.to_owned();
+            let state = rig.daemon.client.get_state().expect("GetState");
+            let revision = dest_summary(&state, &fx.dest.id).revision.clone();
+            rig.daemon
+                .client
+                .update_destination(
+                    &dest_cfg,
+                    "connect",
+                    "",
+                    &kestic_daemon::dbus_api::BackendSecrets::default(),
+                    false,
+                    &revision,
+                )
+                .expect("rename destination");
+            write_incompressible_dataset(&fx.src_dir, 16, 1024 * 1024);
+            initial_backup_ok(&rig, &fx);
+
+            for layout_lang in [
+                ("wide", "en"),
+                ("narrow", "de"),
+                ("narrow", "en"),
+                ("wide", "de"),
+            ] {
+                unlock_calls.store(0, Ordering::SeqCst);
+                seed_stale_lock(root, &rig, &fx);
+                smoke(
+                    root,
+                    "m6-forms-dest-release-lock-dialog",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
+                        ("KESTIC_SMOKE_DEST_NAME", dest_name),
+                    ],
+                );
+                assert_eq!(
+                    unlock_calls.load(Ordering::SeqCst),
+                    1,
+                    "AC-M19-874-2 (a): UnlockDestination called exactly once ({layout_lang:?})"
+                );
+                assert!(
+                    find_lock_file(&fx.repo_dir.join("locks")).is_none(),
+                    "stale lock removed on disk after confirm ({layout_lang:?})"
+                );
+                let state = rig.daemon.client.get_state().expect("GetState");
+                assert!(
+                    !dest_summary(&state, &fx.dest.id).has_stale_lock,
+                    "has_stale_lock cleared after confirm ({layout_lang:?})"
                 );
             }
             rig.daemon.stop();

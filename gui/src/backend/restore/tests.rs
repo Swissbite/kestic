@@ -412,3 +412,396 @@ fn ac_m9_706_1_removable_destination_prefers_flag_and_tightens_heuristic() {
         );
     }
 }
+
+fn preview_cache_with(
+    target: &PreviewTarget,
+    current_snapshots: Vec<SnapshotSummaryDto>,
+    current_error: Option<&str>,
+) -> RestoreCache {
+    let mut cache = RestoreCache::default();
+    cache.backup_previews.insert(
+        "b1".to_string(),
+        BackupPreviewEntry {
+            loading: false,
+            generation: 1,
+            target: target.clone(),
+            result: Some(Ok(BackupSnapshotsDto {
+                backup_id: "b1".to_string(),
+                current_destination_name: "Local".to_string(),
+                current_snapshots,
+                current_error: current_error.map(str::to_string),
+                current_error_kind: None,
+                previous_destinations: Vec::new(),
+            })),
+        },
+    );
+    cache
+}
+
+/// AC-M19-873-4: Kestic knows a backup has no snapshots only when a fresh listing or
+/// `last_snapshot_missing` (with `last_success_at_unix == None`) confirms 0 snapshots.
+#[test]
+fn ac_m19_873_4_known_no_snapshots_check() {
+    use kestic_daemon::dbus_api::{BackupSnapshotCountDto, DestinationSnapshotsDto};
+
+    let target = PreviewTarget {
+        destination_id: "dest-1".to_string(),
+        last_run_id: String::new(),
+        destination_revision: "rev-1".to_string(),
+        last_maintenance_run_id: String::new(),
+        destination_reachable: true,
+    };
+
+    // 1. Unknown: never run and no cache -> false.
+    let empty_cache = RestoreCache::default();
+    assert!(
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &empty_cache),
+        "(b) never run without listing is unknown"
+    );
+
+    // 2. Has last_success_at_unix -> false even if cache has 0 snapshots (stale cache).
+    let cache_zero_preview = preview_cache_with(&target, Vec::new(), None);
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            Some(1_700_000_000),
+            false,
+            false,
+            &target,
+            &cache_zero_preview
+        ),
+        "(b) last_success_at_unix overrides stale 0-snapshot cache"
+    );
+
+    // 3. Fresh backup_previews with 0 snapshots and no error -> true.
+    assert!(
+        is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &target,
+            &cache_zero_preview
+        ),
+        "(a) fresh 0-snapshot preview is known to have no snapshots"
+    );
+
+    // 3b. Active run in progress -> false even with 0-snapshot preview or last_snapshot_missing.
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            true,
+            &target,
+            &cache_zero_preview
+        ),
+        "(b) active run may already be committing a snapshot"
+    );
+    assert!(
+        !is_backup_known_to_have_no_snapshots("b1", None, true, true, &target, &empty_cache),
+        "(b) active run overrides last_snapshot_missing"
+    );
+
+    // 3c. Offline destination retains 0-snapshot knowledge from earlier reachable listing.
+    let offline_target = PreviewTarget {
+        destination_reachable: false,
+        ..target.clone()
+    };
+    assert!(
+        is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &offline_target,
+            &cache_zero_preview
+        ),
+        "(a) going offline must not invalidate cached 0-snapshot knowledge"
+    );
+
+    // 4. Stale backup_previews target (e.g. newer last_run_id or changed destination_id) -> false.
+    let newer_target = PreviewTarget {
+        last_run_id: "ok:run-2".to_string(),
+        ..target.clone()
+    };
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &newer_target,
+            &cache_zero_preview
+        ),
+        "(b) stale preview target is unknown"
+    );
+
+    // 5. backup_previews with current_error.is_some() and empty snapshots -> false.
+    let cache_err_preview = preview_cache_with(&target, Vec::new(), Some("unreachable"));
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            "b1",
+            None,
+            false,
+            false,
+            &target,
+            &cache_err_preview
+        ),
+        "(b) listing error with empty snapshots is unknown"
+    );
+
+    // 6. backup_previews with >= 1 snapshot -> false.
+    let cache_with_snaps = preview_cache_with(
+        &target,
+        vec![sample_snapshot(
+            "1111111111111111",
+            "2026-11-15T12:00:00Z",
+            1024,
+        )],
+        None,
+    );
+    assert!(
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &cache_with_snaps),
+        "(b) backup with snapshots is not empty"
+    );
+
+    // 7. last_snapshot_missing == true and last_success_at_unix == None -> true.
+    assert!(
+        is_backup_known_to_have_no_snapshots("b1", None, true, false, &target, &empty_cache),
+        "(a) last_snapshot_missing with no remaining snapshot means 0 snapshots"
+    );
+
+    // 8. Unvalidated stale caches (last_known_backup_snapshots / destinations) do not bypass
+    // the dialog when backup_previews has no fresh entry for expected_target.
+    let mut cache_dest_zero = RestoreCache::default();
+    cache_dest_zero.destinations.insert(
+        "dest-1".to_string(),
+        Ok(DestinationSnapshotsDto {
+            destination_id: "dest-1".to_string(),
+            backups: vec![BackupSnapshotCountDto {
+                backup_id: "b1".to_string(),
+                backup_name: "Home".to_string(),
+                count: 0,
+                latest_time: None,
+            }],
+            described: Vec::new(),
+            orphaned: Vec::new(),
+            unassigned: Vec::new(),
+            error_kind: None,
+            error_detail: None,
+        }),
+    );
+    cache_dest_zero.last_known_backup_snapshots.insert(
+        ("b1".to_string(), "dest-1".to_string()),
+        (
+            BackupSnapshotsDto {
+                backup_id: "b1".to_string(),
+                current_destination_name: "Local".to_string(),
+                current_snapshots: Vec::new(),
+                current_error: None,
+                current_error_kind: None,
+                previous_destinations: Vec::new(),
+            },
+            datetime!(2026-11-15 12:00:00 UTC),
+        ),
+    );
+    assert!(
+        !is_backup_known_to_have_no_snapshots("b1", None, false, false, &target, &cache_dest_zero),
+        "(b) unvalidated last_known_backup_snapshots and destinations caches must not claim 0 snapshots"
+    );
+}
+
+fn sample_backup_and_dest() -> (kestic_core::model::Backup, kestic_core::model::Destination) {
+    use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("dest");
+    let backup =
+        Backup::new("Home", Source::folder("/home/user"), dest.id.clone()).expect("backup");
+    (backup, dest)
+}
+
+fn state_with_backup_runs(
+    backup: &kestic_core::model::Backup,
+    dest: &kestic_core::model::Destination,
+    active_run: Option<&kestic_core::model::Run>,
+    last_run: Option<&kestic_core::model::Run>,
+    last_snapshot_missing: bool,
+) -> kestic_daemon::dbus_api::DaemonStateDto {
+    let last_run_error =
+        last_run.is_some_and(|r| r.status() == kestic_core::model::RunStatus::Error);
+    serde_json::from_value(serde_json::json!({
+        "daemon_version": "0.7.0",
+        "daemon_build_commit": "",
+        "has_config_file": true,
+        "config_load_error": null,
+        "config": kestic_core::config::AppConfig::default(),
+        "restic_status": {
+            "valid": true,
+            "binary_path": "/usr/bin/restic",
+            "version": "0.18.0",
+            "error_kind": null,
+            "found_version": null,
+            "detail": null,
+            "path_problem": null,
+            "source": "automatic",
+            "system": null,
+            "app_managed": null,
+            "offer_switch_to_system": false,
+            "install_id": null
+        },
+        "secret_store_status": {
+            "available": true,
+            "locked": false,
+            "detail": null
+        },
+        "blocking": null,
+        "overall": {
+            "kind": "ok",
+            "tray_status": "Passive",
+            "overlay_icon": "",
+            "failed_count": 0,
+            "warning_count": 0,
+            "overdue_count": 0,
+            "running_count": 0,
+            "waiting_count": 0,
+            "paused": false,
+            "now_unix": 0,
+            "paused_since_unix": null,
+            "paused_until_unix": null,
+            "next_scheduled_backup_name": null,
+            "next_scheduled_at_unix": null,
+            "active_run_progress": null,
+            "backups_have_attention": false,
+            "destinations_have_attention": false
+        },
+        "backups": [{
+            "backup": backup,
+            "revision": "rev-b1",
+            "destination_name": "Local",
+            "last_run": last_run,
+            "active_run": active_run,
+            "availability": {
+                "backup_id": backup.id.as_str(),
+                "source_available": true,
+                "destination_available": true,
+                "available": true,
+                "blocked_reason": null
+            },
+            "has_error": last_run_error,
+            "is_overdue": false,
+            "error_action": null,
+            "unreadable_files": [],
+            "last_snapshot_missing": last_snapshot_missing
+        }],
+        "destinations": [{
+            "destination": dest,
+            "revision": "rev-1",
+            "backup_count": 1,
+            "availability": {
+                "destination_id": dest.id.as_str(),
+                "reachable": true,
+                "detail": null,
+                "checked_at_unix": 0
+            },
+            "password_rejected": false,
+            "has_stale_lock": false,
+            "has_problem": false
+        }],
+        "recent_runs": [],
+        "active_mounts": []
+    }))
+    .expect("deserialize DaemonStateDto")
+}
+
+/// AC-M19-873-4: `backup_snapshot_knowledge_inputs` derives `has_active_run` from `DaemonStateDto`
+/// (`active_run` or `last_run` in `Pending`/`Running`), preventing 0-snapshot bypass while a run
+/// is pending or running.
+#[test]
+fn ac_m19_873_4_daemon_state_active_run_extraction() {
+    use kestic_core::clock::FakeClock;
+    use kestic_core::model::{PendingReason, Run};
+
+    let clock = FakeClock::new(datetime!(2026-11-15 12:00:00 UTC));
+    let (backup, dest) = sample_backup_and_dest();
+    let backup_id = backup.id.as_str();
+
+    let running_run = Run::new_backup(&clock, &backup).expect("running run");
+    let pending_run =
+        Run::new_pending_backup(&clock, &backup, PendingReason::Queued).expect("pending run");
+    let mut failed_run = Run::new_backup(&clock, &backup).expect("failed run");
+    failed_run
+        .finish_error(&clock, Some(1), None)
+        .expect("finish error");
+
+    let empty_cache = RestoreCache::default();
+
+    // Missing backup -> None.
+    let state_missing = state_with_backup_runs(&backup, &dest, None, None, true);
+    assert!(
+        backup_snapshot_knowledge_inputs(&state_missing, "missing-id").is_none(),
+        "unknown backup returns None"
+    );
+
+    // active_run present -> has_active_run == true -> not known to have 0 snapshots.
+    let state_active = state_with_backup_runs(&backup, &dest, Some(&running_run), None, true);
+    let inputs_active = backup_snapshot_knowledge_inputs(&state_active, backup_id).expect("inputs");
+    assert!(
+        inputs_active.has_active_run,
+        "(b) active_run sets has_active_run"
+    );
+    assert!(
+        !is_backup_known_to_have_no_snapshots(
+            backup_id,
+            inputs_active.last_success_at_unix,
+            inputs_active.last_snapshot_missing,
+            inputs_active.has_active_run,
+            &inputs_active.target,
+            &empty_cache,
+        ),
+        "(b) active_run prevents 0-snapshot bypass"
+    );
+
+    // active_run == None, last_run == Pending -> has_active_run == true.
+    let state_pending = state_with_backup_runs(&backup, &dest, None, Some(&pending_run), true);
+    let inputs_pending =
+        backup_snapshot_knowledge_inputs(&state_pending, backup_id).expect("inputs");
+    assert!(
+        inputs_pending.has_active_run,
+        "(b) Pending last_run sets has_active_run"
+    );
+
+    // active_run == None, last_run == Running -> has_active_run == true.
+    let state_last_running = state_with_backup_runs(&backup, &dest, None, Some(&running_run), true);
+    let inputs_last_running =
+        backup_snapshot_knowledge_inputs(&state_last_running, backup_id).expect("inputs");
+    assert!(
+        inputs_last_running.has_active_run,
+        "(b) Running last_run sets has_active_run"
+    );
+
+    // active_run == None, last_run == Error, last_snapshot_missing == true -> known 0 snapshots.
+    let state_failed = state_with_backup_runs(&backup, &dest, None, Some(&failed_run), true);
+    let inputs_failed = backup_snapshot_knowledge_inputs(&state_failed, backup_id).expect("inputs");
+    assert!(
+        !inputs_failed.has_active_run,
+        "(a) finished Error last_run is not active"
+    );
+    assert!(
+        is_backup_known_to_have_no_snapshots(
+            backup_id,
+            inputs_failed.last_success_at_unix,
+            inputs_failed.last_snapshot_missing,
+            inputs_failed.has_active_run,
+            &inputs_failed.target,
+            &empty_cache,
+        ),
+        "(a) finished failed run with last_snapshot_missing knows 0 snapshots"
+    );
+}

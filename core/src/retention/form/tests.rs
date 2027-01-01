@@ -270,3 +270,102 @@ fn ac_m6_34_1_retention_form_json_shape() {
     assert_eq!(state["dirty"], true, "(a) dirty");
     assert_eq!(state["has_rule"], true, "(a) has_rule");
 }
+
+#[test]
+fn ac_m19_876_1_untagged_retention_presets_and_form() {
+    use super::{UntaggedRetentionForm, UntaggedRetentionPreset};
+    use crate::model::UntaggedRetentionConfig;
+
+    // (a) Preset values come from core and match RetentionPreset / last_5.
+    assert_eq!(
+        UntaggedRetentionPreset::Standard.policy(),
+        RetentionPreset::Standard.policy().expect("standard")
+    );
+    assert_eq!(
+        UntaggedRetentionPreset::Economical.policy(),
+        RetentionPreset::Economical.policy().expect("economical")
+    );
+    assert_eq!(
+        UntaggedRetentionPreset::Last5.policy(),
+        RetentionPolicy::last_5()
+    );
+
+    // (b) Saved policies are recognised as before.
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&RetentionPolicy::standard()),
+        UntaggedRetentionPreset::Standard,
+        "(b) standard"
+    );
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&RetentionPolicy::economical()),
+        UntaggedRetentionPreset::Economical,
+        "(b) economical"
+    );
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&RetentionPolicy::last_5()),
+        UntaggedRetentionPreset::Last5,
+        "(b) last_5"
+    );
+    let custom = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(10)),
+        ..RetentionPolicy::empty()
+    };
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&custom),
+        UntaggedRetentionPreset::Standard,
+        "(b) unknown falls back to standard in combo"
+    );
+    let legacy_last_5 = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(5)),
+        keep_weekly: Some(KeepCount::Count(2)),
+        ..RetentionPolicy::empty()
+    };
+    assert_eq!(
+        UntaggedRetentionPreset::from_policy(&legacy_last_5),
+        UntaggedRetentionPreset::Last5,
+        "(b) non-exact legacy policy with keep_last=5 and no keep_daily recognises as Last5"
+    );
+
+    // Preserving custom saved policy when preset_changed is false, and updating when changed.
+    let saved = UntaggedRetentionConfig {
+        enabled: true,
+        tag_filter: Some("legacy".to_string()),
+        policy: custom.clone(),
+    };
+    let form = UntaggedRetentionForm::from_config(&saved);
+    assert!(!form.preset_changed);
+    assert!(!form.state(&saved).dirty, "(b) initial form is not dirty");
+    assert_eq!(
+        form.state(&saved).config.policy,
+        custom,
+        "(b) untouched custom policy is preserved"
+    );
+
+    let mut edited = form.clone();
+    edited.enabled = false;
+    assert!(edited.state(&saved).dirty, "(b) toggling enabled is dirty");
+    assert_eq!(edited.state(&saved).config.policy, custom);
+
+    let mut switched = form;
+    switched.preset = UntaggedRetentionPreset::Economical;
+    switched.preset_changed = true;
+    let switched_state = switched.state(&saved);
+    assert!(switched_state.dirty, "(b) changing preset is dirty");
+    assert_eq!(switched_state.config.policy, RetentionPolicy::economical());
+
+    // Reverting standard -> economical -> standard stays clean.
+    let saved_standard = UntaggedRetentionConfig {
+        enabled: true,
+        tag_filter: None,
+        policy: RetentionPolicy::standard(),
+    };
+    let mut reverted = UntaggedRetentionForm::from_config(&saved_standard);
+    reverted.preset = UntaggedRetentionPreset::Economical;
+    reverted.preset_changed = true;
+    assert!(reverted.state(&saved_standard).dirty);
+    reverted.preset = UntaggedRetentionPreset::Standard;
+    assert!(
+        !reverted.state(&saved_standard).dirty,
+        "(b) reverting back to standard is clean"
+    );
+}

@@ -2,7 +2,7 @@
 
 A native KDE Plasma desktop app for encrypted backups with [restic](https://restic.net). Pick what to back up and where — Kestic runs schedules in the background, previews overwrites before restoring, and shows you the restic command behind every run. The name combines KDE and restic.
 
-[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.10.0 Release Highlights](docs/releases/v0.10.0.md)
+[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.10.3 Release Highlights](docs/releases/v0.10.3.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://swissbite.github.io/kestic/screenshots/m6-overview-reasons-dark-wide-en.png" />
@@ -50,7 +50,7 @@ A native KDE Plasma desktop app for encrypted backups with [restic](https://rest
 
 ## Project status and security
 
-Kestic is a young project (`v0.10.0`, USB automation, excludes & reliability), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
+Kestic is a young project (`v0.10.3`, Clear prompts & honest status), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
 
 ### Security and threat model
 
@@ -67,7 +67,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 ## Links
 
 - **Website & Handbook:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/) ([Handbook](https://swissbite.github.io/kestic/docs/)), available in English, German, and Swiss German and built from [site/](site/) with localized screenshots rendered by the GUI test suite.
-- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.10.0.md](docs/releases/v0.10.0.md) · [docs/releases/v0.9.2.md](docs/releases/v0.9.2.md) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
+- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.10.3.md](docs/releases/v0.10.3.md) · [docs/releases/v0.10.2.md](docs/releases/v0.10.2.md) · [docs/releases/v0.10.1.md](docs/releases/v0.10.1.md) · [docs/releases/v0.10.0.md](docs/releases/v0.10.0.md) · [docs/releases/v0.9.2.md](docs/releases/v0.9.2.md) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **Contributing & translating:** [CONTRIBUTING.md](CONTRIBUTING.md) (including the single-file pull request workflow from `po/kestic.pot`)
 - **Specification:** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md).
@@ -76,7 +76,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 
 ## Tech Stack
 
-- **Core, daemon & GUI bridge:** Rust (`edition = "2024"`, MSRV `1.100`), CXX-Qt `0.10.0`, `cxx-kde-frameworks` (KI18n), `zbus 6.3.0`, SQLite (`rusqlite`)
+- **Core, daemon & GUI bridge:** Rust (`edition = "2024"`, MSRV `1.101`), CXX-Qt `0.10.0`, `cxx-kde-frameworks` (KI18n), `zbus 6.12.0`, SQLite (`rusqlite`)
 - **UI:** Kirigami (`>= 6.24`), Qt 6 (`>= 6.10`, tested on TUXEDO OS 24.04 / Plasma `6.6`)
 - **Backup engine:** `restic >= 0.18.0`, from the system or downloaded and checked by Kestic
 
@@ -106,7 +106,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 
 ## Known limitations
 
-- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.10.0`, because retention and maintenance run `restic forget` and `prune`.
+- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.10.3`, because retention and maintenance run `restic forget` and `prune`.
 
 ## Acknowledgements
 

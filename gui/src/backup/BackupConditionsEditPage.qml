@@ -33,33 +33,25 @@ EditorPage {
         return dest ? dest.kindName !== "local" : true;
     }
 
-    function currentConditionsObj() {
+    function currentForm() {
         return {
             require_ac_power: requireAcPower,
-            require_network: networkDestination && requireNetwork,
-            skip_on_metered_network: networkDestination && skipOnMetered,
-            allowed_networks: networkDestination ? allowedNetworks.slice() : []
+            require_network: requireNetwork,
+            skip_on_metered_network: skipOnMetered,
+            allowed_networks: allowedNetworks.slice()
         };
     }
 
+    readonly property var formState: rootWindow.parseJsonOr(
+        GuiHelpers.runConditionsFormState(JSON.stringify(currentForm()), savedConditionsJson, networkDestination),
+        ({})
+    )
+
     function currentConditionsJson() {
-        return JSON.stringify(currentConditionsObj());
+        return JSON.stringify(formState.conditions || {});
     }
 
-    function normalizedConditionsJson(rawJson) {
-        var obj = rootWindow.parseJsonOr(rawJson, {});
-        var nets = (obj.allowed_networks || []).slice();
-        var net = page.networkDestination;
-        return JSON.stringify({
-            require_ac_power: obj.require_ac_power !== undefined ? Boolean(obj.require_ac_power) : true,
-            require_network: net && (obj.require_network !== undefined ? Boolean(obj.require_network) : true),
-            skip_on_metered_network: net && Boolean(obj.skip_on_metered_network),
-            allowed_networks: net ? nets : []
-        });
-    }
-
-    dirty: initialData !== null
-        && normalizedConditionsJson(currentConditionsJson()) !== normalizedConditionsJson(savedConditionsJson)
+    dirty: initialData !== null && formState.dirty === true
 
     // Asks the daemon for the known networks; the list fills in once it has answered.
     function loadKnownNetworks() {
@@ -87,11 +79,11 @@ EditorPage {
 
     function loadFromSaved(condJson) {
         hydrating = true;
-        var obj = rootWindow.parseJsonOr(condJson, {});
-        requireAcPower = obj.require_ac_power !== undefined ? Boolean(obj.require_ac_power) : true;
-        requireNetwork = obj.require_network !== undefined ? Boolean(obj.require_network) : true;
-        skipOnMetered = Boolean(obj.skip_on_metered_network);
-        allowedNetworks = (obj.allowed_networks || []).slice();
+        var form = rootWindow.parseJsonOr(GuiHelpers.runConditionsFormJson(condJson), {});
+        requireAcPower = form.require_ac_power === true;
+        requireNetwork = form.require_network === true;
+        skipOnMetered = form.skip_on_metered_network === true;
+        allowedNetworks = (form.allowed_networks || []).slice();
         hydrating = false;
         loadKnownNetworks();
     }

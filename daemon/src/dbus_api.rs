@@ -414,6 +414,9 @@ pub struct DestinationSummaryDto {
     /// active `recovery_kit_key_id`.
     #[serde(default)]
     pub recovery_kit_last_tested_at_unix: Option<i64>,
+    /// Whether a removable destination currently has a filesystem UUID mismatch at its mount point.
+    #[serde(default)]
+    pub uuid_mismatch: bool,
 }
 
 /// Result returned as JSON by `TestRecoveryKit`.
@@ -1114,13 +1117,30 @@ impl ActiveRunProgressDto {
     }
 }
 
+impl DestinationSummaryDto {
+    /// Whether this destination has a problem named in the overall headline: saved password
+    /// rejected, failed maintenance or check, or a stale lock (missing recovery kit excluded).
+    pub fn has_headline_problem(&self) -> bool {
+        let maint_failed = self
+            .last_maintenance_run
+            .as_ref()
+            .is_some_and(|r| r.status() == kestic_core::model::RunStatus::Error);
+        self.password_rejected || self.has_stale_lock || maint_failed
+    }
+}
+
 impl OverallStatusDto {
     /// Counts behind the headline (`kestic_i18n::messages::overall_headline`).
-    pub fn counts(&self, backups: usize) -> OverallCounts {
+    pub fn counts(&self, backups: usize, destinations: &[DestinationSummaryDto]) -> OverallCounts {
+        let destination_problems = destinations
+            .iter()
+            .filter(|d| d.has_headline_problem())
+            .count();
         OverallCounts {
             kind: self.kind,
             failed: self.failed_count,
             overdue: self.overdue_count,
+            destination_problems,
             warning: self.warning_count,
             waiting: self.waiting_count,
             backups,

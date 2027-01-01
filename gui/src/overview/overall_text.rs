@@ -17,7 +17,9 @@ use kestic_i18n::messages::{
 
 /// Headline for the status card (priority order of the overall status, `kestic_i18n::messages::overall_headline`).
 pub(crate) fn overall_headline(state: &DaemonStateDto) -> String {
-    let counts = state.overall.counts(state.backups.len());
+    let counts = state
+        .overall
+        .counts(state.backups.len(), &state.destinations);
     let active = state.overall.active_run_info();
     overall_headline_for(state, &counts, active.as_ref())
 }
@@ -59,8 +61,11 @@ fn all_backed_up_headline(
 pub(crate) fn overall_subtitle(state: &DaemonStateDto) -> String {
     let o = &state.overall;
     let active = o.active_run_info();
-    kestic_i18n::messages::overall_subtitle(&o.counts(state.backups.len()), active.as_ref())
-        .map_or_default(|m| tr(&m))
+    kestic_i18n::messages::overall_subtitle(
+        &o.counts(state.backups.len(), &state.destinations),
+        active.as_ref(),
+    )
+    .map_or_default(|m| tr(&m))
 }
 
 /// Whether the last run failed in a way only the user can fix; «Back Up All Now» skips such a

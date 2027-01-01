@@ -997,6 +997,10 @@ fn ac_m9_706_4_trigger_cooldown_shift_and_uuid_mismatch() {
                 },
                 "(a) persisted path followed shifted mountpoint"
             );
+            assert!(
+                !shifted_dest.uuid_mismatch,
+                "AC-M19-876-3: matching drive does not report uuid_mismatch"
+            );
 
             rig.clock.set(T0 + time::Duration::hours(50));
             unmount_and_wait(&rig, &udisks, "sdd1", &dest_id, "unmounted 4");
@@ -1013,6 +1017,10 @@ fn ac_m9_706_4_trigger_cooldown_shift_and_uuid_mismatch() {
                 |s| dest_summary(s, &dest_id).has_problem,
             );
             let mismatch_state = rig.daemon.client.get_state().expect("GetState mismatch");
+            assert!(
+                dest_summary(&mismatch_state, &dest_id).uuid_mismatch,
+                "AC-M19-876-3: daemon reports uuid_mismatch in DestinationSummaryDto"
+            );
             assert!(
                 mismatch_state.overall.destinations_have_attention,
                 "(b) mismatch raises destinations_have_attention"

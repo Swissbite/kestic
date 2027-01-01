@@ -110,7 +110,7 @@ Acceptance criteria for the D-Bus API, autostart, schedule, overdue, run conditi
 - **AC-M3-09-1** (F9) – *Given* a run starts, *then* (a) Kestic holds a Portal inhibit (Idle + Suspend), (b) Kestic holds a logind `sleep` inhibitor in `delay` mode, and (c) both are released after the run ends · Test: D-Bus (Portal and logind fake)
 - **AC-M3-09-2** (F9, lid closed) – *Given* running backup, *when* logind sends `PrepareForSleep(true)`, *then* (a) SIGTERM to restic, (b) run `interrupted` (`unterbrochen`), and (c) `delay` inhibitor released · Test: D-Bus (fake) + Integration
 - **AC-M3-09-3** (F9) – *Given* `interrupted` run, *when* `PrepareForSleep(false)` follows, *then* (a) `pending`, and (b) starts as soon as run conditions are met · Test: D-Bus (fake)
-- **AC-M3-09-4** (F9, manual) – Close lid during a real run; after wake-up the backup continues or restarts; PowerDevil prevents automatic sleep on inactivity during a run · Test: manual (→ manual-acceptance.md)
+- **AC-M3-09-4** (F9, manual) – Close lid during a real run; after wake-up the backup continues or restarts; PowerDevil prevents automatic sleep on inactivity during a run · Test: manual (→ Closing issue)
 
 ## Catch-Up (M3-S10)
 

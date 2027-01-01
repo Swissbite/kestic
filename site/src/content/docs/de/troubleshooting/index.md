@@ -19,7 +19,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 **Was zu tun ist:**
 
-- Klicken Sie auf **Gespeichertes Passwort aktualisieren…** (direkt auf der Übersichtskarte, in den Backup-Details, in den Laufdetails oder bei den Ziel-Details / im Menü `⋮`).
+- Klicken Sie auf **Gespeichertes Passwort aktualisieren…** (direkt auf der Übersichtskarte, in den Backup-Details, in den Laufdetails oder unter **Ziele → Sicherheit**).
 - Geben Sie das aktuelle **Backup-Passwort** ein und klicken Sie auf **Prüfen und speichern**. Kestic prüft das Passwort am Repository, bevor es KWallet aktualisiert. *(Damit wird nur das in Kestic gespeicherte Passwort aktualisiert; um das eigentliche Passwort im Backup-Repository zu ändern, nutzen Sie nach dem Entsperren **Repo-Passwort ändern…** unter **Ziele → Sicherheit**.)*
 - **Alltägliches Backup-Passwort verloren?** Geben Sie bei **Gespeichertes Passwort aktualisieren…** nicht Ihre Wiederherstellungs-Passphrase ein. Gehen Sie stattdessen so vor:
   1. Entfernen Sie die betroffenen Backups (**Aus Kestic entfernen…**) und das Ziel (**Ziel entfernen…**) aus Kestic – Ihre gespeicherten Snapshots werden dabei nicht berührt.
@@ -50,7 +50,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Läuft gerade ein anderes Backup oder eine Wartung, warten Sie den Abschluss ab – Kestic versucht es automatisch nach **5 Minuten**, **15 Minuten** und **60 Minuten** erneut.
-- Sind Sie sicher, dass kein anderer `restic`-Prozess auf das Repository zugreift, klicken Sie im Fehlerbanner von Backup oder Lauf auf **Sperre aufheben…** (oder im Banner für verwaiste Sperren beim Ziel auf **Entsperren…**), um die alte Sperre zu entfernen (`restic unlock`).
+- Sind Sie sicher, dass kein anderer `restic`-Prozess auf das Repository zugreift, klicken Sie im Fehlerbanner von Backup oder Lauf oder im Banner für verwaiste Sperren beim Ziel auf **Sperre aufheben…** und bestätigen Sie, um die alte Sperre zu entfernen (`restic unlock`).
 
 <h2 id="destination_unreachable">Ziel nicht erreichbar, DNS-Fehler oder Zeitüberschreitung</h2>
 

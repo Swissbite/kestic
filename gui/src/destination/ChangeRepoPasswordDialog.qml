@@ -19,6 +19,9 @@ Kirigami.Dialog {
         ? Controls.Popup.NoAutoClose
         : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnReleaseOutside)
     padding: Kirigami.Units.largeSpacing
+    // Centred by its content height: positioning the popup may adjust `height`, which the
+    // default binding of `y` reads.
+    y: parent ? Math.max(0, Math.round((parent.height - implicitHeight) / 2)) : 0
 
     required property var rootWindow
     required property var appBackend
@@ -27,6 +30,7 @@ Kirigami.Dialog {
     property bool hasRecoveryKit: false
     property bool busy: false
     property string errorText: ""
+    property bool storedPasswordWrong: false
     property string partialWarning: ""
     property int pendingRequest: -1
 
@@ -53,15 +57,35 @@ Kirigami.Dialog {
         hasRecoveryKit = Boolean(hasKit);
         busy = false;
         errorText = "";
+        storedPasswordWrong = false;
+        appBackend.change_password_error_kind = "";
         partialWarning = "";
         clearFields();
         open();
+    }
+
+    function switchToUpdateSavedPassword() {
+        var id = dialog.destId;
+        var name = dialog.destName;
+        var wasStoredWrong = dialog.storedPasswordWrong;
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+        dialog.close();
+        if (wasStoredWrong) {
+            dialog.rootWindow.openUpdatePasswordDialogForMismatch(id, name);
+        } else {
+            dialog.rootWindow.openUpdatePasswordDialog(id, name);
+        }
     }
 
     function submit() {
         if (!canSubmit || pendingRequest !== -1) return;
         busy = true;
         errorText = "";
+        storedPasswordWrong = false;
+        appBackend.change_password_error_kind = "";
         partialWarning = "";
         var request = dialog.appBackend.changeRepositoryPassword(dialog.destId, newPasswordField.text);
         pendingRequest = request;
@@ -77,13 +101,24 @@ Kirigami.Dialog {
                 dialog.partialWarning = i18n("The new password is active and saved, but the old key could not be removed yet. You can remove it under Security.");
             } else {
                 dialog.errorText = answer;
+                dialog.storedPasswordWrong = (dialog.appBackend.change_password_error_kind === "stored_password_wrong");
             }
         });
     }
 
     onOpened: newPasswordField.forceActiveFocus(Qt.TabFocusReason)
-    onRejected: if (!dialog.busy) dialog.clearFields()
-    onClosed: dialog.clearFields()
+    onRejected: if (!dialog.busy) {
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+    }
+    onClosed: {
+        dialog.clearFields();
+        dialog.errorText = "";
+        dialog.storedPasswordWrong = false;
+        dialog.appBackend.change_password_error_kind = "";
+    }
     Component.onDestruction: {
         dialog.rootWindow.forgetPendingCall(dialog.pendingRequest);
         dialog.clearFields();
@@ -118,6 +153,16 @@ Kirigami.Dialog {
     ]
     footer: DialogFooter { dialog: dialog }
 
+    Kirigami.Action {
+        id: errorUpdateSavedAction
+        objectName: "changeRepoPasswordErrorUpdateSavedAction"
+        icon.name: "dialog-password-symbolic"
+        text: GuiHelpers.recoveryActionLabel("update_stored_password")
+        visible: dialog.storedPasswordWrong
+        enabled: dialog.storedPasswordWrong && !dialog.busy && dialog.appBackend.blocking_kind === ""
+        onTriggered: dialog.switchToUpdateSavedPassword()
+    }
+
     ColumnLayout {
         implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 20, dialog.rootWindow.width - Kirigami.Units.gridUnit * 4))
         spacing: Kirigami.Units.mediumSpacing
@@ -140,12 +185,39 @@ Kirigami.Dialog {
                 : i18n("Other computers using the old password will lose access.")
         }
 
+        GridLayout {
+            objectName: "changeRepoPasswordUpdateSavedHint"
+            Layout.fillWidth: true
+            visible: dialog.partialWarning === ""
+            columns: dialog.rootWindow.narrowMode ? 1 : 2
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: i18n("Was the password changed on another computer?")
+            }
+
+            Controls.Button {
+                objectName: "changeRepoPasswordUpdateSavedButton"
+                icon.name: "dialog-password-symbolic"
+                text: GuiHelpers.recoveryActionLabel("update_stored_password")
+                Accessible.name: text
+                enabled: !dialog.busy && dialog.appBackend.blocking_kind === ""
+                onClicked: dialog.switchToUpdateSavedPassword()
+            }
+        }
+
         LiteralMessage {
             objectName: "changeRepoPasswordError"
             Layout.fillWidth: true
             visible: dialog.errorText !== ""
             type: Kirigami.MessageType.Error
+            breakSentences: true
             plainText: dialog.errorText
+            actions: dialog.storedPasswordWrong ? [errorUpdateSavedAction] : []
         }
 
         LiteralMessage {

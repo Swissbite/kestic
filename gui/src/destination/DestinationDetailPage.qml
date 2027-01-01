@@ -118,11 +118,30 @@ ActionScrollablePage {
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(GuiHelpers.recoveryKitStatus(destinationId));
+        if ((releaseLockDialog.visible || releaseLockDialog.opened) && (!currentData || !currentData.hasStaleLock)) {
+            releaseLockDialog.close();
+        }
         if ((!currentData || currentData.pendingOldDailyKeyId === "") && removePendingDailyErrors[destinationId]) {
             var errs = Object.assign({}, removePendingDailyErrors);
             delete errs[destinationId];
             removePendingDailyErrors = errs;
         }
+    }
+
+    function handleEscape() {
+        if (releaseLockDialog.visible || releaseLockDialog.opened) {
+            releaseLockDialog.close();
+            return true;
+        }
+        if (foreignCleanupDialog.visible || foreignCleanupDialog.opened) {
+            foreignCleanupDialog.close();
+            return true;
+        }
+        return false;
+    }
+
+    onDestinationIdChanged: {
+        if (releaseLockDialog.visible || releaseLockDialog.opened) releaseLockDialog.close();
     }
 
     Connections {
@@ -182,14 +201,6 @@ ActionScrollablePage {
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && !page.unlocking && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
-        },
-        Kirigami.Action {
-            objectName: "destUpdatePasswordAction"
-            icon.name: "dialog-password-symbolic"
-            text: GuiHelpers.recoveryActionLabel("update_stored_password")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind === ""
-            onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
         },
         Kirigami.Action {
             objectName: "destShowCommandAction"
@@ -257,6 +268,7 @@ ActionScrollablePage {
             text: i18n("The saved password does not match this destination.")
             actions: [
                 Kirigami.Action {
+                    objectName: "destPasswordRejectedUpdateAction"
                     text: GuiHelpers.recoveryActionLabel("update_stored_password")
                     enabled: !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
@@ -280,9 +292,9 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "destUnlockAction"
                     icon.name: "unlock-symbolic"
-                    text: Texts.label("unlock_ellipsis")
+                    text: GuiHelpers.recoveryActionLabel("unlock_repository")
                     enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
-                    onTriggered: page.unlockDestination()
+                    onTriggered: releaseLockDialog.open()
                 },
                 Kirigami.Action {
                     objectName: "destLockShowCommandAction"
@@ -535,6 +547,72 @@ ActionScrollablePage {
         }
 
         Controls.ItemDelegate {
+            id: updateSavedPasswordRow
+            objectName: "updateSavedPasswordRow"
+            Layout.fillWidth: true
+            activeFocusOnTab: true
+            readonly property bool shownSelected: highlighted || down
+            text: GuiHelpers.recoveryActionLabel("update_stored_password")
+            Accessible.name: text
+            Accessible.description: i18n("The password was changed on another computer.")
+            enabled: currentData !== null
+                && !page.unlocking
+                && appBackend.blocking_kind === ""
+            onClicked: if (currentData) {
+                rootWindow.openUpdatePasswordDialog(destinationId, currentData.name);
+            }
+
+            FocusRing {
+                target: updateSavedPasswordRow
+            }
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "dialog-password-symbolic"
+                    selected: updateSavedPasswordRow.shownSelected
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        textFormat: Text.PlainText
+                        text: updateSavedPasswordRow.text
+                        color: updateSavedPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Controls.Label {
+                        objectName: "updateSavedPasswordSubtitle"
+                        textFormat: Text.PlainText
+                        text: i18n("The password was changed on another computer.")
+                        font: Kirigami.Theme.smallFont
+                        opacity: updateSavedPasswordRow.shownSelected ? 1.0 : 0.75
+                        color: updateSavedPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
+
+        Controls.Label {
+            objectName: "updateSavedPasswordReasonLabel"
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            visible: currentData !== null
+                && (appBackend.blocking_kind !== "" || page.unlocking)
+            text: !currentData
+                ? ""
+                : appBackend.blocking_kind !== ""
+                    ? appBackend.blocking_message
+                    : i18n("Wait until unlocking finishes.")
+        }
+
+        Controls.ItemDelegate {
             id: changeRepoPasswordRow
             objectName: "changeRepoPasswordRow"
             Layout.fillWidth: true
@@ -542,7 +620,7 @@ ActionScrollablePage {
             readonly property bool shownSelected: highlighted || down
             text: i18n("Change Repository Password…")
             Accessible.name: text
-            Accessible.description: i18n("Change the backup password in this destination")
+            Accessible.description: i18n("Set a new password. Other computers will need it too.")
             enabled: currentData !== null
                 && !currentData.readOnly
                 && !currentData.passwordViaEnv
@@ -566,12 +644,26 @@ ActionScrollablePage {
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
-                Controls.Label {
-                    textFormat: Text.PlainText
-                    text: changeRepoPasswordRow.text
-                    color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                    elide: Text.ElideRight
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        textFormat: Text.PlainText
+                        text: changeRepoPasswordRow.text
+                        color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Controls.Label {
+                        objectName: "changeRepoPasswordSubtitle"
+                        textFormat: Text.PlainText
+                        text: i18n("Set a new password. Other computers will need it too.")
+                        font: Kirigami.Theme.smallFont
+                        opacity: changeRepoPasswordRow.shownSelected ? 1.0 : 0.75
+                        color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }
@@ -667,6 +759,41 @@ ActionScrollablePage {
         AdoptBackupsPage {
             rootWindow: page.rootWindow
             appBackend: page.appBackend
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: releaseLockDialog
+        objectName: "releaseLockDialog"
+        readonly property bool cancelTakesFocus: true
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
+        title: i18n("Release Lock?")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            DialogAction {
+                objectName: "confirmReleaseLockAction"
+                icon.name: "unlock-symbolic"
+                text: i18n("Release Lock")
+                enabled: page.currentData !== null && page.currentData.hasStaleLock && !page.currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
+                onTriggered: {
+                    releaseLockDialog.close();
+                    page.unlockDestination();
+                }
+            }
+        ]
+        footer: DialogFooter { dialog: releaseLockDialog }
+
+        Controls.Label {
+            objectName: "releaseLockMessageLabel"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            visible: page.currentData !== null
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: page.currentData
+                ? i18n("An interrupted run has locked the destination ‘%1’. While the lock remains, no backups are possible.", page.currentData.name)
+                : ""
         }
     }
 }

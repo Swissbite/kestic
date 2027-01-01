@@ -107,7 +107,7 @@ Sie haben bereits ein restic-Repository, das über die Befehlszeile oder ein and
 
 ## Ziel bearbeiten oder entfernen
 
-- **Verbindung bearbeiten…** (`⋮`-Menü eines Ziels): Aktualisieren Sie Host, Pfad, Zugangsdaten oder Namen, falls ein Server umgezogen ist oder sich Zugangsdaten geändert haben. Kestic prüft die Repository-ID und verhindert, dass ein bestehendes Ziel unbemerkt auf ein *anderes* Repository umgebogen wird – nutzen Sie **Als neues Ziel hinzufügen…**, wenn Sie ein getrenntes Repository verbinden möchten.
+- **Verbindung bearbeiten…** (`⋮`-Menü eines Ziels): Aktualisieren Sie Host, Pfad, Zugangsdaten oder Namen, falls ein Server umgezogen ist oder sich Zugangsdaten geändert haben. Wenn ein bestehendes Repository verbunden wird, können Sie hier – ebenso wie unter **Ziele → Sicherheit** – direkt **Gespeichertes Passwort aktualisieren…** öffnen, um das auf diesem Rechner gespeicherte Passwort zu ändern, ohne das Passwort des Repositories selbst anzupassen. Kestic prüft die Repository-ID und verhindert, dass ein bestehendes Ziel unbemerkt auf ein *anderes* Repository umgebogen wird – nutzen Sie **Als neues Ziel hinzufügen…**, wenn Sie ein getrenntes Repository verbinden möchten.
 - **Ziel entfernen…** (`⋮`-Menü): Entfernt das Ziel aus der Kestic-Konfiguration, **ohne Dateien oder Snapshots auf dem Ziel zu löschen**. Verknüpfte Backups müssen Sie zuvor aus Kestic entfernen.
 
 ## Ziele, die nur Anhängen erlauben

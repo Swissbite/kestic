@@ -21,7 +21,6 @@ EditorPage {
     property bool untaggedEnabled: false
     property string untaggedTagFilter: ""
     property string untaggedPolicyPreset: "standard"
-    property var savedUntaggedPolicy: ({ keep_daily: 7, keep_weekly: 4, keep_monthly: 12 })
     property bool untaggedPresetChanged: false
 
     // Clean up and verify; loading the saved schedule fills them in.
@@ -89,58 +88,25 @@ EditorPage {
         { key: "last_5", label: i18n("Keep last 5 snapshots") }
     ]
 
-    function policyForPreset(key) {
-        if (key === "economical") return { keep_daily: 7, keep_weekly: 4 };
-        if (key === "last_5") return { keep_last: 5 };
-        return { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
-    }
-
-    function sameRetentionPolicy(a, b) {
-        if (!a || !b) return false;
-        return (a.keep_daily || 0) === (b.keep_daily || 0)
-            && (a.keep_weekly || 0) === (b.keep_weekly || 0)
-            && (a.keep_monthly || 0) === (b.keep_monthly || 0)
-            && (a.keep_yearly || 0) === (b.keep_yearly || 0)
-            && (a.keep_last || 0) === (b.keep_last || 0);
-    }
-
-    function currentUntaggedConfig() {
-        var policy = page.untaggedPresetChanged
-            ? policyForPreset(untaggedPolicyPreset)
-            : page.savedUntaggedPolicy;
-        var trimmed = untaggedTagFilter.trim();
-        var cfg = { enabled: untaggedEnabled };
-        if (trimmed !== "") {
-            cfg.tag_filter = trimmed;
-        }
-        cfg.policy = policy;
-        return cfg;
-    }
-
-    function presetForPolicy(policy) {
-        if (!policy) return "standard";
-        if (policy.keep_last === 5 && !policy.keep_daily) return "last_5";
-        if (policy.keep_daily === 7 && policy.keep_weekly === 4 && !policy.keep_monthly) return "economical";
-        return "standard";
-    }
-
-    function savedUntaggedFields() {
-        var parsed = rootWindow.parseJsonOr(savedUntaggedJson, {});
+    function currentUntaggedForm() {
         return {
-            enabled: parsed.enabled === true,
-            tag_filter: (parsed.tag_filter || "").trim(),
-            policy: parsed.policy || { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 }
+            enabled: untaggedEnabled,
+            tag_filter: untaggedTagFilter,
+            preset: untaggedPolicyPreset,
+            preset_changed: untaggedPresetChanged
         };
     }
 
-    readonly property bool untaggedDirty: {
-        if (initialData === null) return false;
-        var saved = savedUntaggedFields();
-        var trimmedTag = untaggedTagFilter.trim();
-        return untaggedEnabled !== saved.enabled
-            || trimmedTag !== saved.tag_filter
-            || untaggedPresetChanged;
+    readonly property var untaggedFormState: rootWindow.parseJsonOr(
+        GuiHelpers.untaggedRetentionFormState(JSON.stringify(currentUntaggedForm()), savedUntaggedJson),
+        ({})
+    )
+
+    function currentUntaggedConfig() {
+        return untaggedFormState.config || {};
     }
+
+    readonly property bool untaggedDirty: initialData !== null && untaggedFormState.dirty === true
 
     dirty: initialData !== null && (formState.dirty === true || untaggedDirty)
 
@@ -157,12 +123,11 @@ EditorPage {
         checkWeekday = form.check.weekday;
         checkHour = form.check.hour;
         checkMinute = form.check.minute;
-        var uCfg = rootWindow.parseJsonOr(savedUntaggedJson || "{}", {});
-        untaggedEnabled = uCfg.enabled === true;
-        untaggedTagFilter = uCfg.tag_filter || "";
-        savedUntaggedPolicy = uCfg.policy || { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
-        untaggedPolicyPreset = presetForPolicy(uCfg.policy);
-        untaggedPresetChanged = false;
+        var uForm = rootWindow.parseJsonOr(GuiHelpers.untaggedRetentionFormJson(savedUntaggedJson), {});
+        untaggedEnabled = uForm.enabled === true;
+        untaggedTagFilter = uForm.tag_filter || "";
+        untaggedPolicyPreset = uForm.preset || "standard";
+        untaggedPresetChanged = uForm.preset_changed === true;
         hydrating = false;
     }
 
@@ -663,10 +628,7 @@ EditorPage {
                 currentIndex: page.indexOfOption(page.untaggedPolicyPresets, page.untaggedPolicyPreset)
                 onActivated: function(idx) {
                     page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key;
-                    page.untaggedPresetChanged = !page.sameRetentionPolicy(
-                        page.policyForPreset(page.untaggedPolicyPreset),
-                        page.savedUntaggedPolicy
-                    );
+                    page.untaggedPresetChanged = true;
                 }
             }
 

@@ -32,6 +32,8 @@ ColumnLayout {
     // Edit page: the edited connection leads to another repository and is to become a
     // destination of its own.
     signal addAsNewRequested()
+    // Edit page: open Update Saved Password… without discarding unsaved draft changes.
+    signal updateSavedPasswordRequested()
 
     spacing: Kirigami.Units.mediumSpacing
 
@@ -928,6 +930,10 @@ ColumnLayout {
             Accessible.name: i18n("Repository setup mode")
             onActivated: {
                 form.draft.setupMode = form.setupModes[currentIndex];
+                if (form.editing && form.draft.setupMode === "connect") {
+                    form.draft.repoPassword = "";
+                    form.draft.repoPasswordConfirm = "";
+                }
                 form.locationEdited();
             }
         }
@@ -962,7 +968,7 @@ ColumnLayout {
         Kirigami.PasswordField {
             id: repoPasswordField
             objectName: form.namePrefix + "RepoPasswordField"
-            visible: form.editing || form.draft.setupMode === "connect"
+            visible: (form.editing && form.draft.setupMode === "init") || (!form.editing && form.draft.setupMode === "connect")
             Kirigami.FormData.label: form.editing ? i18n("Backup password:") : Texts.label("required_backup_password_label")
             implicitWidth: 0
             Layout.fillWidth: true
@@ -982,6 +988,19 @@ ColumnLayout {
             field: repoPasswordField
             visible: repoPasswordField.visible && text.length > 0
             text: form.draft.repoPasswordProblem
+        }
+
+        Controls.Button {
+            objectName: form.namePrefix + "UpdatePasswordButton"
+            visible: form.editing && form.draft.setupMode === "connect"
+            Kirigami.FormData.label: i18n("Backup password:")
+            icon.name: "dialog-password-symbolic"
+            text: GuiHelpers.recoveryActionLabel("update_stored_password")
+            Accessible.name: form.editing && form.draft.name.trim() !== ""
+                ? text + " – " + form.draft.name.trim()
+                : text
+            enabled: form.draft.destinationId !== "" && !form.draft.testing && form.appBackend.blocking_kind === ""
+            onClicked: form.updateSavedPasswordRequested()
         }
 
         Controls.CheckBox {

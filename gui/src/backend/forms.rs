@@ -23,13 +23,16 @@ use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
 use kestic_core::model::{
     DestinationId, ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule,
+    UntaggedRetentionConfig,
 };
 use kestic_core::mount::current_home_dir;
-use kestic_core::retention::form::RetentionForm;
+use kestic_core::retention::form::{RetentionForm, UntaggedRetentionForm};
 use kestic_core::retention::hourly_rule_meets_slower_schedule_draft;
 use kestic_core::retention::timeline::{example_timeline_for_schedule, preview_timeline};
+use kestic_core::schedule::RunConditions;
 use kestic_core::schedule::form::{
-    ScheduleDraft, ScheduleForm, schedule_frequency_index, toggle_weekday_in_json,
+    RunConditionsForm, ScheduleDraft, ScheduleForm, schedule_frequency_index,
+    toggle_weekday_in_json,
 };
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
@@ -497,6 +500,46 @@ impl crate::gui_helpers::GuiHelpersRust {
             Some(form) => {
                 to_qml(&form.state(&parsed::<MaintenanceSchedule>(saved_json).unwrap_or_default()))
             }
+            None => QString::from("{}"),
+        }
+    }
+
+    pub(crate) fn untagged_retention_form_json(&self, saved_json: &QString) -> QString {
+        to_qml(&UntaggedRetentionForm::from_config(
+            &parsed(saved_json).unwrap_or_default(),
+        ))
+    }
+
+    pub(crate) fn untagged_retention_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+    ) -> QString {
+        match parsed::<UntaggedRetentionForm>(form_json) {
+            Some(form) => to_qml(
+                &form.state(&parsed::<UntaggedRetentionConfig>(saved_json).unwrap_or_default()),
+            ),
+            None => QString::from("{}"),
+        }
+    }
+
+    pub(crate) fn run_conditions_form_json(&self, saved_json: &QString) -> QString {
+        to_qml(&RunConditionsForm::from_conditions(
+            &parsed(saved_json).unwrap_or_default(),
+        ))
+    }
+
+    pub(crate) fn run_conditions_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+        network_destination: bool,
+    ) -> QString {
+        match parsed::<RunConditionsForm>(form_json) {
+            Some(form) => to_qml(&form.state(
+                &parsed::<RunConditions>(saved_json).unwrap_or_default(),
+                network_destination,
+            )),
             None => QString::from("{}"),
         }
     }

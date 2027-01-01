@@ -75,17 +75,18 @@ mechanical dossier, and executable proofs replace requiring a second model famil
   `origin/{{BASE}}...<new-head>` and `<old-head>..<new-head>`. Fall back to full 4-stage review on
   non-fast-forward/force-push, unrelated files (excluding merge commits from `origin/{{BASE}}`),
   or new dossier flags (and run `review-ui.md` / `review-copy-tone.md` if screens or copy changed).
-  Otherwise Leitstand runs **1 targeted verification cycle** instead of repeating all 4 full passes
-  on unchanged code:
+  Otherwise Leitstand allows up to **3 automatic targeted fix-and-verify rounds** (1 targeted
+  verification cycle per fix commit instead of repeating all 4 full passes on unchanged code):
   - Pass 1: targeted diff/fix check + executable proofs on the fixed items (blind to PR text and
     commit messages);
   - Pass 2: Challenger + PR-text fact-check (invoke `review-challenger.md` with `{{PASS}}` = `4`
     passing the Pass 1 targeted-diff findings as `{{PRIOR_FINDINGS}}`, since Pass 2 mode excludes
     `{{PR_DRAFT}}`).
-  If any remaining or newly introduced `must-fix` persists after that targeted verification cycle,
-  stop automatic review launches and escalate to the human maintainer (no infinite loops; reset only
-  by explicit maintainer direction). Invalidate any in-flight review verdict if a new head commit
-  arrives mid-review.
+  Stop early, add `needs-maintainer` with a summary comment, and escalate to the human maintainer
+  if (a) the same `must-fix` persists unresolved across two consecutive rounds (non-convergence),
+  or (b) any `must-fix` remains after the 3rd automatic round (hard cap; reset only by explicit
+  maintainer direction). Invalidate any in-flight review verdict if a new head commit arrives
+  mid-review.
 - **Milestone end-gate (`Milestone review`, before Closing Draft PR to `main`):** always full 2
   cycles (Pass 1 → Pass 2 → Pass 3 → Pass 4) over `origin/main..origin/next-release` (and
   `{{START}}..origin/{{BRANCH}}`), including Closing-PR draft fact-check.

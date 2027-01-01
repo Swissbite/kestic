@@ -62,6 +62,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, connection_test_ok)]
         #[qproperty(QString, connection_test_message)]
         #[qproperty(QString, connection_test_error_kind)]
+        #[qproperty(QString, change_password_error_kind)]
         #[qproperty(QString, connection_test_note)]
         #[qproperty(QString, connection_test_host_key)]
         #[qproperty(QString, connection_test_detected_mode)]
