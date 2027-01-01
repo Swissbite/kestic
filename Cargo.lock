@@ -504,7 +504,7 @@ dependencies = [
 [[package]]
 name = "cxx-kde-frameworks"
 version = "0.1.0"
-source = "git+https://invent.kde.org/libraries/cxx-kde-frameworks.git?rev=092cf13ab1f259abfc5a1bc8f2bbc1b63a7c9af9#092cf13ab1f259abfc5a1bc8f2bbc1b63a7c9af9"
+source = "git+https://invent.kde.org/libraries/cxx-kde-frameworks.git?rev=2ea844af37987dee382cf95152497dee9e938c5c#2ea844af37987dee382cf95152497dee9e938c5c"
 dependencies = [
  "cmake-package",
  "cxx",
